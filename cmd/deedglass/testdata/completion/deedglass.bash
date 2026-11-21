@@ -71,7 +71,7 @@ _deedglass() {
     'guard') subs='shell'; flags='' ;;
     'guard shell') subs=''; flags='--client --command --deny --list --no-files --print-config' ;;
     'health') subs='pilot'; flags='' ;;
-    'health pilot') subs=''; flags='--console-url --fast --fhir-url --nhcx --no-files --out --print-review-pack --region --scribe' ;;
+    'health pilot') subs=''; flags='--console-url --fast --fhir-url --nhcx --no-files --out --print-review-pack --prior-auth --region --scribe' ;;
     'init') subs=''; flags='--client --dir --listen --lockdown --no-open --no-smoke --owner-email --pg-port --policy --postgres --project --purge --quiet --reset-secrets --smoke --stop --trigger --yes' ;;
     'insights') subs='stats shadow anomalies detect settings suggestions digest'; flags='' ;;
     'insights suggestions') subs='list show accept reject generate'; flags='' ;;
