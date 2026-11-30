@@ -37,10 +37,12 @@ These were measured on 0.1.0 and haven't changed since.
 |---|---|---|---|
 | KI-002 | On a laptop with Postgres on the same machine, an allowed action without a check takes 5.8 ms at the median; the target is under 5 ms. Two Postgres round trips per action cause it. | Anyone timing Deedglass on a laptop | None needed for correctness. The p99 (19.4 ms) is inside its 25 ms target. |
 | KI-003 | One team (org) seals about 230 records a second on an M1 laptop. Above that, Postgres checks queue up: at 500 writes a second for 20 s, every write matched, with a median of 39 s from commit to result. | Agents that write more than about 200 times a second to one org | Spread agents across orgs, or group writes into fewer actions. |
-| KI-004 | `deedglass serve` has no limit of its own on open connections. A client that opens a new connection per request can use up the process's open-file limit; new connections then fail with `EOF`. Issues [#11](https://github.com/deedglass/deedglass/issues/11) and [#12](https://github.com/deedglass/deedglass/issues/12). | Load tests with unlimited clients; servers without a proxy in front | Put a proxy that caps connections in front of the server, raise `ulimit -n`, and cap your client's connections. |
 | KI-005 | In one 30-minute run at 50 calls a second, memory grew from 43.2 MiB to 49.9 MiB, below the 57.1 MiB peak at minute 2. Connections and open files stayed flat, so it looks like normal settling, not a leak. | Long-running servers | None needed at this size. Watch `process_resident_memory_bytes`. |
 
 ## Fixed
 
+- KI-004: `deedglass serve` now caps open API connections with `DEEDGLASS_MAX_CONNECTIONS`
+  (default 1024) on main. A client above the cap waits for a slot instead of failing with `EOF`.
+  Issue [#11](https://github.com/deedglass/deedglass/issues/11).
 - KI-009: sealing a file (`deedglass deeds seal-file`, `deedglass verify --file`) shipped after
   0.1.0-rc.1.

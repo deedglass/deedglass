@@ -514,6 +514,7 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 		return &ExitError{Code: ExitFailure, ErrCode: "listen_failed", Err: fmt.Errorf("Can't listen on %s: %s", cfg.Listen, lastPart(err)),
 			Next: "Another process may be using the port. Set DEEDGLASS_LISTEN to a free address."}
 	}
+	ln = newLimitedListener(ln, cfg.MaxConnections)
 	hs := newHTTPServer(api, log)
 	hs.RegisterOnShutdown(hub.Close) // open event streams end when shutdown starts; clients reconnect elsewhere
 	var metricsSrv *http.Server
