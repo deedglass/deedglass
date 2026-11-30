@@ -68,6 +68,7 @@ type Config struct {
 	AllowPrivateNetworks bool
 	EgressAllowCIDRs     []netip.Prefix // DEEDGLASS_EGRESS_ALLOW_CIDRS: private networks connectors may reach (S16)
 	SlotLagAlertMB       int
+	MaxConnections       int  // DEEDGLASS_MAX_CONNECTIONS (I11): cap on open API connections
 	Lockdown             bool // DEEDGLASS_LOCKDOWN (ADR-117): lockdown mode for every org on this server
 	DecoderPause         bool // DEEDGLASS_DECODER_PAUSE (S20; dev only): runners stop polling, for late-evidence tests
 
@@ -543,6 +544,13 @@ func (l *loader) parse(c *Config, k Key) {
 			return
 		}
 		c.SlotLagAlertMB = n
+	case "DEEDGLASS_MAX_CONNECTIONS":
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 1048576 {
+			bad(fmt.Sprintf("must be a whole number from 1 to 1048576 (got %q).", v), "The default is 1024.")
+			return
+		}
+		c.MaxConnections = n
 	case "DEEDGLASS_API_KEY":
 		if !validAPIKey(v) {
 			bad("doesn't look like a Deedglass API key (dg_live_… or dg_test_…, 49 characters).", "Create one in Console › Agents, or with `deedglass agent keys create`.")
