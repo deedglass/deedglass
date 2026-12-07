@@ -78,6 +78,10 @@ func (c *Connector) NativeReadBack(ctx context.Context, inst *connector.Instance
 		obs.Target = r.typ + "/" + id
 		return obs, []connector.L1Finding{{Field: "created", Expected: "a new " + r.typ, Observed: obs.Target + " version " + vid,
 			Code: ReasonConditionalMatched}}, nil
+	case r.inter == "update" && ev["fhir_conditional"] == "true" && status == 201:
+		obs.Target = r.typ + "/" + id
+		return obs, []connector.L1Finding{{Field: "updated", Expected: "an existing " + r.typ, Observed: "created " + obs.Target + " version " + vid,
+			Code: ReasonFieldChanged}}, nil
 	case vid == "" || !reID.MatchString(id):
 		return obs, nil, &connector.Error{Kind: connector.KindUpstream, Code: "fhir_version_unknown",
 			AgentMessage: "The server's answer named no version to read back."}
@@ -165,7 +169,7 @@ func decodeJSON(b []byte, v any) error {
 // the meta.tag and meta.security codings of the configured server systems that the agent didn't
 // send, a generated narrative, and (create) the server-assigned id.
 func normalise(m, sent map[string]any, servers []string, create bool) {
-	if create {
+	if create && (sent == nil || sent["id"] == nil) {
 		delete(m, "id")
 	}
 	if t, _ := m["text"].(map[string]any); t != nil && t["status"] == "generated" {
@@ -224,8 +228,9 @@ func (c *Connector) compare(st *state, r *req, got map[string]any) []connector.L
 	var sent map[string]any
 	b, _ := json.Marshal(r.resource)
 	_ = decodeJSON(b, &sent)
-	normalise(got, sent, st.cfg.ServerTagSystems, r.inter == "create")
-	normalise(sent, nil, nil, r.inter == "create")
+	clientSuppliedID := r.inter == "create" && sent["id"] != nil
+	normalise(got, sent, st.cfg.ServerTagSystems, r.inter == "create" && !clientSuppliedID)
+	normalise(sent, nil, nil, r.inter == "create" && !clientSuppliedID)
 	var fs []connector.L1Finding
 	diff("", sent, got, &fs)
 	if len(fs) > 0 {

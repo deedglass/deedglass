@@ -433,6 +433,20 @@ func TestReadBack(t *testing.T) {
 	if _, fs, err := c.NativeReadBack(ctx(), inst, call, connector.Result{Evidence: map[string]string{"fhir_status": "200"}}); err == nil || fs != nil {
 		t.Fatalf("no version: %v %+v", err, fs)
 	}
+	// Conditional update that creates a new resource (201 Created) reports fhir_field_changed.
+	_, fs, err = c.NativeReadBack(ctx(), inst, call, connector.Result{Evidence: map[string]string{
+		"fhir_status": "201", "fhir_conditional": "true", "fhir_id": "1009", "fhir_version": "1",
+	}})
+	if err != nil || matched(fs) || !only(fs, ReasonFieldChanged) || fs[0].Field != "updated" {
+		t.Fatalf("conditional update creates: %v %+v", err, fs)
+	}
+	// Create with a client-supplied id catches server-side id replacement.
+	clientIDRes := obs(88)
+	clientIDRes["id"] = "client-chosen-id"
+	_, fs, err = run("create", map[string]any{"resource_type": "Observation", "resource": clientIDRes})
+	if err != nil || matched(fs) || !only(fs, ReasonFieldChanged) || fs[0].Field != "id" {
+		t.Fatalf("client id replaced: %v %+v", err, fs)
+	}
 }
 
 func asSkip(err error, s **connector.ErrReadBackSkipped) bool {
