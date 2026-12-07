@@ -379,3 +379,47 @@ func value(v any) any {
 	sum := sha256.Sum256(b)
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
+
+// VerifyBundleResponse checks a FHIR transaction or batch Bundle response against the sent entries.
+// Even when the outer HTTP response is 200 OK, individual entries can fail (03-transaction-as-batch).
+func VerifyBundleResponse(sentBody, respBody []byte) []connector.L1Finding {
+	var sent struct {
+		Type  string `json:"type"`
+		Entry []any  `json:"entry"`
+	}
+	var resp struct {
+		Entry []struct {
+			Response struct {
+				Status string `json:"status"`
+			} `json:"response"`
+		} `json:"entry"`
+	}
+	if json.Unmarshal(sentBody, &sent) != nil || json.Unmarshal(respBody, &resp) != nil {
+		return nil
+	}
+	var fs []connector.L1Finding
+	if len(resp.Entry) != len(sent.Entry) {
+		fs = append(fs, connector.L1Finding{
+			Field:    "Bundle.entry",
+			Expected: fmt.Sprintf("%d entries", len(sent.Entry)),
+			Observed: fmt.Sprintf("%d entries", len(resp.Entry)),
+			Code:     ReasonFieldChanged,
+		})
+	}
+	for i, en := range resp.Entry {
+		codeStr, _, _ := strings.Cut(strings.TrimSpace(en.Response.Status), " ")
+		code, err := strconv.Atoi(codeStr)
+		if err != nil || code < 200 || code >= 300 {
+			fs = append(fs, connector.L1Finding{
+				Field:    fmt.Sprintf("Bundle.entry[%d].response.status", i),
+				Expected: "2xx",
+				Observed: en.Response.Status,
+				Code:     ReasonFieldChanged,
+			})
+		}
+	}
+	if len(fs) == 0 {
+		fs = append(fs, connector.L1Finding{Field: "Bundle.entry", Match: true})
+	}
+	return fs
+}

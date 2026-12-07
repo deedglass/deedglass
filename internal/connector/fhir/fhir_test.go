@@ -454,6 +454,17 @@ func TestReadBack(t *testing.T) {
 	if err != nil || matched(fs) || !only(fs, ReasonFieldChanged) || fs[0].Field != "id" {
 		t.Fatalf("client id replaced: %v %+v", err, fs)
 	}
+	// Bundle response check catches partial batch failure inside HTTP 200 OK (03-transaction-as-batch).
+	sentBundle := []byte(`{"resourceType":"Bundle","type":"transaction","entry":[{},{},{}]}`)
+	partialResp := []byte(`{"resourceType":"Bundle","type":"transaction-response","entry":[{"response":{"status":"201 Created"}},{"response":{"status":"201 Created"}},{"response":{"status":"400 Bad Request"}}]}`)
+	bfs := VerifyBundleResponse(sentBundle, partialResp)
+	if matched(bfs) || !only(bfs, ReasonFieldChanged) || bfs[0].Field != "Bundle.entry[2].response.status" {
+		t.Fatalf("partial bundle failure: %+v", bfs)
+	}
+	okResp := []byte(`{"resourceType":"Bundle","type":"transaction-response","entry":[{"response":{"status":"201 Created"}},{"response":{"status":"201 Created"}},{"response":{"status":"201 Created"}}]}`)
+	if bfs = VerifyBundleResponse(sentBundle, okResp); !matched(bfs) {
+		t.Fatalf("healthy bundle: %+v", bfs)
+	}
 }
 
 func asSkip(err error, s **connector.ErrReadBackSkipped) bool {
