@@ -283,7 +283,14 @@ func patchFindings(ops []any, got map[string]any) []connector.L1Finding {
 		switch op {
 		case "add", "replace":
 			if strings.HasSuffix(p, "/-") {
-				continue // appended to an array: its index isn't known
+				arrPath := strings.TrimSuffix(p, "/-")
+				arrField := strings.ReplaceAll(strings.TrimPrefix(arrPath, "/"), "/", ".")
+				arrVal, arrFound := pointer(got, arrPath)
+				arr, isArr := arrVal.([]any)
+				if !arrFound || !isArr || !containsJSON(arr, m["value"]) {
+					fs = append(fs, connector.L1Finding{Field: arrField, Expected: value(m["value"]), Observed: value(arrVal), Code: ReasonFieldChanged})
+				}
+				continue
 			}
 			if !equalJSON(m["value"], v) {
 				fs = append(fs, connector.L1Finding{Field: field, Expected: value(m["value"]), Observed: value(v), Code: ReasonFieldChanged})

@@ -404,6 +404,13 @@ func TestReadBack(t *testing.T) {
 	if err != nil || !matched(fs) {
 		t.Fatalf("patch: %v %+v", err, fs)
 	}
+	// A JSON Patch /- array append verifies the appended element is present in the target array.
+	_, fs, err = run("patch", map[string]any{"resource_type": "Observation", "id": "1002", "json_patch": []any{
+		map[string]any{"op": "add", "path": "/note/-", "value": map[string]any{"text": "appended-note"}},
+	}})
+	if err != nil || matched(fs) || !only(fs, ReasonFieldChanged) || len(fs) < 2 || fs[1].Field != "note" {
+		t.Fatalf("patch array append missing element: %v %+v", err, fs)
+	}
 	// I04: a 5xx after the server committed; HAPI's default stores no request id, so nothing in the
 	// history carries the token: a gap.
 	srv.FailNext = 500
