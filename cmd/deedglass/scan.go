@@ -22,7 +22,7 @@ import (
 var scanValues struct {
 	dir, dsnEnv, outDir, format, failUnder        string
 	userConfigs, noWrite, score, badge, share, ci bool
-	full, noSeal, noStar, badgeShare              bool
+	full, noSeal, noStar, badgeShare, initPolicy  bool
 	maxFiles                                      int
 }
 
@@ -31,7 +31,7 @@ func scanFlags(fs *flag.FlagSet) {
 	*v = struct {
 		dir, dsnEnv, outDir, format, failUnder        string
 		userConfigs, noWrite, score, badge, share, ci bool
-		full, noSeal, noStar, badgeShare              bool
+		full, noSeal, noStar, badgeShare, initPolicy  bool
 		maxFiles                                      int
 	}{}
 	fs.StringVar(&v.dir, "dir", ".", "the directory to scan")
@@ -50,6 +50,7 @@ func scanFlags(fs *flag.FlagSet) {
 	fs.BoolVar(&v.full, "full", false, "also write deedglass-full-report.html, the full scan report (Pro or the $29 report; checks the licence)")
 	fs.BoolVar(&v.noSeal, "no-seal", false, "with --full: don't seal the report on your Deedglass server")
 	fs.BoolVar(&v.noStar, "no-star", false, "don't show the one-line GitHub star note (it shows at most once per machine; DEEDGLASS_NO_STAR=1 hides it for good)")
+	fs.BoolVar(&v.initPolicy, "init-policy", false, "write a starter .deedglass/policy.yaml from scan findings")
 }
 
 // scanFormats are the values --format accepts (help --json lists them for completions).
@@ -124,6 +125,17 @@ func runScan(ctx context.Context, e *Env, args []string) error {
 				return fmt.Errorf("couldn't write %s: %w", name, err)
 			}
 			wrote = append(wrote, name)
+		}
+		if v.initPolicy {
+			pDir := filepath.Join(v.outDir, ".deedglass")
+			if err := os.MkdirAll(pDir, 0o755); err != nil {
+				return fmt.Errorf("couldn't create %s: %w", pDir, err)
+			}
+			pFile := filepath.Join(pDir, "policy.yaml")
+			if err := os.WriteFile(pFile, []byte(scan.RenderStarterPolicy(r)), 0o600); err != nil {
+				return fmt.Errorf("couldn't write %s: %w", pFile, err)
+			}
+			wrote = append(wrote, ".deedglass/policy.yaml")
 		}
 	}
 	var badgeLines, shareLines []string

@@ -105,7 +105,7 @@ _deedglass() {
     'policy') subs='lint fmt test push activate evaluate replay diff install packs'; flags='' ;;
     'policy packs') subs='list verify'; flags='' ;;
     'protect') subs=''; flags='--client --dry-run --hook-command --project --undo --yes' ;;
-    'scan') subs=''; flags='--badge --badge-share --ci --dir --fail-under --format --full --max-files --no-seal --no-star --no-write --out-dir --postgres-dsn-env --score --share --user-configs' ;;
+    'scan') subs=''; flags='--badge --badge-share --ci --dir --fail-under --format --full --init-policy --max-files --no-seal --no-star --no-write --out-dir --postgres-dsn-env --score --share --user-configs' ;;
     'security-pack') subs='readiness build verify'; flags='' ;;
     'serve') subs=''; flags='--migrate --sso-client-id --sso-client-secret --sso-config --sso-display-name --sso-issuer --sso-mock --sso-provider --sso-redirect-url' ;;
     'slack') subs='manifest'; flags='' ;;

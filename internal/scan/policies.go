@@ -133,3 +133,31 @@ func budgetPolicy(starter, id string) (string, error) {
 	}
 	return fmt.Sprintf(header, "scan-"+id, starter) + "budgets:\n" + b + "\n", nil
 }
+
+// RenderStarterPolicy combines suggested rules and budgets from a scan Report into one valid policy/v1 YAML document.
+func RenderStarterPolicy(r *Report) string {
+	var rules, budgets []string
+	for _, s := range suggest(r) {
+		if idx := strings.Index(s.YAML, "\nrules:\n"); idx >= 0 {
+			rules = append(rules, strings.TrimSpace(s.YAML[idx+len("\nrules:\n"):]))
+		}
+		if idx := strings.Index(s.YAML, "\nbudgets:\n"); idx >= 0 {
+			budgets = append(budgets, strings.TrimSpace(s.YAML[idx+len("\nbudgets:\n"):]))
+		}
+	}
+	var out strings.Builder
+	out.WriteString(fmt.Sprintf(header, "scan-starter", "deedglass-scan"))
+	if len(rules) > 0 {
+		out.WriteString("rules:\n")
+		for _, r := range rules {
+			out.WriteString("  " + strings.TrimSpace(r) + "\n")
+		}
+	}
+	if len(budgets) > 0 {
+		out.WriteString("budgets:\n")
+		for _, b := range budgets {
+			out.WriteString("  " + strings.TrimSpace(b) + "\n")
+		}
+	}
+	return out.String()
+}

@@ -429,6 +429,7 @@ complete -c deedglass -n '__deedglass_is \'scan\'' -l dir -r -d 'the directory t
 complete -c deedglass -n '__deedglass_is \'scan\'' -l fail-under -r -a 'A B C D' -d 'exit 1 when the grade is below this one: A, B, C or D'
 complete -c deedglass -n '__deedglass_is \'scan\'' -l format -r -a 'md html json sarif' -d 'report files to write: md, html, json, sarif (comma-separated)'
 complete -c deedglass -n '__deedglass_is \'scan\'' -l full -d 'also write deedglass-full-report.html, the full scan report (Pro or the $29 report; checks the licence)'
+complete -c deedglass -n '__deedglass_is \'scan\'' -l init-policy -d 'write a starter .deedglass/policy.yaml from scan findings'
 complete -c deedglass -n '__deedglass_is \'scan\'' -l max-files -r -d 'stop the file walk after this many files'
 complete -c deedglass -n '__deedglass_is \'scan\'' -l no-seal -d 'with --full: don\'t seal the report on your Deedglass server'
 complete -c deedglass -n '__deedglass_is \'scan\'' -l no-star -d 'don\'t show the one-line GitHub star note (it shows at most once per machine; DEEDGLASS_NO_STAR=1 hides it for good)'
