@@ -136,7 +136,7 @@ func changedCols(ch Change, fp Footprint, f *Frame) []string {
 		for _, te := range fp.Tables {
 			if te.Table == ch.Table {
 				for _, c := range te.Columns {
-					if _, ok := ch.New[c]; ok {
+					if v, ok := ch.New[c]; ok && !v.U {
 						out = append(out, c)
 					}
 				}
@@ -156,7 +156,7 @@ func changedCols(ch Change, fp Footprint, f *Frame) []string {
 func columnsIn(ti TableInfo, img map[string]Value) []string {
 	var out []string
 	for _, c := range ti.Columns {
-		if _, ok := img[c]; ok && !slices.Contains(ti.PK, c) {
+		if v, ok := img[c]; ok && !v.U && !slices.Contains(ti.PK, c) {
 			out = append(out, c)
 		}
 	}
