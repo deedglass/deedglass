@@ -102,6 +102,11 @@ func (c *Connector) NativeReadBack(ctx context.Context, inst *connector.Instance
 	if prior := ev["fhir_prior_version"]; prior != "" && prior == vid && (r.inter == "update" || r.inter == "patch") {
 		fs = append(fs, connector.L1Finding{Field: "meta.versionId", Expected: "a new version", Observed: vid, Match: true, Code: ReasonNoNewVersion})
 	}
+	if readVer := ev["fhir_read_version"]; readVer != "" && (r.inter == "update" || r.inter == "patch") {
+		if lf := VerifyVersionContinuity(readVer, vid); lf != nil {
+			fs = append(fs, *lf)
+		}
+	}
 	return obs, fs, nil
 }
 
