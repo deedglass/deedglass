@@ -977,3 +977,55 @@ func TestScribeEvalCarePlanConflictHarmonization(t *testing.T) {
 		}
 	})
 }
+
+// TestScribeEvalSmallCellSuppression verifies k >= 11 and c >= 5 small-cell suppression.
+func TestScribeEvalSmallCellSuppression(t *testing.T) {
+	if suppressed, _ := EvaluateCellSuppression(10, 5); !suppressed {
+		t.Fatalf("expected suppression when eventCount=10 (<11)")
+	}
+	if suppressed, _ := EvaluateCellSuppression(11, 4); !suppressed {
+		t.Fatalf("expected suppression when distinctClinicians=4 (<5)")
+	}
+	if suppressed, _ := EvaluateCellSuppression(11, 5); suppressed {
+		t.Fatalf("expected no suppression when eventCount=11 and distinctClinicians=5")
+	}
+}
+
+// TestScribeEvalCH81ToCH84Telemetry verifies CH-81 through CH-84 telemetry structs serialize cleanly without PHI.
+func TestScribeEvalCH81ToCH84Telemetry(t *testing.T) {
+	ev := validBaseEvent()
+	ev.AnaphylaxisEpinephrine = &AnaphylaxisEpinephrineTelemetry{
+		EncounterIDDigest:          "a1b2c3d4e5f60718293a4b5c6d7e8f901234567890abcdef1234567890abcdef",
+		RouteConcentrationAligned:  true,
+		BiphasicObservationPresent: true,
+		DualClinicianConfirmed:     true,
+		EnforcementAction:          "COMMITTED_REVIEWED",
+	}
+	ev.DentalAvulsionTrauma = &DentalAvulsionTraumaTelemetry{
+		EncounterIDDigest:        "a1b2c3d4e5f60718293a4b5c6d7e8f901234567890abcdef1234567890abcdef",
+		ExtraOralDryTimeAnchored: true,
+		StorageMediumAnchored:    true,
+		TetanusProphylaxisPaired: true,
+		EnforcementAction:        "COMMITTED_REVIEWED",
+	}
+	ev.StrokeThrombolytic = &StrokeThrombolyticTelemetry{
+		EncounterIDDigest:      "a1b2c3d4e5f60718293a4b5c6d7e8f901234567890abcdef1234567890abcdef",
+		LKWTimestampPresent:    true,
+		PatientWeightPresent:   true,
+		ImagingReviewAnchored:  true,
+		DualClinicianConfirmed: true,
+		EnforcementAction:      "COMMITTED_REVIEWED",
+	}
+	ev.PPHUterotonic = &PPHUterotonicTelemetry{
+		EncounterIDDigest:  "a1b2c3d4e5f60718293a4b5c6d7e8f901234567890abcdef1234567890abcdef",
+		RouteFieldPresent:  true,
+		RateFieldPresent:   true,
+		TranscriptAnchored: true,
+		ClinicianConfirmed: true,
+		EnforcementAction:  "COMMITTED_REVIEWED",
+	}
+	sanitizer := &DefaultSanitizer{}
+	if err := sanitizer.ValidateAndSanitize(ev); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
