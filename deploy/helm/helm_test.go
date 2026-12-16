@@ -206,6 +206,21 @@ func TestNetworkPolicyZeroWildcardEgress(t *testing.T) {
 	}
 }
 
+func TestDeploymentUsesOIDCEnvVars(t *testing.T) {
+	depPath := filepath.Join("deedglass", "templates", "deployment.yaml")
+	content, err := os.ReadFile(depPath)
+	if err != nil {
+		t.Fatalf("failed to read deployment.yaml: %v", err)
+	}
+	s := string(content)
+	if strings.Contains(s, "DEEDGLASS_SSO_CLIENT_SECRET") {
+		t.Errorf("deployment.yaml references legacy DEEDGLASS_SSO_CLIENT_SECRET; expected DEEDGLASS_OIDC_CLIENT_SECRET")
+	}
+	if !strings.Contains(s, "DEEDGLASS_OIDC_CLIENT_SECRET") {
+		t.Errorf("deployment.yaml missing DEEDGLASS_OIDC_CLIENT_SECRET")
+	}
+}
+
 func TestTemplateBracesBalanced(t *testing.T) {
 	templatesDir := filepath.Join("deedglass", "templates")
 	err := filepath.Walk(templatesDir, func(path string, info os.FileInfo, err error) error {
