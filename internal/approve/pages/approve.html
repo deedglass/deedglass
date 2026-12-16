@@ -72,7 +72,7 @@
 <span id="cl-tag-env" class="pill pill-env" hidden></span>
 <span id="cl-tag-prelim" class="pill pill-prelim" hidden>Preliminary Draft</span>
 <span id="cl-tag-ai" class="pill pill-ai">Drafted by AI</span>
-<span id="cl-tag-status" class="pill pill-waiting">Held: waiting for clinician</span>
+<span id="cl-tag-status" class="pill pill-waiting" role="status" aria-live="polite">Held: waiting for clinician</span>
 </div>
 </div>
 <div id="cl-breakglass-banner" class="breakglass-banner" role="alert" hidden>
@@ -141,7 +141,7 @@
 <tbody id="cl-fields"></tbody>
 </table>
 </div>
-<div id="cl-diff-wrap" class="diff-summary-wrap" hidden>
+<div id="cl-diff-wrap" class="diff-summary-wrap" role="region" aria-label="Clinician Edit Diff Summary" hidden>
 <div class="diff-header">&#9998; Clinician Edit Diff Summary (CH-10)</div>
 <div id="cl-diff-list" class="diff-list"></div>
 <div class="digest-footer">
@@ -150,7 +150,7 @@
 </div>
 </div>
 <div id="cl-edit-bar" class="clinical-edit-bar">
-<button id="cl-btn-edit" class="btn btn-secondary btn-sm" type="button">Edit order</button>
+<button id="cl-btn-edit" class="btn btn-secondary btn-sm" type="button" aria-label="Edit order inline">Edit order</button>
 <span class="edit-help">10-second clinician review · Edit inline if needed</span>
 </div>
 <div id="cl-session-wrap" class="session-guard-wrap">
@@ -159,7 +159,7 @@
 <span id="cl-session-label">Session active · </span><span id="cl-session-timer" class="num">05:00</span>
 <span id="cl-practitioner" class="practitioner-tag"></span>
 </div>
-<div id="cl-session-expired" class="session-expired-banner" hidden>
+<div id="cl-session-expired" class="session-expired-banner" role="alert" hidden>
 <span>Session locked due to inactivity (CH-37). Verify PIN to sign:</span>
 <button id="cl-btn-reauth" class="btn btn-secondary btn-sm" type="button">Unlock</button>
 </div>
