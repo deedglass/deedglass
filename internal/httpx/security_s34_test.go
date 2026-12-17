@@ -114,3 +114,29 @@ func TestPublicExtensionNeedsReason(t *testing.T) {
 	New(Options{}).Mount(Route{Method: "GET", Pattern: "/extra", OperationID: "extra", Auth: Public, Extension: "ADR-099",
 		Handler: func(http.ResponseWriter, *http.Request) error { return nil }})
 }
+
+// TestAllowedHostsBlocksDNSRebinding ensures loopback Host allowlisting rejects spoofed Host headers.
+func TestAllowedHostsBlocksDNSRebinding(t *testing.T) {
+	srv := New(Options{AllowedHosts: []string{"127.0.0.1", "localhost", "::1"}})
+	srv.Mount(Route{Method: "GET", Pattern: "/v1/health", OperationID: "health", Auth: Public,
+		Handler: func(w http.ResponseWriter, _ *http.Request) error { w.WriteHeader(http.StatusOK); return nil }})
+
+	for _, host := range []string{"127.0.0.1:4180", "localhost:4180", "[::1]:4180"} {
+		req := httptest.NewRequest("GET", "/v1/health", nil)
+		req.Host = host
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("allowed host %q returned %d, want 200", host, rec.Code)
+		}
+	}
+	for _, host := range []string{"evil.attacker.test:4180", "rebind.example", ""} {
+		req := httptest.NewRequest("GET", "/v1/health", nil)
+		req.Host = host
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("disallowed host %q returned %d, want 403", host, rec.Code)
+		}
+	}
+}

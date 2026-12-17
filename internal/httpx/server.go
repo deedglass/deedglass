@@ -28,6 +28,7 @@ type Options struct {
 	Prod           bool         // DEEDGLASS_ENV=prod
 	BaseURL        *url.URL     // HSTS is sent only in prod with an https base URL
 	TrustedProxies []netip.Prefix
+	AllowedHosts   []string             // optional Host allowlist (e.g. loopback hosts against DNS rebinding)
 	Keys           KeyAuthenticator     // S08
 	Sessions       SessionAuthenticator // S07
 	Idempotency    IdemStore            // default: an in-memory store (tests and dev)
@@ -141,6 +142,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	s.securityHeaders(h)
 	setVersion(h, ri.apiVersion)
+
+	if !s.allowedHost(r) {
+		writeError(rw, rid, E(CodeCSRFFailed, Msg("This Host header is not allowed.")))
+		return
+	}
 
 	if p := r.URL.Path; p == "" || p[0] != '/' || cleanPath(p) != p {
 		// The mux would redirect an unclean path; an API answers exactly or not at all.
@@ -618,6 +624,26 @@ func (s *Server) clientIP(r *http.Request) string {
 func (s *Server) trusted(a netip.Addr) bool {
 	for _, p := range s.o.TrustedProxies {
 		if p.Contains(a) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) allowedHost(r *http.Request) bool {
+	if len(s.o.AllowedHosts) == 0 {
+		return true
+	}
+	host := strings.TrimSpace(r.Host)
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	host = strings.TrimSuffix(strings.TrimPrefix(host, "["), "]")
+	if host == "" {
+		return false
+	}
+	for _, allow := range s.o.AllowedHosts {
+		if strings.EqualFold(host, allow) {
 			return true
 		}
 	}

@@ -206,6 +206,21 @@ func TestNetworkPolicyZeroWildcardEgress(t *testing.T) {
 	}
 }
 
+func TestDeploymentUsesOIDCEnvVars(t *testing.T) {
+	depPath := filepath.Join("deedglass", "templates", "deployment.yaml")
+	content, err := os.ReadFile(depPath)
+	if err != nil {
+		t.Fatalf("failed to read deployment.yaml: %v", err)
+	}
+	s := string(content)
+	if strings.Contains(s, "DEEDGLASS_SSO_CLIENT_SECRET") {
+		t.Errorf("deployment.yaml references legacy DEEDGLASS_SSO_CLIENT_SECRET; expected DEEDGLASS_OIDC_CLIENT_SECRET")
+	}
+	if !strings.Contains(s, "DEEDGLASS_OIDC_CLIENT_SECRET") {
+		t.Errorf("deployment.yaml missing DEEDGLASS_OIDC_CLIENT_SECRET")
+	}
+}
+
 func TestTemplateBracesBalanced(t *testing.T) {
 	templatesDir := filepath.Join("deedglass", "templates")
 	err := filepath.Walk(templatesDir, func(path string, info os.FileInfo, err error) error {
@@ -225,5 +240,31 @@ func TestTemplateBracesBalanced(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestHelmSecurityContextAndOIDCWiring(t *testing.T) {
+	valuesPath := filepath.Join("deedglass", "values.yaml")
+	valuesBytes, err := os.ReadFile(valuesPath)
+	if err != nil {
+		t.Fatalf("failed to read values.yaml: %v", err)
+	}
+	values := string(valuesBytes)
+	for _, want := range []string{"runAsNonRoot: true", "allowPrivilegeEscalation: false", "oidc:"} {
+		if !strings.Contains(values, want) {
+			t.Errorf("values.yaml missing expected hardening/OIDC key %q", want)
+		}
+	}
+
+	deployPath := filepath.Join("deedglass", "templates", "deployment.yaml")
+	deployBytes, err := os.ReadFile(deployPath)
+	if err != nil {
+		t.Fatalf("failed to read deployment.yaml: %v", err)
+	}
+	deploy := string(deployBytes)
+	for _, want := range []string{".Values.oidc.enabled", ".Values.oidc.clientSecretExistingSecret"} {
+		if !strings.Contains(deploy, want) {
+			t.Errorf("deployment.yaml missing expected OIDC wiring %q", want)
+		}
 	}
 }

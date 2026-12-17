@@ -1,6 +1,6 @@
 module github.com/deedglass/deedglass
 
-go 1.27.4
+go 1.27.5
 
 require (
 	cel.dev/cel-go v0.32.0

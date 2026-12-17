@@ -404,6 +404,13 @@ func TestReadBack(t *testing.T) {
 	if err != nil || !matched(fs) {
 		t.Fatalf("patch: %v %+v", err, fs)
 	}
+	// A JSON Patch /- array append verifies the appended element is present in the target array.
+	_, fs, err = run("patch", map[string]any{"resource_type": "Observation", "id": "1002", "json_patch": []any{
+		map[string]any{"op": "add", "path": "/note/-", "value": map[string]any{"text": "appended-note"}},
+	}})
+	if err != nil || matched(fs) || !only(fs, ReasonFieldChanged) || len(fs) < 2 || fs[1].Field != "note" {
+		t.Fatalf("patch array append missing element: %v %+v", err, fs)
+	}
 	// I04: a 5xx after the server committed; HAPI's default stores no request id, so nothing in the
 	// history carries the token: a gap.
 	srv.FailNext = 500
@@ -432,6 +439,31 @@ func TestReadBack(t *testing.T) {
 	call = callOf(t, c, inst, "update", map[string]any{"resource_type": "Observation", "id": "1001", "resource": obs(1)})
 	if _, fs, err := c.NativeReadBack(ctx(), inst, call, connector.Result{Evidence: map[string]string{"fhir_status": "200"}}); err == nil || fs != nil {
 		t.Fatalf("no version: %v %+v", err, fs)
+	}
+	// Conditional update that creates a new resource (201 Created) reports fhir_field_changed.
+	_, fs, err = c.NativeReadBack(ctx(), inst, call, connector.Result{Evidence: map[string]string{
+		"fhir_status": "201", "fhir_conditional": "true", "fhir_id": "1009", "fhir_version": "1",
+	}})
+	if err != nil || matched(fs) || !only(fs, ReasonFieldChanged) || fs[0].Field != "updated" {
+		t.Fatalf("conditional update creates: %v %+v", err, fs)
+	}
+	// Create with a client-supplied id catches server-side id replacement.
+	clientIDRes := obs(88)
+	clientIDRes["id"] = "client-chosen-id"
+	_, fs, err = run("create", map[string]any{"resource_type": "Observation", "resource": clientIDRes})
+	if err != nil || matched(fs) || !only(fs, ReasonFieldChanged) || fs[0].Field != "id" {
+		t.Fatalf("client id replaced: %v %+v", err, fs)
+	}
+	// Bundle response check catches partial batch failure inside HTTP 200 OK (03-transaction-as-batch).
+	sentBundle := []byte(`{"resourceType":"Bundle","type":"transaction","entry":[{},{},{}]}`)
+	partialResp := []byte(`{"resourceType":"Bundle","type":"transaction-response","entry":[{"response":{"status":"201 Created"}},{"response":{"status":"201 Created"}},{"response":{"status":"400 Bad Request"}}]}`)
+	bfs := VerifyBundleResponse(sentBundle, partialResp)
+	if matched(bfs) || !only(bfs, ReasonFieldChanged) || bfs[0].Field != "Bundle.entry[2].response.status" {
+		t.Fatalf("partial bundle failure: %+v", bfs)
+	}
+	okResp := []byte(`{"resourceType":"Bundle","type":"transaction-response","entry":[{"response":{"status":"201 Created"}},{"response":{"status":"201 Created"}},{"response":{"status":"201 Created"}}]}`)
+	if bfs = VerifyBundleResponse(sentBundle, okResp); !matched(bfs) {
+		t.Fatalf("healthy bundle: %+v", bfs)
 	}
 }
 

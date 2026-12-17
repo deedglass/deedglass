@@ -1146,7 +1146,6 @@ func preauthClaim(subject string) map[string]any {
 func syntheticNHCXClaim(subject string, amountINR float64) map[string]any {
 	return map[string]any{
 		"resourceType": "Claim",
-		"id":           "claim-synthetic-1",
 		"use":          "claim",
 		"status":       "active",
 		"identifier":   syntheticID("nhcx-claim-1"),
