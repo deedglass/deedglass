@@ -90,13 +90,7 @@ func ReconcileConsumables(bundle map[string]any, clinicalRecords []map[string]an
 	}
 
 	// Extract documented consumables from clinical records and bundle entries.
-	extraCap := vr.EntryCount
-	if extraCap < 0 {
-		extraCap = 0
-	} else if extraCap > 100000 {
-		extraCap = 100000
-	}
-	allRecords := make([]map[string]any, 0, len(clinicalRecords)+extraCap)
+	allRecords := make([]map[string]any, 0, len(clinicalRecords))
 	allRecords = append(allRecords, clinicalRecords...)
 	for _, entry := range getEntries(bundle) {
 		if r, ok := entry["resource"].(map[string]any); ok {

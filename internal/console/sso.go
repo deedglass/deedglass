@@ -843,7 +843,8 @@ func (s *SSOService) handleLogin(w http.ResponseWriter, r *http.Request) error {
 	next := r.URL.Query().Get("next")
 	authURL, err := s.BuildAuthURL(pID, next)
 	if err != nil {
-		s.log.Error("sso build auth url failed", "provider", sanitizeLogValue(pID), "err", sanitizeLogValue(err.Error()))
+		safeErr := strings.ReplaceAll(strings.ReplaceAll(err.Error(), "\n", " "), "\r", " ")
+		s.log.Error("sso build auth url failed", "err", safeErr)
 		http.Error(w, fmt.Sprintf(`{"error":"sso_init_failed","message":%q}`, err.Error()), http.StatusBadRequest)
 		return nil
 	}
@@ -858,7 +859,9 @@ func (s *SSOService) handleCallback(w http.ResponseWriter, r *http.Request) erro
 	q := r.URL.Query()
 	if errCode := q.Get("error"); errCode != "" {
 		desc := q.Get("error_description")
-		s.log.Warn("sso idp returned error", "error", sanitizeLogValue(errCode), "desc", sanitizeLogValue(desc))
+		safeCode := strings.ReplaceAll(strings.ReplaceAll(errCode, "\n", " "), "\r", " ")
+		safeDesc := strings.ReplaceAll(strings.ReplaceAll(desc, "\n", " "), "\r", " ")
+		s.log.Warn("sso idp returned error", "error", safeCode, "desc", safeDesc)
 		http.Error(w, fmt.Sprintf(`{"error":%q,"message":%q}`, errCode, desc), http.StatusUnauthorized)
 		return nil
 	}
@@ -1143,16 +1146,6 @@ func (s *SSOService) SetLocalJWKSet(providerID string, set *JWKSet, ttl time.Dur
 		set:       set,
 		expiresAt: s.now().Add(ttl),
 	})
-}
-
-// sanitizeLogValue strips CR/LF and ASCII control bytes to prevent log injection.
-func sanitizeLogValue(s string) string {
-	return strings.Map(func(r rune) rune {
-		if r < 0x20 || r == 0x7f {
-			return ' '
-		}
-		return r
-	}, s)
 }
 
 func setSSOCookie(w http.ResponseWriter, r *http.Request, id ClinicianIdentity, expires time.Time) {
