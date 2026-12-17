@@ -147,6 +147,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(rw, rid, E(CodeCSRFFailed, Msg("This Host header is not allowed.")))
 		return
 	}
+	if !s.allowedOrigin(r) {
+		writeError(rw, rid, E(CodeCSRFFailed, Msg("Cross-origin state-changing requests are not allowed.")))
+		return
+	}
 
 	if p := r.URL.Path; p == "" || p[0] != '/' || cleanPath(p) != p {
 		// The mux would redirect an unclean path; an API answers exactly or not at all.
@@ -634,7 +638,36 @@ func (s *Server) allowedHost(r *http.Request) bool {
 	if len(s.o.AllowedHosts) == 0 {
 		return true
 	}
-	host := strings.TrimSpace(r.Host)
+	return hostInAllowlist(r.Host, s.o.AllowedHosts)
+}
+
+// allowedOrigin blocks cross-site browser mutations targeting loopback servers (port 4180)
+// via mismatched Origin headers or Sec-Fetch-Site: cross-site.
+func (s *Server) allowedOrigin(r *http.Request) bool {
+	if len(s.o.AllowedHosts) == 0 {
+		return true
+	}
+	switch r.Method {
+	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+	default:
+		return true
+	}
+	if strings.EqualFold(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")), "cross-site") {
+		return false
+	}
+	origin := strings.TrimSpace(r.Header.Get("Origin"))
+	if origin == "" {
+		return true
+	}
+	u, err := url.Parse(origin)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return false
+	}
+	return hostInAllowlist(u.Host, s.o.AllowedHosts)
+}
+
+func hostInAllowlist(raw string, allowlist []string) bool {
+	host := strings.TrimSpace(raw)
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
 	}
@@ -642,7 +675,7 @@ func (s *Server) allowedHost(r *http.Request) bool {
 	if host == "" {
 		return false
 	}
-	for _, allow := range s.o.AllowedHosts {
+	for _, allow := range allowlist {
 		if strings.EqualFold(host, allow) {
 			return true
 		}
