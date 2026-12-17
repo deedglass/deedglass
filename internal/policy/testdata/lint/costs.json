@@ -21,7 +21,7 @@
   "valid/008-every-field.yaml": {
     "block-destructive-sql": 14,
     "large-refunds-need-approval": 13,
-    "refunds-per-hour": 4
+    "refunds-per-hour": 3
   },
   "valid/010-when-folded-strip.yaml": {
     "business-hours-refunds": 38
@@ -36,7 +36,7 @@
     "dry-runs-are-fine": 2
   },
   "valid/015-measure-dyn-ternary.yaml": {
-    "payouts-per-day": 111
+    "payouts-per-day": 110
   },
   "valid/082-lookalike-earlier-has-when.yaml": {
     "large-refunds-need-approval": 15
