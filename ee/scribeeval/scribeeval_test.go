@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -1028,4 +1029,36 @@ func TestScribeEvalCH81ToCH84Telemetry(t *testing.T) {
 	if err := sanitizer.ValidateAndSanitize(ev); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
+}
+
+// TestScribeEvalSchemaForbidsFreeTextOrPHI enforces the Safe-Harbor structural boundary: exported telemetry
+// schemas cannot define plaintext free-text clinical notes or raw patient identifier fields.
+func TestScribeEvalSchemaForbidsFreeTextOrPHI(t *testing.T) {
+	forbidden := []string{
+		"free_text", "freetext", "clinical_note", "narrative", "transcript_text",
+		"raw_transcript", "patient_name", "first_name", "last_name", "date_of_birth",
+		"dob", "aadhaar", "abha", "ssn", "mrn", "phone", "email", "address",
+	}
+	var walk func(t reflect.Type, path string)
+	walk = func(rt reflect.Type, path string) {
+		for rt.Kind() == reflect.Pointer || rt.Kind() == reflect.Slice {
+			rt = rt.Elem()
+		}
+		if rt.Kind() != reflect.Struct {
+			return
+		}
+		for i := range rt.NumField() {
+			f := rt.Field(i)
+			tag := strings.Split(f.Tag.Get("json"), ",")[0]
+			name := strings.ToLower(f.Name + "|" + tag)
+			for _, bad := range forbidden {
+				if strings.Contains(name, bad) {
+					t.Errorf("disallowed free-text or PHI schema field at %s.%s (%q matches %q)", path, f.Name, tag, bad)
+				}
+			}
+			walk(f.Type, path+"."+f.Name)
+		}
+	}
+	walk(reflect.TypeOf(EvalEvent{}), "EvalEvent")
+	walk(reflect.TypeOf(CohortExportEvent{}), "CohortExportEvent")
 }
