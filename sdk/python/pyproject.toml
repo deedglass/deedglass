@@ -25,10 +25,10 @@ classifiers = [
   "Programming Language :: Python :: 3.14",
   "Typing :: Typed",
 ]
-dependencies = ["httpx>=0.28.1,<0.29"]
+dependencies = ["httpx>=0.28.1,<0.30"]
 
 [project.optional-dependencies]
-crypto = ["cryptography>=46,<51"]
+crypto = ["cryptography>=46,<52"]
 langchain = ["langchain>=1.0,<2", "langchain-core>=1.0,<2"]
 openai-agents = ["openai-agents>=0.23,<1"]
 crewai = ["crewai>=1.15,<2"]
