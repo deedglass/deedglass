@@ -130,13 +130,33 @@ func TestAllowedHostsBlocksDNSRebinding(t *testing.T) {
 			t.Fatalf("allowed host %q returned %d, want 200", host, rec.Code)
 		}
 	}
-	for _, host := range []string{"evil.attacker.test:4180", "rebind.example", ""} {
+	for _, host := range []string{
+		"evil.attacker.test:4180",
+		"rebind.example",
+		"localhost.",
+		"127.0.0.1.nip.io:4180",
+		"localhost@evil.test:4180",
+		"localhost:4180:9000",
+		"0.0.0.0:4180",
+		"[::ffff:127.0.0.1]:4180",
+		"",
+		"   ",
+	} {
 		req := httptest.NewRequest("GET", "/v1/health", nil)
 		req.Host = host
 		rec := httptest.NewRecorder()
 		srv.ServeHTTP(rec, req)
 		if rec.Code != http.StatusForbidden {
 			t.Fatalf("disallowed host %q returned %d, want 403", host, rec.Code)
+		}
+	}
+	for _, host := range []string{"LOCALHOST:4180", " [::1]:4180 "} {
+		req := httptest.NewRequest("GET", "/v1/health", nil)
+		req.Host = host
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("normalized allowed host %q returned %d, want 200", host, rec.Code)
 		}
 	}
 }
