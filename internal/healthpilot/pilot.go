@@ -441,7 +441,6 @@ func Run(ctx context.Context, o Options) (*Result, error) {
 		r.res.PAReconcile = reconReport
 		claim2 := syntheticPASClaim(subject, 1200.0)
 		claim2["identifier"] = syntheticID("pas-claim-2")
-		claim2["id"] = "pas-claim-2"
 		err = r.write(&s2, synth, claim2, "Claim: synthetic prior-authorization request, "+subject)
 		if err != nil {
 			return r.res, err
@@ -1342,7 +1341,6 @@ func syntheticEmergencyProcedure(subject string) map[string]any {
 func syntheticPASClaim(subject string, amountUSD float64) map[string]any {
 	return map[string]any{
 		"resourceType": "Claim",
-		"id":           "claim-synthetic-pas-1",
 		"use":          "preauthorization",
 		"status":       "active",
 		"identifier":   syntheticID("pas-claim-1"),
