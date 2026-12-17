@@ -2,6 +2,7 @@ package l2
 
 import (
 	"encoding/json"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -215,6 +216,15 @@ func fromSQL(in DeriveInput) Footprint {
 	}
 	sh := sqlguard.ShapeOf(in.SQL, sqlguard.ShapeOptions{DefaultSchema: in.DefaultSchema, AnyWhere: true})
 	if !sh.Simple {
+		if sh.Why == sqlguard.ShapeWhyOnConflict && strings.EqualFold(firstWord(in.SQL), "insert") {
+			if tbl, ok := simpleUpsertInsertTable(in.SQL, in.DefaultSchema); ok {
+				a := sqlguard.Analyze(in.SQL, sqlguard.Options{DefaultSchema: in.DefaultSchema})
+				if !a.Ambiguous && len(a.WriteFunctions)+len(a.UnknownFunctions)+len(a.DangerousFunctions) == 0 && !a.CTEWrite {
+					te := TableExpect{Table: tbl, Ops: []string{OpInsert}, Rows: in.Reported}
+					return Footprint{Derivation: DerivationCountOnly, Tables: []TableExpect{te}}
+				}
+			}
+		}
 		return unknown(sh.Why)
 	}
 	if sh.WhereOther {
@@ -271,6 +281,39 @@ func firstWord(sql string) string {
 		return ""
 	}
 	return f[0]
+}
+
+var (
+	reInsertInto      = regexp.MustCompile(`(?is)^\s*insert\s+into\s+([a-zA-Z_][a-zA-Z0-9_$.]*|"[^"]+"(?:\."[^"]+")?)`)
+	reOnConflictDoUpd = regexp.MustCompile(`(?is)\bon\s+conflict\b[\s\S]*\bdo\s+update\s+set\b`)
+)
+
+// simpleUpsertInsertTable extracts the qualified target table for single-statement
+// INSERT INTO ... ON CONFLICT ... DO UPDATE SET ... (excluding DO NOTHING, subqueries, and CTEs).
+func simpleUpsertInsertTable(sql, defaultSchema string) (string, bool) {
+	if strings.Contains(sql, ";") && strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(sql), ";")) != "" && strings.Contains(strings.TrimSuffix(strings.TrimSpace(sql), ";"), ";") {
+		return "", false
+	}
+	if !reOnConflictDoUpd.MatchString(sql) {
+		return "", false
+	}
+	lower := strings.ToLower(sql)
+	if strings.Contains(lower, "(select ") || strings.Contains(lower, "( select ") {
+		return "", false
+	}
+	m := reInsertInto.FindStringSubmatch(sql)
+	if len(m) < 2 {
+		return "", false
+	}
+	tbl := strings.ReplaceAll(strings.TrimSpace(m[1]), `"`, "")
+	if !strings.Contains(tbl, ".") {
+		sch := defaultSchema
+		if sch == "" {
+			sch = "public"
+		}
+		tbl = sch + "." + tbl
+	}
+	return strings.ToLower(tbl), true
 }
 
 func withAuto(cols, auto []string) []string {
