@@ -2,7 +2,9 @@ package fhir
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -15,6 +17,8 @@ const (
 	ReasonVersionJump = "fhir_lost_update_version_jump"
 	// ReasonDanglingReference indicates a stored reference points to a missing FHIR resource (13-dangling-reference).
 	ReasonDanglingReference = "fhir_dangling_reference"
+	// ReasonDuplicateCreate indicates multiple resources share the created resource's identifier (16-retry-duplicate).
+	ReasonDuplicateCreate = "fhir_duplicate_create"
 )
 
 // WitnessState represents a Glushkov NFA state bitmask for FHIR mutation verification.
@@ -105,7 +109,15 @@ func VerifyReferenceTargets(ctx context.Context, cl *saas.Client, got map[string
 		return nil
 	}
 	return VerifyReferenceTargetsWith(ctx, got, func(ctx context.Context, ref string) (int, error) {
-		resp, err := cl.Do(ctx, saas.Request{Path: ref, Idempotent: true})
+		typ, id, ok := strings.Cut(ref, "/")
+		if !ok {
+			return 0, nil
+		}
+		path, err := saas.Segments(typ, id)
+		if err != nil {
+			return 0, err
+		}
+		resp, err := cl.Do(ctx, saas.Request{Path: path, Idempotent: true})
 		if resp != nil {
 			return resp.Status, err
 		}
@@ -171,4 +183,60 @@ func isRelativeFHIRRef(ref string) bool {
 	}
 	typ, id, ok := strings.Cut(ref, "/")
 	return ok && typ != "" && id != "" && !strings.Contains(id, "/") && reID.MatchString(id)
+}
+
+// VerifyCreateUniqueness searches for matching identifiers after a create to detect duplicates
+// created across retried requests (16-retry-duplicate).
+func VerifyCreateUniqueness(ctx context.Context, cl *saas.Client, resourceType string, got map[string]any) *connector.L1Finding {
+	if cl == nil || resourceType == "" || got == nil {
+		return nil
+	}
+	idents, _ := got["identifier"].([]any)
+	var queryVal string
+	for _, raw := range idents {
+		m, _ := raw.(map[string]any)
+		val, _ := m["value"].(string)
+		if val == "" {
+			continue
+		}
+		sys, _ := m["system"].(string)
+		if sys != "" {
+			queryVal = sys + "|" + val
+		} else {
+			queryVal = val
+		}
+		break
+	}
+	if queryVal == "" {
+		return nil
+	}
+	path, err := saas.Segments(resourceType)
+	if err != nil {
+		return nil
+	}
+	resp, err := cl.Do(ctx, saas.Request{Path: path, Query: url.Values{"identifier": {queryVal}}, Idempotent: true})
+	if err != nil || resp == nil || resp.Status != 200 {
+		return nil
+	}
+	var bundle struct {
+		ResourceType string `json:"resourceType"`
+		Total        *int   `json:"total"`
+		Entry        []any  `json:"entry"`
+	}
+	if json.Unmarshal(resp.Body, &bundle) != nil || bundle.ResourceType != "Bundle" {
+		return nil
+	}
+	count := len(bundle.Entry)
+	if bundle.Total != nil && *bundle.Total > count {
+		count = *bundle.Total
+	}
+	if count > 1 {
+		return &connector.L1Finding{
+			Field:    "identifier",
+			Expected: "1 " + resourceType,
+			Observed: fmt.Sprintf("%d %s resources sharing identifier", count, resourceType),
+			Code:     ReasonDuplicateCreate,
+		}
+	}
+	return nil
 }

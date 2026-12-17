@@ -572,6 +572,17 @@ type L2Witnessing interface {
 	L2Triggers(ctx context.Context, tables []string, fresh bool) (map[string][]string, error)
 }
 
+// L2UnwatchedTriggerFinder is optionally implemented by L2Witnesser connectors that can inspect
+// trigger function bodies (e.g. pg_proc.prosrc) for writes targeting unwatched tables.
+type L2UnwatchedTriggerFinder interface {
+	L2UnwatchedTriggerTables(ctx context.Context, inst *Instance, tables, watched []string) (map[string][]string, error)
+}
+
+// L2UnwatchedTriggering is optionally implemented by an Executor wired with L2UnwatchedTriggerFinder.
+type L2UnwatchedTriggering interface {
+	L2UnwatchedTriggerTables(ctx context.Context, tables, watched []string) (map[string][]string, error)
+}
+
 // L2Target implements L2Witnessing; nil when the type isn't witnessed at L2.
 func (b *bound) L2Target(call Call) (*L2Target, error) {
 	w, ok := b.impl.(L2Witnesser)
@@ -592,6 +603,15 @@ func (b *bound) L2Triggers(ctx context.Context, tables []string, fresh bool) (ma
 		return nil, nil
 	}
 	return w.L2Triggers(ctx, b.inst, tables, fresh)
+}
+
+// L2UnwatchedTriggerTables implements L2UnwatchedTriggering when supported by the connector.
+func (b *bound) L2UnwatchedTriggerTables(ctx context.Context, tables, watched []string) (map[string][]string, error) {
+	w, ok := b.impl.(L2UnwatchedTriggerFinder)
+	if !ok {
+		return nil, nil
+	}
+	return w.L2UnwatchedTriggerTables(ctx, b.inst, tables, watched)
 }
 
 // ReadBacking is an Executor whose connector reads writes back (S19's L1 witness).

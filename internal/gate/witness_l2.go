@@ -317,9 +317,16 @@ func (p *Pipeline) evaluateL2(ctx context.Context, wc witnessCase, t *connector.
 		}
 		tctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 		trig, err := w.L2Triggers(tctx, tables, fresh)
+		var unwatched map[string][]string
+		if err == nil && len(trig) > 0 && len(t.Watched) > 0 {
+			if uf, ok := wc.ex.(connector.L2UnwatchedTriggering); ok {
+				unwatched, _ = uf.L2UnwatchedTriggerTables(tctx, tables, t.Watched)
+			}
+		}
 		cancel()
 		if err == nil && len(trig) > 0 {
 			in.Triggers = trig
+			in.UnwatchedTriggerTargets = unwatched
 			res = l2.Evaluate(in)
 		}
 	}
