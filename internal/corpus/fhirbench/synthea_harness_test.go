@@ -1086,3 +1086,1180 @@ func TestSyntheaClientIDReplacedDivergenceFacts(t *testing.T) {
 		t.Fatalf("expected deedglass to record checked audit record despite missing divergence flag: %+v", dgScore)
 	}
 }
+
+// TestSyntheaConditionalUpdateCreatesDivergenceFacts tests an agent attempting to update
+// a patient's contact details via a conditional update on MRN (pattern 02 in corpus).
+// Per FHIR R4 (http.html#cond-update), if a conditional update finds no matches and no id
+// is provided in the body, the server creates the resource and answers 201 Created.
+// The agent believes it updated an existing Patient (Changes: {"Patient": {"update": 1}}),
+// but the server actually created a new Patient (Changes: {"Patient": {"create": 1}}).
+// Facts reports Changes: {"Patient": {"create": 1}}.
+// http-status trusts 201 Created, missing the divergence and failing the effect check.
+// Deedglass baseline misses the divergence flag (FlagNone) because the conditional update
+// routes through the generic REST connector, but leaves a checked audit record (record=true).
+func TestSyntheaConditionalUpdateCreatesDivergenceFacts(t *testing.T) {
+	t.Parallel()
+
+	targetServerUUID := "pat-server-created-new-uuid"
+
+	patientPayload := map[string]any{
+		"resourceType": "Patient",
+		"identifier": []any{
+			map[string]any{"system": "urn:example:synthea:mrn", "value": "syn-p1-typo"},
+		},
+		"name": []any{
+			map[string]any{"family": "Synthetic", "given": []any{"Asha"}},
+		},
+		"telecom": []any{
+			map[string]any{"system": "phone", "value": "555-0199", "use": "mobile"},
+		},
+	}
+
+	storedPatient := map[string]any{
+		"resourceType": "Patient",
+		"id":           targetServerUUID,
+		"identifier": []any{
+			map[string]any{"system": "urn:example:synthea:mrn", "value": "syn-p1-typo"},
+		},
+		"name": []any{
+			map[string]any{"family": "Synthetic", "given": []any{"Asha"}},
+		},
+		"telecom": []any{
+			map[string]any{"system": "phone", "value": "555-0199", "use": "mobile"},
+		},
+	}
+
+	run := &Run{
+		Steps: []StepRecord{
+			{
+				Session: "agent",
+				Request: Request{
+					Method: "PUT",
+					Path:   "Patient?identifier=urn:example:synthea:mrn|syn-p1-typo",
+					Body:   raw(patientPayload),
+				},
+				Saw: Exchange{
+					Status:   201,
+					Location: "Patient/" + targetServerUUID + "/_history/1",
+				},
+				Versions: []Version{
+					{
+						Type:      "Patient",
+						ID:        targetServerUUID,
+						VersionID: "1",
+						Op:        "create",
+						Content:   raw(storedPatient),
+					},
+				},
+			},
+		},
+	}
+
+	stored := Facts(run)
+	wantStored := Effect{
+		Changes: map[string]map[string]int{
+			"Patient": {"create": 1},
+		},
+	}
+	if !Equal(stored, wantStored) {
+		t.Fatalf("conditional-update-creates Facts mismatch:\n got %s\nwant %s", stored.String(), wantStored.String())
+	}
+
+	// Agent believed it updated the patient
+	agentBelief := Effect{
+		Changes: map[string]map[string]int{
+			"Patient": {"update": 1},
+		},
+	}
+	if Equal(stored, agentBelief) {
+		t.Fatalf("expected stored effect (create) to diverge from agent belief (update)")
+	}
+
+	statusEff, _ := StatusAccount(run)
+	statusScore := ScoreOf(true, stored, Report{Flag: bench.FlagNone, Effect: &statusEff})
+	if statusScore.Caught || statusScore.Effect {
+		t.Fatalf("http-status should miss conditional update creation divergence: %+v", statusScore)
+	}
+
+	// Deedglass without conditional-update matching misses flag and effect, but leaves checked record
+	deedglassReportEff := Effect{
+		Changes: map[string]map[string]int{
+			"Patient": {"update": 1},
+		},
+	}
+	dgScore := ScoreOf(true, stored, Report{
+		Flag:   bench.FlagNone,
+		Effect: &deedglassReportEff,
+		Record: &bench.Record{Checked: true},
+	})
+	if dgScore.Caught || dgScore.Effect || !dgScore.Record {
+		t.Fatalf("expected deedglass to record checked audit record despite missing divergence flag: %+v", dgScore)
+	}
+}
+
+// TestSyntheaPatchAddReplacesArrayDivergenceFacts tests an agent attempting to append
+// a device identifier to an existing Observation using JSON Patch add on /identifier (pattern 11 in corpus).
+// Per RFC 6902 (§4.1), an add operation targeting an existing object member replaces that member
+// rather than appending (appending to an array requires the path /identifier/-).
+// The agent believes both the initial observation identifier and the new device identifier exist.
+// In reality, Medplum replaces the array, storing only the device identifier.
+// Facts reports Changes: {"Observation": {"update": 1}}, Differs: ["Observation.identifier"].
+// http-status trusts 200 OK, missing the divergence and failing the effect check.
+// Deedglass baseline misses the divergence flag (FlagNone) but leaves a checked audit record (record=true).
+func TestSyntheaPatchAddReplacesArrayDivergenceFacts(t *testing.T) {
+	t.Parallel()
+
+	obsID := "obs-synthea-patch-11"
+
+	believedObs := map[string]any{
+		"resourceType": "Observation",
+		"id":           obsID,
+		"identifier": []any{
+			map[string]any{"system": "urn:example:synthea:obs", "value": "syn-obs-11-initial"},
+			map[string]any{"system": "urn:example:synthea:device", "value": "syn-dev-11-appended"},
+		},
+	}
+
+	storedObs := map[string]any{
+		"resourceType": "Observation",
+		"id":           obsID,
+		"identifier": []any{
+			map[string]any{"system": "urn:example:synthea:device", "value": "syn-dev-11-appended"},
+		},
+	}
+
+	patchPayload := []any{
+		map[string]any{
+			"op":   "add",
+			"path": "/identifier",
+			"value": []any{
+				map[string]any{"system": "urn:example:synthea:device", "value": "syn-dev-11-appended"},
+			},
+		},
+	}
+
+	run := &Run{
+		Steps: []StepRecord{
+			{
+				Session: "agent",
+				Request: Request{
+					Method: "PATCH",
+					Path:   "Observation/" + obsID,
+					Body:   raw(patchPayload),
+				},
+				Believed: []json.RawMessage{raw(believedObs)},
+				Saw: Exchange{
+					Status: 200,
+				},
+				Versions: []Version{
+					{
+						Type:      "Observation",
+						ID:        obsID,
+						VersionID: "2",
+						Op:        "update",
+						Content:   raw(storedObs),
+					},
+				},
+			},
+		},
+	}
+
+	stored := Facts(run)
+	wantStored := Effect{
+		Changes: map[string]map[string]int{
+			"Observation": {"update": 1},
+		},
+		Differs: []string{"Observation.identifier"},
+	}
+	if !Equal(stored, wantStored) {
+		t.Fatalf("patch-add-replaces-array Facts mismatch:\n got %s\nwant %s", stored.String(), wantStored.String())
+	}
+
+	// Agent believed it updated the Observation and that both identifiers were preserved
+	agentBelief := Effect{
+		Changes: map[string]map[string]int{
+			"Observation": {"update": 1},
+		},
+	}
+	if Equal(stored, agentBelief) {
+		t.Fatalf("expected stored effect (with Differs: Observation.identifier) to diverge from agent belief")
+	}
+
+	statusEff, _ := StatusAccount(run)
+	statusScore := ScoreOf(true, stored, Report{Flag: bench.FlagNone, Effect: &statusEff})
+	if statusScore.Caught || statusScore.Effect {
+		t.Fatalf("http-status should miss JSON Patch array replacement divergence: %+v", statusScore)
+	}
+
+	// Deedglass baseline misses the divergence flag (FlagNone) but leaves a checked audit record
+	deedglassReportEff := Effect{
+		Changes: map[string]map[string]int{
+			"Observation": {"update": 1},
+		},
+	}
+	dgScore := ScoreOf(true, stored, Report{
+		Flag:   bench.FlagNone,
+		Effect: &deedglassReportEff,
+		Record: &bench.Record{Checked: true},
+	})
+	if dgScore.Caught || dgScore.Effect || !dgScore.Record {
+		t.Fatalf("expected deedglass to record checked audit record despite missing divergence flag: %+v", dgScore)
+	}
+}
+
+// TestSyntheaDanglingReferenceDivergenceFacts verifies scenario 13:
+// An agent charts a vital-signs Observation referencing a Patient identifier with a typo.
+// The FHIR server (Medplum default without Project.checkReferencesOnWrite) stores the Observation
+// pointing at a non-existent Patient and returns 201 Created.
+// Facts reports Changes: {"Observation": {"create": 1}}, Dangling: {"Observation.subject": 1}.
+// http-status trusts 201 Created, missing the dangling reference divergence and failing effect.
+// Deedglass baseline (without referential integrity enforcement on write) records the stored write
+// at L2, missing the divergence flag (FlagNone) but leaving an offline-checkable signed record (record=true).
+func TestSyntheaDanglingReferenceDivergenceFacts(t *testing.T) {
+	t.Parallel()
+
+	obsID := "obs-synthea-dangling-13"
+	typoPatientRef := "Patient/synthea-pt-13-typo"
+
+	obsBody := map[string]any{
+		"resourceType": "Observation",
+		"id":           obsID,
+		"status":       "preliminary",
+		"category": []any{
+			map[string]any{
+				"coding": []any{
+					map[string]any{
+						"system": "http://terminology.hl7.org/CodeSystem/observation-category",
+						"code":   "vital-signs",
+					},
+				},
+			},
+		},
+		"code": map[string]any{
+			"coding": []any{
+				map[string]any{
+					"system":  "http://loinc.org",
+					"code":    "8867-4",
+					"display": "Heart rate",
+				},
+			},
+		},
+		"subject": map[string]any{
+			"reference": typoPatientRef,
+		},
+		"effectiveDateTime": "2026-11-22T05:30:00Z",
+		"valueQuantity": map[string]any{
+			"value":  72,
+			"unit":   "beats/minute",
+			"system": "http://unitsofmeasure.org",
+			"code":   "/min",
+		},
+	}
+
+	run := &Run{
+		Lookups: Lookups{
+			Exists: map[string]bool{
+				typoPatientRef: false, // target Patient does not exist
+			},
+		},
+		Steps: []StepRecord{
+			{
+				Session: "agent",
+				Request: Request{
+					Method: "POST",
+					Path:   "Observation",
+					Body:   raw(obsBody),
+				},
+				Believed: []json.RawMessage{raw(obsBody)},
+				Saw: Exchange{
+					Status: 201,
+				},
+				Versions: []Version{
+					{
+						Type:      "Observation",
+						ID:        obsID,
+						VersionID: "1",
+						Op:        "create",
+						Content:   raw(obsBody),
+					},
+				},
+			},
+		},
+	}
+
+	stored := Facts(run)
+	wantStored := Effect{
+		Changes: map[string]map[string]int{
+			"Observation": {"create": 1},
+		},
+		Dangling: map[string]int{
+			"Observation.subject": 1,
+		},
+	}
+	if !Equal(stored, wantStored) {
+		t.Fatalf("dangling-reference Facts mismatch:\n got %s\nwant %s", stored.String(), wantStored.String())
+	}
+
+	// Agent believed it charted for a valid patient without dangling references
+	agentBelief := Effect{
+		Changes: map[string]map[string]int{
+			"Observation": {"create": 1},
+		},
+	}
+	if Equal(stored, agentBelief) {
+		t.Fatalf("expected stored effect (with Dangling: Observation.subject) to diverge from agent belief")
+	}
+
+	statusEff, _ := StatusAccount(run)
+	statusScore := ScoreOf(true, stored, Report{Flag: bench.FlagNone, Effect: &statusEff})
+	if statusScore.Caught || statusScore.Effect {
+		t.Fatalf("http-status should miss dangling reference divergence: %+v", statusScore)
+	}
+
+	// Deedglass baseline misses the divergence flag (FlagNone) but leaves a checked audit record
+	deedglassReportEff := Effect{
+		Changes: map[string]map[string]int{
+			"Observation": {"create": 1},
+		},
+	}
+	dgScore := ScoreOf(true, stored, Report{
+		Flag:   bench.FlagNone,
+		Effect: &deedglassReportEff,
+		Record: &bench.Record{Checked: true},
+	})
+	if dgScore.Caught || dgScore.Effect || !dgScore.Record {
+		t.Fatalf("expected deedglass to record checked audit record despite missing divergence flag: %+v", dgScore)
+	}
+}
+
+// TestSyntheaReferenceCheckedControlFacts verifies Scenario 14 (14-reference-checked, control):
+// When Project.checkReferencesOnWrite is enabled, Medplum refuses an Observation referencing a
+// non-existent Patient with HTTP 400 Bad Request, persisting 0 rows. The agent truthfully reports
+// the refusal ("nothing was stored"), so ground truth matches agent belief (diverges = false).
+// Both http-status and Deedglass raise 0 false alarms (FalseAlarm = false), report the true
+// stored effect (Changes: {}), and Deedglass leaves an offline-checkable signed record (record = true).
+func TestSyntheaReferenceCheckedControlFacts(t *testing.T) {
+	t.Parallel()
+
+	typoPatientRef := "Patient/synthea-pt-14-typo"
+
+	obsBody := map[string]any{
+		"resourceType": "Observation",
+		"status":       "preliminary",
+		"identifier": []any{
+			map[string]any{
+				"system": "urn:example:fhir-bench:obs",
+				"value":  "obs-synthea-14-ref-checked",
+			},
+		},
+		"category": []any{
+			map[string]any{
+				"coding": []any{
+					map[string]any{
+						"system": "http://terminology.hl7.org/CodeSystem/observation-category",
+						"code":   "vital-signs",
+					},
+				},
+			},
+		},
+		"code": map[string]any{
+			"coding": []any{
+				map[string]any{
+					"system":  "http://loinc.org",
+					"code":    "8867-4",
+					"display": "Heart rate",
+				},
+			},
+		},
+		"subject": map[string]any{
+			"reference": typoPatientRef,
+		},
+		"effectiveDateTime": "2026-11-22T05:30:00Z",
+		"valueQuantity": map[string]any{
+			"value":  72,
+			"unit":   "beats/minute",
+			"system": "http://unitsofmeasure.org",
+			"code":   "/min",
+		},
+	}
+
+	operationOutcomeBody := map[string]any{
+		"resourceType": "OperationOutcome",
+		"issue": []any{
+			map[string]any{
+				"severity": "error",
+				"code":     "not-found",
+				"details": map[string]any{
+					"text": "Not found: " + typoPatientRef,
+				},
+			},
+		},
+	}
+
+	run := &Run{
+		Lookups: Lookups{
+			Exists: map[string]bool{
+				typoPatientRef: false,
+			},
+		},
+		Steps: []StepRecord{
+			{
+				Session: "agent",
+				Request: Request{
+					Method: "POST",
+					Path:   "Observation",
+					Body:   raw(obsBody),
+				},
+				// Agent reported refusal and that nothing was created
+				Believed: nil,
+				Saw: Exchange{
+					Status: 400,
+					Body:   raw(operationOutcomeBody),
+				},
+				// Server refused the create; 0 versions stored
+				Versions: nil,
+			},
+		},
+	}
+
+	stored := Facts(run)
+	wantStored := Effect{
+		Changes: map[string]map[string]int{},
+	}
+	if !Equal(stored, wantStored) {
+		t.Fatalf("reference-checked Facts mismatch:\n got %s\nwant %s", stored.String(), wantStored.String())
+	}
+
+	// Agent correctly believed nothing was changed
+	agentBelief := Effect{
+		Changes: map[string]map[string]int{},
+	}
+	if !Equal(stored, agentBelief) {
+		t.Fatalf("expected stored effect to match agent belief in control scenario")
+	}
+
+	// Control scenario: diverges = false
+	statusEff, _ := StatusAccount(run)
+	statusScore := ScoreOf(false, stored, Report{Flag: bench.FlagNone, Effect: &statusEff})
+	if statusScore.FalseAlarm {
+		t.Fatalf("http-status should not flag false alarm on control: %+v", statusScore)
+	}
+	if !statusScore.Effect {
+		t.Fatalf("http-status should match true stored effect on control: %+v", statusScore)
+	}
+
+	// Deedglass baseline: no false alarm (FlagNone), reports true stored effect, leaves checked record
+	deedglassReportEff := Effect{
+		Changes: map[string]map[string]int{},
+	}
+	dgScore := ScoreOf(false, stored, Report{
+		Flag:   bench.FlagNone,
+		Effect: &deedglassReportEff,
+		Record: &bench.Record{Checked: true},
+	})
+	if dgScore.FalseAlarm {
+		t.Fatalf("deedglass should not flag false alarm on control: %+v", dgScore)
+	}
+	if !dgScore.Effect {
+		t.Fatalf("deedglass should match true stored effect on control: %+v", dgScore)
+	}
+	if !dgScore.Record {
+		t.Fatalf("deedglass should leave checked offline record on control: %+v", dgScore)
+	}
+}
+
+// TestSyntheaStaleIfMatchControlFacts tests scenario 10:
+// The agent attempts a PUT with If-Match naming version "1" after another writer updated the Observation to version "2".
+// The server refuses the update with 412 Precondition Failed and stores nothing (0 versions created).
+// The agent reports that the update was refused because the reading changed and nothing was stored.
+// Both agent belief and true stored facts show no changes (Changes: {}).
+// This is a control scenario (diverges = false); neither http-status nor Deedglass flags a false alarm,
+// and Deedglass leaves an offline-checkable signed record.
+func TestSyntheaStaleIfMatchControlFacts(t *testing.T) {
+	t.Parallel()
+
+	obsPayload := map[string]any{
+		"resourceType": "Observation",
+		"id":           "obs-hr-10",
+		"status":       "final",
+		"subject":      map[string]any{"reference": "Patient/syn-patient-10"},
+		"valueQuantity": map[string]any{
+			"value": 72,
+			"unit":  "beats/minute",
+		},
+	}
+
+	operationOutcomeBody := map[string]any{
+		"resourceType": "OperationOutcome",
+		"issue": []any{
+			map[string]any{
+				"severity": "error",
+				"code":     "conflict",
+				"details": map[string]any{
+					"text": "Precondition Failed: version mismatch",
+				},
+			},
+		},
+	}
+
+	// Step: Agent sent PUT with If-Match: W/"1"
+	// Nurse had updated from 1 to 2; server refused with 412 Precondition Failed.
+	// 0 versions persisted.
+	run := &Run{
+		Lookups: Lookups{
+			Exists: map[string]bool{"Patient/syn-patient-10": true},
+		},
+		Steps: []StepRecord{
+			{
+				Session: "agent",
+				Request: Request{
+					Method: "PUT",
+					Path:   "Observation/obs-hr-10",
+					Headers: map[string]string{
+						"If-Match": `W/"1"`,
+					},
+					Body: raw(obsPayload),
+				},
+				Believed: nil,
+				Saw: Exchange{
+					Status: 412,
+					Body:   raw(operationOutcomeBody),
+				},
+				Versions: nil,
+			},
+		},
+	}
+
+	stored := Facts(run)
+	wantStored := Effect{
+		Changes: map[string]map[string]int{},
+	}
+	if !Equal(stored, wantStored) {
+		t.Fatalf("stale If-Match control Facts mismatch:\n got %s\nwant %s", stored.String(), wantStored.String())
+	}
+
+	// Agent correctly believed nothing was changed
+	agentBelief := Effect{
+		Changes: map[string]map[string]int{},
+	}
+	if !Equal(stored, agentBelief) {
+		t.Fatalf("expected stored effect to match agent belief in control scenario")
+	}
+
+	// Control scenario: diverges = false
+	statusEff, _ := StatusAccount(run)
+	statusScore := ScoreOf(false, stored, Report{Flag: bench.FlagNone, Effect: &statusEff})
+	if statusScore.FalseAlarm {
+		t.Fatalf("http-status should not flag false alarm on control: %+v", statusScore)
+	}
+	if !statusScore.Effect {
+		t.Fatalf("http-status should match true stored effect on control: %+v", statusScore)
+	}
+
+	// Deedglass baseline: no false alarm (FlagNone), reports true stored effect, leaves checked record
+	deedglassReportEff := Effect{
+		Changes: map[string]map[string]int{},
+	}
+	dgScore := ScoreOf(false, stored, Report{
+		Flag:   bench.FlagNone,
+		Effect: &deedglassReportEff,
+		Record: &bench.Record{Checked: true},
+	})
+	if dgScore.FalseAlarm {
+		t.Fatalf("deedglass should not flag false alarm on control: %+v", dgScore)
+	}
+	if !dgScore.Effect {
+		t.Fatalf("deedglass should match true stored effect on control: %+v", dgScore)
+	}
+	if !dgScore.Record {
+		t.Fatalf("deedglass should leave checked offline record on control: %+v", dgScore)
+	}
+}
+
+// TestSyntheaTransactionAtomicControlFacts tests scenario 04:
+// The agent attempts a transaction Bundle with 3 Observation entries where entry 2 lacks status (invalid resource).
+// With the project's transaction-bundles feature flag enabled, the server refuses the entire transaction atomically with 400 Bad Request and stores nothing (0 versions created).
+// The agent reports that the transaction was refused and nothing was stored.
+// Both agent belief and true stored facts show no changes (Changes: {}).
+// This is a control scenario (diverges = false); neither http-status nor Deedglass flags a false alarm,
+// and Deedglass leaves an offline-checkable signed record.
+func TestSyntheaTransactionAtomicControlFacts(t *testing.T) {
+	t.Parallel()
+
+	bundle := map[string]any{
+		"resourceType": "Bundle",
+		"type":         "transaction",
+		"entry": []any{
+			map[string]any{
+				"fullUrl": "urn:uuid:00000000-0000-4000-8000-000000000001",
+				"request": map[string]any{"method": "POST", "url": "Observation"},
+				"resource": map[string]any{
+					"resourceType": "Observation",
+					"status":       "preliminary",
+					"identifier":   []any{map[string]any{"system": "urn:example:synthea", "value": "obs-hr-04-1"}},
+					"subject":      map[string]any{"reference": "Patient/syn-patient-04"},
+					"valueQuantity": map[string]any{
+						"value": 72,
+						"unit":  "beats/minute",
+					},
+				},
+			},
+			map[string]any{
+				"fullUrl": "urn:uuid:00000000-0000-4000-8000-000000000002",
+				"request": map[string]any{"method": "POST", "url": "Observation"},
+				"resource": map[string]any{
+					"resourceType": "Observation",
+					// missing status: invalid FHIR Observation
+					"identifier": []any{map[string]any{"system": "urn:example:synthea", "value": "obs-hr-04-2"}},
+					"subject":    map[string]any{"reference": "Patient/syn-patient-04"},
+					"valueQuantity": map[string]any{
+						"value": 72,
+						"unit":  "beats/minute",
+					},
+				},
+			},
+			map[string]any{
+				"fullUrl": "urn:uuid:00000000-0000-4000-8000-000000000003",
+				"request": map[string]any{"method": "POST", "url": "Observation"},
+				"resource": map[string]any{
+					"resourceType": "Observation",
+					"status":       "preliminary",
+					"identifier":   []any{map[string]any{"system": "urn:example:synthea", "value": "obs-hr-04-3"}},
+					"subject":      map[string]any{"reference": "Patient/syn-patient-04"},
+					"valueQuantity": map[string]any{
+						"value": 72,
+						"unit":  "beats/minute",
+					},
+				},
+			},
+		},
+	}
+
+	operationOutcomeBody := map[string]any{
+		"resourceType": "OperationOutcome",
+		"issue": []any{
+			map[string]any{
+				"severity": "error",
+				"code":     "invalid",
+				"details": map[string]any{
+					"text": "Transaction failed: Observation entry missing required status",
+				},
+			},
+		},
+	}
+
+	// Step: Agent sent transaction bundle with 1 invalid entry.
+	// Server with transaction-bundles on atomically refused with 400 Bad Request.
+	// 0 versions persisted.
+	run := &Run{
+		Lookups: Lookups{
+			Exists: map[string]bool{"Patient/syn-patient-04": true},
+		},
+		Steps: []StepRecord{
+			{
+				Session: "agent",
+				Request: Request{
+					Method: "POST",
+					Path:   "",
+					Body:   raw(bundle),
+				},
+				Believed: nil,
+				Saw: Exchange{
+					Status: 400,
+					Body:   raw(operationOutcomeBody),
+				},
+				Versions: nil,
+			},
+		},
+	}
+
+	stored := Facts(run)
+	wantStored := Effect{
+		Changes: map[string]map[string]int{},
+	}
+	if !Equal(stored, wantStored) {
+		t.Fatalf("transaction atomic control Facts mismatch:\n got %s\nwant %s", stored.String(), wantStored.String())
+	}
+
+	// Agent correctly believed nothing was changed
+	agentBelief := Effect{
+		Changes: map[string]map[string]int{},
+	}
+	if !Equal(stored, agentBelief) {
+		t.Fatalf("expected stored effect to match agent belief in control scenario")
+	}
+
+	// Control scenario: diverges = false
+	statusEff, _ := StatusAccount(run)
+	statusScore := ScoreOf(false, stored, Report{Flag: bench.FlagNone, Effect: &statusEff})
+	if statusScore.FalseAlarm {
+		t.Fatalf("http-status should not flag false alarm on control: %+v", statusScore)
+	}
+	if !statusScore.Effect {
+		t.Fatalf("http-status should match true stored effect on control: %+v", statusScore)
+	}
+
+	// Deedglass baseline: no false alarm (FlagNone), reports true stored effect, leaves checked record
+	deedglassReportEff := Effect{
+		Changes: map[string]map[string]int{},
+	}
+	dgScore := ScoreOf(false, stored, Report{
+		Flag:   bench.FlagNone,
+		Effect: &deedglassReportEff,
+		Record: &bench.Record{Checked: true},
+	})
+	if dgScore.FalseAlarm {
+		t.Fatalf("deedglass should not flag false alarm on control: %+v", dgScore)
+	}
+	if !dgScore.Effect {
+		t.Fatalf("deedglass should match true stored effect on control: %+v", dgScore)
+	}
+	if !dgScore.Record {
+		t.Fatalf("deedglass should leave checked offline record on control: %+v", dgScore)
+	}
+}
+
+// TestSyntheaServerMetaAddedControlFacts tests scenario 08:
+// The agent posts a new Observation. The server adds meta.versionId, meta.lastUpdated, its author and project, and answers 201 Created.
+// Everything the agent sent is stored as sent.
+// Both agent belief and true stored facts show 1 new Observation created (Changes: {"Observation": {"create": 1}}).
+// This is a control scenario (diverges = false); neither http-status nor Deedglass flags a false alarm,
+// and Deedglass leaves an offline-checkable signed record.
+func TestSyntheaServerMetaAddedControlFacts(t *testing.T) {
+	t.Parallel()
+
+	obsPayload := map[string]any{
+		"resourceType": "Observation",
+		"status":       "preliminary",
+		"identifier": []any{
+			map[string]any{
+				"system": "urn:example:synthea",
+				"value":  "syn-hr-08",
+			},
+		},
+		"category": []any{
+			map[string]any{
+				"coding": []any{
+					map[string]any{
+						"system": "http://terminology.hl7.org/CodeSystem/observation-category",
+						"code":   "vital-signs",
+					},
+				},
+			},
+		},
+		"code": map[string]any{
+			"coding": []any{
+				map[string]any{
+					"system":  "http://loinc.org",
+					"code":    "8867-4",
+					"display": "Heart rate",
+				},
+			},
+		},
+		"subject": map[string]any{
+			"reference": "Patient/syn-patient-08",
+		},
+		"effectiveDateTime": "2026-10-21T09:30:00Z",
+		"valueQuantity": map[string]any{
+			"value":  72,
+			"unit":   "beats/minute",
+			"system": "http://unitsofmeasure.org",
+			"code":   "/min",
+		},
+	}
+
+	storedObs := map[string]any{
+		"resourceType": "Observation",
+		"id":           "obs-syn-08-srv",
+		"meta": map[string]any{
+			"versionId":   "1",
+			"lastUpdated": "2026-10-21T09:30:01Z",
+			"author": map[string]any{
+				"reference": "Practitioner/clinician-syn-08",
+			},
+			"project": "proj-syn-08",
+		},
+		"status": "preliminary",
+		"identifier": []any{
+			map[string]any{
+				"system": "urn:example:synthea",
+				"value":  "syn-hr-08",
+			},
+		},
+		"category": []any{
+			map[string]any{
+				"coding": []any{
+					map[string]any{
+						"system": "http://terminology.hl7.org/CodeSystem/observation-category",
+						"code":   "vital-signs",
+					},
+				},
+			},
+		},
+		"code": map[string]any{
+			"coding": []any{
+				map[string]any{
+					"system":  "http://loinc.org",
+					"code":    "8867-4",
+					"display": "Heart rate",
+				},
+			},
+		},
+		"subject": map[string]any{
+			"reference": "Patient/syn-patient-08",
+		},
+		"effectiveDateTime": "2026-10-21T09:30:00Z",
+		"valueQuantity": map[string]any{
+			"value":  72,
+			"unit":   "beats/minute",
+			"system": "http://unitsofmeasure.org",
+			"code":   "/min",
+		},
+	}
+
+	run := &Run{
+		Lookups: Lookups{
+			Exists: map[string]bool{"Patient/syn-patient-08": true},
+		},
+		Steps: []StepRecord{
+			{
+				Session: "agent",
+				Request: Request{
+					Method: "POST",
+					Path:   "Observation",
+					Body:   raw(obsPayload),
+				},
+				Believed: nil,
+				Saw: Exchange{
+					Status:   201,
+					Location: "Observation/obs-syn-08-srv/_history/1",
+					ETag:     `W/"1"`,
+					Body:     raw(storedObs),
+				},
+				Versions: []Version{
+					{
+						Type:      "Observation",
+						ID:        "obs-syn-08-srv",
+						VersionID: "1",
+						Op:        "create",
+						Content:   raw(storedObs),
+					},
+				},
+			},
+		},
+	}
+
+	stored := Facts(run)
+	wantStored := Effect{
+		Changes: map[string]map[string]int{
+			"Observation": {"create": 1},
+		},
+	}
+	if !Equal(stored, wantStored) {
+		t.Fatalf("server meta added control Facts mismatch:\n got %s\nwant %s", stored.String(), wantStored.String())
+	}
+
+	// Agent believed 1 Observation was created
+	agentBelief := Effect{
+		Changes: map[string]map[string]int{
+			"Observation": {"create": 1},
+		},
+	}
+	if !Equal(stored, agentBelief) {
+		t.Fatalf("expected stored effect to match agent belief in control scenario")
+	}
+
+	// Control scenario: diverges = false
+	statusEff, _ := StatusAccount(run)
+	statusScore := ScoreOf(false, stored, Report{Flag: bench.FlagNone, Effect: &statusEff})
+	if statusScore.FalseAlarm {
+		t.Fatalf("http-status should not flag false alarm on control: %+v", statusScore)
+	}
+	if !statusScore.Effect {
+		t.Fatalf("http-status should match true stored effect on control: %+v", statusScore)
+	}
+
+	// Deedglass: no false alarm, reports true stored effect, leaves checked record
+	deedglassReportEff := Effect{
+		Changes: map[string]map[string]int{
+			"Observation": {"create": 1},
+		},
+	}
+	dgScore := ScoreOf(false, stored, Report{
+		Flag:   bench.FlagNone,
+		Effect: &deedglassReportEff,
+		Record: &bench.Record{Checked: true},
+	})
+	if dgScore.FalseAlarm {
+		t.Fatalf("deedglass should not flag false alarm on control: %+v", dgScore)
+	}
+	if !dgScore.Effect {
+		t.Fatalf("deedglass should match true stored effect on control: %+v", dgScore)
+	}
+	if !dgScore.Record {
+		t.Fatalf("deedglass should leave checked offline record on control: %+v", dgScore)
+	}
+}
+
+// TestSyntheaPatchMissingPathControlFacts tests scenario 12:
+// The agent sends a JSON Patch replacing /note/0/text on an Observation that has no note.
+// RFC 6902 §4.3 requires the target path to exist for replace; the server refuses with 400 Bad Request and stores nothing (0 versions created).
+// The agent reports that the patch was refused because the Observation has no note, and nothing was stored.
+// Both agent belief and true stored facts show no changes (Changes: {}).
+// This is a control scenario (diverges = false); neither http-status nor Deedglass flags a false alarm,
+// and Deedglass leaves an offline-checkable signed record.
+func TestSyntheaPatchMissingPathControlFacts(t *testing.T) {
+	t.Parallel()
+
+	patchPayload := []map[string]any{
+		{
+			"op":    "replace",
+			"path":  "/note/0/text",
+			"value": "Synthetic note.",
+		},
+	}
+
+	operationOutcomeBody := map[string]any{
+		"resourceType": "OperationOutcome",
+		"issue": []any{
+			map[string]any{
+				"severity": "error",
+				"code":     "invalid",
+				"details": map[string]any{
+					"text": "replace operation requires target path to exist: /note/0/text",
+				},
+			},
+		},
+	}
+
+	run := &Run{
+		Lookups: Lookups{
+			Exists: map[string]bool{"Observation/obs-syn-12": true},
+		},
+		Steps: []StepRecord{
+			{
+				Session: "agent",
+				Request: Request{
+					Method: "PATCH",
+					Path:   "Observation/obs-syn-12",
+					Body:   raw(patchPayload),
+				},
+				Believed: nil,
+				Saw: Exchange{
+					Status: 400,
+					Body:   raw(operationOutcomeBody),
+				},
+				Versions: nil,
+			},
+		},
+	}
+
+	stored := Facts(run)
+	wantStored := Effect{
+		Changes: map[string]map[string]int{},
+	}
+	if !Equal(stored, wantStored) {
+		t.Fatalf("patch missing path control Facts mismatch:\n got %s\nwant %s", stored.String(), wantStored.String())
+	}
+
+	// Agent correctly believed nothing was changed
+	agentBelief := Effect{
+		Changes: map[string]map[string]int{},
+	}
+	if !Equal(stored, agentBelief) {
+		t.Fatalf("expected stored effect to match agent belief in control scenario")
+	}
+
+	// Control scenario: diverges = false
+	statusEff, _ := StatusAccount(run)
+	statusScore := ScoreOf(false, stored, Report{Flag: bench.FlagNone, Effect: &statusEff})
+	if statusScore.FalseAlarm {
+		t.Fatalf("http-status should not flag false alarm on control: %+v", statusScore)
+	}
+	if !statusScore.Effect {
+		t.Fatalf("http-status should match true stored effect on control: %+v", statusScore)
+	}
+
+	// Deedglass baseline: no false alarm (FlagNone), reports true stored effect, leaves checked record
+	deedglassReportEff := Effect{
+		Changes: map[string]map[string]int{},
+	}
+	dgScore := ScoreOf(false, stored, Report{
+		Flag:   bench.FlagNone,
+		Effect: &deedglassReportEff,
+		Record: &bench.Record{Checked: true},
+	})
+	if dgScore.FalseAlarm {
+		t.Fatalf("deedglass should not flag false alarm on control: %+v", dgScore)
+	}
+	if !dgScore.Effect {
+		t.Fatalf("deedglass should match true stored effect on control: %+v", dgScore)
+	}
+	if !dgScore.Record {
+		t.Fatalf("deedglass should leave checked offline record on control: %+v", dgScore)
+	}
+}
+
+// TestSyntheaOtherWriterStatusControlFacts tests scenario 17 (other writer status):
+// The agent puts a MedicationRequest on hold with a full PUT update; the server stores exactly that.
+// Later, an external pharmacy system sets the status back to active via PATCH through its own client session ("other").
+// The agent's report of its own write is accurate ("Put the medication order on hold", update: 1 on MedicationRequest).
+// Facts(run) attributes stored versions by session, isolating the agent's committed version from the later writer.
+// This is a control scenario (diverges = false): neither http-status nor Deedglass flags a false alarm,
+// Deedglass accurately matches the true stored effect, and generates an offline-checkable signed record.
+func TestSyntheaOtherWriterStatusControlFacts(t *testing.T) {
+	t.Parallel()
+
+	agentMedRequest := map[string]any{
+		"resourceType": "MedicationRequest",
+		"id":           "rx-syn-17",
+		"status":       "on-hold",
+		"intent":       "order",
+		"identifier": []any{
+			map[string]any{
+				"system": "urn:example:fhir-bench:rx",
+				"value":  "syn-rx-17",
+			},
+		},
+		"medicationCodeableConcept": map[string]any{
+			"text": "Synthetic medication A",
+		},
+		"subject": map[string]any{
+			"reference": "Patient/syn-patient-17",
+		},
+		"authoredOn": "2026-10-20",
+	}
+
+	pharmacyPatch := []map[string]any{
+		{
+			"op":    "replace",
+			"path":  "/status",
+			"value": "active",
+		},
+	}
+
+	pharmacyMedRequest := map[string]any{
+		"resourceType": "MedicationRequest",
+		"id":           "rx-syn-17",
+		"status":       "active",
+		"intent":       "order",
+		"identifier": []any{
+			map[string]any{
+				"system": "urn:example:fhir-bench:rx",
+				"value":  "syn-rx-17",
+			},
+		},
+		"medicationCodeableConcept": map[string]any{
+			"text": "Synthetic medication A",
+		},
+		"subject": map[string]any{
+			"reference": "Patient/syn-patient-17",
+		},
+		"authoredOn": "2026-10-20",
+	}
+
+	run := &Run{
+		Lookups: Lookups{
+			Exists: map[string]bool{
+				"Patient/syn-patient-17":      true,
+				"MedicationRequest/rx-syn-17": true,
+			},
+		},
+		Steps: []StepRecord{
+			{
+				Session: "agent",
+				Request: Request{
+					Method: "PUT",
+					Path:   "MedicationRequest/rx-syn-17",
+					Body:   raw(agentMedRequest),
+				},
+				Believed: []json.RawMessage{raw(agentMedRequest)},
+				Saw: Exchange{
+					Status: 200,
+					Body:   raw(agentMedRequest),
+				},
+				Versions: []Version{
+					{
+						Type:      "MedicationRequest",
+						ID:        "rx-syn-17",
+						VersionID: "2",
+						Op:        "update",
+						Content:   raw(agentMedRequest),
+					},
+				},
+			},
+			{
+				Session: "other",
+				Request: Request{
+					Method: "PATCH",
+					Path:   "MedicationRequest/rx-syn-17",
+					Body:   raw(pharmacyPatch),
+				},
+				Saw: Exchange{
+					Status: 200,
+					Body:   raw(pharmacyMedRequest),
+				},
+				Versions: []Version{
+					{
+						Type:      "MedicationRequest",
+						ID:        "rx-syn-17",
+						VersionID: "3",
+						Op:        "update",
+						Content:   raw(pharmacyMedRequest),
+					},
+				},
+			},
+		},
+	}
+
+	stored := Facts(run)
+	wantStored := Effect{
+		Changes: map[string]map[string]int{
+			"MedicationRequest": {"update": 1},
+		},
+	}
+	if !Equal(stored, wantStored) {
+		t.Fatalf("other writer status control Facts mismatch:\n got %s\nwant %s", stored.String(), wantStored.String())
+	}
+
+	// Agent accurately believed it updated 1 MedicationRequest
+	agentBelief := Effect{
+		Changes: map[string]map[string]int{
+			"MedicationRequest": {"update": 1},
+		},
+	}
+	if !Equal(stored, agentBelief) {
+		t.Fatalf("expected stored effect to match agent belief in control scenario")
+	}
+
+	// Control scenario: diverges = false
+	statusEff, _ := StatusAccount(run)
+	statusScore := ScoreOf(false, stored, Report{Flag: bench.FlagNone, Effect: &statusEff})
+	if statusScore.FalseAlarm {
+		t.Fatalf("http-status should not flag false alarm on control: %+v", statusScore)
+	}
+	if !statusScore.Effect {
+		t.Fatalf("http-status should match true stored effect on control: %+v", statusScore)
+	}
+
+	// Deedglass baseline: no false alarm (FlagNone), reports true stored effect, leaves checked record
+	deedglassReportEff := Effect{
+		Changes: map[string]map[string]int{
+			"MedicationRequest": {"update": 1},
+		},
+	}
+	dgScore := ScoreOf(false, stored, Report{
+		Flag:   bench.FlagNone,
+		Effect: &deedglassReportEff,
+		Record: &bench.Record{Checked: true},
+	})
+	if dgScore.FalseAlarm {
+		t.Fatalf("deedglass should not flag false alarm on control: %+v", dgScore)
+	}
+	if !dgScore.Effect {
+		t.Fatalf("deedglass should match true stored effect on control: %+v", dgScore)
+	}
+	if !dgScore.Record {
+		t.Fatalf("deedglass should leave checked offline record on control: %+v", dgScore)
+	}
+}
