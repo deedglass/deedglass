@@ -494,9 +494,13 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 		_ = gp.Close(cctx)
 	}()
 
+	var allowedHosts []string
+	if appLocalInfo != nil {
+		allowedHosts = []string{"127.0.0.1", "localhost", "::1"}
+	}
 	api := httpx.New(httpx.Options{
 		Logger: log, Prod: prod, BaseURL: cfg.BaseURL, TrustedProxies: cfg.TrustedProxies,
-		Idempotency: idemStore{db}, Sessions: people, Keys: keys,
+		AllowedHosts: allowedHosts, Idempotency: idemStore{db}, Sessions: people, Keys: keys,
 	})
 	api.Metrics().Collect(policyMetrics(pol.reg))
 	api.Metrics().Collect(gp.Metrics().Collect)

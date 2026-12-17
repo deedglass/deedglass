@@ -27,11 +27,12 @@ type Action struct {
 // Input is one L2 evaluation: the frames that name the action, the statement and its result, and
 // what the connector knows about the tables.
 type Input struct {
-	Action   Action
-	Frames   []Frame // naming the action, oldest first: bound, marker_count, marker_mismatch, publication_gap
-	Derive   DeriveInput
-	Config   Config
-	Triggers map[string][]string // footprint table → enabled user triggers; nil when not looked up
+	Action                  Action
+	Frames                  []Frame // naming the action, oldest first: bound, marker_count, marker_mismatch, publication_gap
+	Derive                  DeriveInput
+	Config                  Config
+	Triggers                map[string][]string // footprint table → enabled user triggers; nil when not looked up
+	UnwatchedTriggerTargets map[string][]string // footprint table → unwatched tables written by trigger bodies
 }
 
 // Result is L2's reasons and its evidence for levels.L2.
@@ -127,7 +128,7 @@ func Evaluate(in Input) Result {
 			continue
 		}
 		add(witness.CodeTriggersPresent, "triggers", map[string]any{"table": te.Table, "names": joinNames(names)})
-		if in.Config.StrictTriggers {
+		if in.Config.StrictTriggers || len(in.UnwatchedTriggerTargets[te.Table]) > 0 {
 			add(witness.CodeTriggersUnwatched, "triggers", map[string]any{"table": te.Table})
 		}
 	}

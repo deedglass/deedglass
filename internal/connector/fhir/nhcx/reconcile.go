@@ -90,7 +90,7 @@ func ReconcileConsumables(bundle map[string]any, clinicalRecords []map[string]an
 	}
 
 	// Extract documented consumables from clinical records and bundle entries.
-	allRecords := make([]map[string]any, 0, len(clinicalRecords)+vr.EntryCount)
+	allRecords := make([]map[string]any, 0, len(clinicalRecords))
 	allRecords = append(allRecords, clinicalRecords...)
 	for _, entry := range getEntries(bundle) {
 		if r, ok := entry["resource"].(map[string]any); ok {

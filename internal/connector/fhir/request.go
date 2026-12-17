@@ -379,6 +379,13 @@ func (c *Connector) Execute(ctx context.Context, inst *connector.Instance, call 
 	if res.Evidence != nil && prior != "" {
 		res.Evidence["fhir_prior_version"] = prior
 	}
+	if res.Evidence != nil && r.ifMatch == "" && (r.inter == "update" || r.inter == "patch") && r.resource != nil {
+		if meta, ok := r.resource["meta"].(map[string]any); ok {
+			if rv, ok := meta["versionId"].(string); ok && rv != "" {
+				res.Evidence["fhir_read_version"] = rv
+			}
+		}
+	}
 	if !call.ActionID.IsZero() && st.cfg.RequestIDHeader != "none" {
 		versionEvidence(res.Evidence, r, prior, token(call.ActionID))
 	} else {

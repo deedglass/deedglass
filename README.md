@@ -11,8 +11,8 @@
 
 <p align="center"><b>An agent said it updated 1 row. Postgres changed 301.</b></p>
 
-<p align="center">Safety for AI agents that work on databases and health records. Rules decide each AI agent tool call;<br>
-Deedglass checks what really changed and seals a record. Apache-2.0 open-source core · Self-hosted · Fair Source enterprise control plane.</p>
+<p align="center">Independent, self-hosted action gate, physical storage witness, and zero-PHI ledger for AI agents.<br>
+Apache-2.0 open-source core · Self-hosted · Fair Source enterprise control plane.</p>
 
 <p align="center">
   <a href="https://github.com/deedglass/deedglass/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/deedglass/deedglass/actions/workflows/ci.yml/badge.svg?branch=main"></a>
@@ -29,28 +29,21 @@ Deedglass checks what really changed and seals a record. Apache-2.0 open-source 
 npx -y deedglass
 ```
 
-**An app opens in your browser.** It runs on your own computer, signed in, with no account, no
-sign-up and no Docker or database to set up, and nothing is sent to us. Choose who will use it (a
-clinic, hospital IT, or people building with AI), then connect Claude Desktop, Cursor, VS Code, a
-record system or a database. You need Node 18 or newer. Read
-[Start here](https://docs.deedglass.com/get-started/app/) for a short tour, or try it without
-installing anything at [deedglass.com/play](https://deedglass.com/play).
+**Opens the local console in your browser** — zero setup, no Docker, no account, and nothing leaves your machine. Connect Claude Desktop, Cursor, VS Code, a database, or a FHIR server (requires Node 18+). Take the [short tour](https://docs.deedglass.com/get-started/app/) or try it in your browser at [deedglass.com/play](https://deedglass.com/play).
 
-**For developers**, three commands:
+**For developers:**
 
 ```sh
-npx -y deedglass start      # an agent reports 1 row, Postgres changed 301, and it's caught
-npx -y deedglass protect    # guard Claude Code, Cursor and other coding agents
-npx -y deedglass help       # the eight everyday commands; "help all" lists every command
+npx -y deedglass start      # agent reports 1 row, Postgres changed 301 — caught in <30 s
+npx -y deedglass protect    # guard Claude Code, Cursor, and other coding agents
+npx -y deedglass help       # everyday commands ("help all" lists everything)
 ```
 
-Without Docker, `start` plays the same scene inside the binary, every line labelled `live` or
-`replay`, in under 30 s. More: [Quickstart](https://docs.deedglass.com/quickstart/) · [Protect](https://deedglass.com/protect) ·
+More: [Quickstart](https://docs.deedglass.com/quickstart/) · [Protect](https://deedglass.com/protect) ·
 [Docs](https://docs.deedglass.com) · [Policy Generator](https://deedglass.com/tools/mcp-policy) · [Healthcare](https://deedglass.com/healthcare) ·
 [Benchmarks](#benchmarks) · [Security](SECURITY.md) · [Pricing & Governance](https://deedglass.com/pricing)
 
-**Found it useful?** A star helps other people find Deedglass. To hear about new releases, use
-**Watch › Custom › Releases**.
+> ⭐ **Star on GitHub** if Deedglass helps you catch what your agents really change — a star helps other engineers find the project. For release notifications, click **Watch › Custom › Releases**.
 
 ## What it does
 
@@ -61,6 +54,10 @@ compares what the system really changed with what the agent reported (Claimed, C
 Matches, Doesn't match or Can't check), and each result is sealed as a signed record anyone can
 check offline. It can undo the rows an action changed.
 </p>
+
+1. **Action Gate** — Policy rules allow, block, or hold each MCP and tool call before execution.
+2. **Physical Storage Witness** — Reads back what actually changed (L1 FHIR read-back + L2 Postgres WAL) and diffs it against what the agent claimed.
+3. **Zero-PHI Ledger & Undo** — Seals a signed, offline-verifiable record (`AAP-H`) with row-level undo.
 
 <p align="center">
   <picture>

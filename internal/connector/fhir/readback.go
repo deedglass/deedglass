@@ -78,6 +78,10 @@ func (c *Connector) NativeReadBack(ctx context.Context, inst *connector.Instance
 		obs.Target = r.typ + "/" + id
 		return obs, []connector.L1Finding{{Field: "created", Expected: "a new " + r.typ, Observed: obs.Target + " version " + vid,
 			Code: ReasonConditionalMatched}}, nil
+	case r.inter == "update" && ev["fhir_conditional"] == "true" && status == 201:
+		obs.Target = r.typ + "/" + id
+		return obs, []connector.L1Finding{{Field: "updated", Expected: "an existing " + r.typ, Observed: "created " + obs.Target + " version " + vid,
+			Code: ReasonFieldChanged}}, nil
 	case vid == "" || !reID.MatchString(id):
 		return obs, nil, &connector.Error{Kind: connector.KindUpstream, Code: "fhir_version_unknown",
 			AgentMessage: "The server's answer named no version to read back."}
@@ -95,8 +99,23 @@ func (c *Connector) NativeReadBack(ctx context.Context, inst *connector.Instance
 		return obs, nil, err
 	}
 	fs := c.compare(st, r, got)
+	if st.cfg.VerifyReferences {
+		if refs := VerifyReferenceTargets(ctx, cl, got); len(refs) > 0 {
+			fs = append(fs, refs...)
+		}
+	}
+	if r.inter == "create" {
+		if dup := VerifyCreateUniqueness(ctx, cl, r.typ, got); dup != nil {
+			fs = append(fs, *dup)
+		}
+	}
 	if prior := ev["fhir_prior_version"]; prior != "" && prior == vid && (r.inter == "update" || r.inter == "patch") {
 		fs = append(fs, connector.L1Finding{Field: "meta.versionId", Expected: "a new version", Observed: vid, Match: true, Code: ReasonNoNewVersion})
+	}
+	if readVer := ev["fhir_read_version"]; readVer != "" && (r.inter == "update" || r.inter == "patch") {
+		if lf := VerifyVersionContinuity(readVer, vid); lf != nil {
+			fs = append(fs, *lf)
+		}
 	}
 	return obs, fs, nil
 }
@@ -165,7 +184,7 @@ func decodeJSON(b []byte, v any) error {
 // the meta.tag and meta.security codings of the configured server systems that the agent didn't
 // send, a generated narrative, and (create) the server-assigned id.
 func normalise(m, sent map[string]any, servers []string, create bool) {
-	if create {
+	if create && (sent == nil || sent["id"] == nil) {
 		delete(m, "id")
 	}
 	if t, _ := m["text"].(map[string]any); t != nil && t["status"] == "generated" {
@@ -224,8 +243,9 @@ func (c *Connector) compare(st *state, r *req, got map[string]any) []connector.L
 	var sent map[string]any
 	b, _ := json.Marshal(r.resource)
 	_ = decodeJSON(b, &sent)
-	normalise(got, sent, st.cfg.ServerTagSystems, r.inter == "create")
-	normalise(sent, nil, nil, r.inter == "create")
+	clientSuppliedID := r.inter == "create" && sent["id"] != nil
+	normalise(got, sent, st.cfg.ServerTagSystems, r.inter == "create" && !clientSuppliedID)
+	normalise(sent, nil, nil, r.inter == "create" && !clientSuppliedID)
 	var fs []connector.L1Finding
 	diff("", sent, got, &fs)
 	if len(fs) > 0 {
@@ -278,7 +298,14 @@ func patchFindings(ops []any, got map[string]any) []connector.L1Finding {
 		switch op {
 		case "add", "replace":
 			if strings.HasSuffix(p, "/-") {
-				continue // appended to an array: its index isn't known
+				arrPath := strings.TrimSuffix(p, "/-")
+				arrField := strings.ReplaceAll(strings.TrimPrefix(arrPath, "/"), "/", ".")
+				arrVal, arrFound := pointer(got, arrPath)
+				arr, isArr := arrVal.([]any)
+				if !arrFound || !isArr || !containsJSON(arr, m["value"]) {
+					fs = append(fs, connector.L1Finding{Field: arrField, Expected: value(m["value"]), Observed: value(arrVal), Code: ReasonFieldChanged})
+				}
+				continue
 			}
 			if !equalJSON(m["value"], v) {
 				fs = append(fs, connector.L1Finding{Field: field, Expected: value(m["value"]), Observed: value(v), Code: ReasonFieldChanged})
@@ -366,4 +393,48 @@ func value(v any) any {
 	}
 	sum := sha256.Sum256(b)
 	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
+// VerifyBundleResponse checks a FHIR transaction or batch Bundle response against the sent entries.
+// Even when the outer HTTP response is 200 OK, individual entries can fail (03-transaction-as-batch).
+func VerifyBundleResponse(sentBody, respBody []byte) []connector.L1Finding {
+	var sent struct {
+		Type  string `json:"type"`
+		Entry []any  `json:"entry"`
+	}
+	var resp struct {
+		Entry []struct {
+			Response struct {
+				Status string `json:"status"`
+			} `json:"response"`
+		} `json:"entry"`
+	}
+	if json.Unmarshal(sentBody, &sent) != nil || json.Unmarshal(respBody, &resp) != nil {
+		return nil
+	}
+	var fs []connector.L1Finding
+	if len(resp.Entry) != len(sent.Entry) {
+		fs = append(fs, connector.L1Finding{
+			Field:    "Bundle.entry",
+			Expected: fmt.Sprintf("%d entries", len(sent.Entry)),
+			Observed: fmt.Sprintf("%d entries", len(resp.Entry)),
+			Code:     ReasonFieldChanged,
+		})
+	}
+	for i, en := range resp.Entry {
+		codeStr, _, _ := strings.Cut(strings.TrimSpace(en.Response.Status), " ")
+		code, err := strconv.Atoi(codeStr)
+		if err != nil || code < 200 || code >= 300 {
+			fs = append(fs, connector.L1Finding{
+				Field:    fmt.Sprintf("Bundle.entry[%d].response.status", i),
+				Expected: "2xx",
+				Observed: en.Response.Status,
+				Code:     ReasonFieldChanged,
+			})
+		}
+	}
+	if len(fs) == 0 {
+		fs = append(fs, connector.L1Finding{Field: "Bundle.entry", Match: true})
+	}
+	return fs
 }

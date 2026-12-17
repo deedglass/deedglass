@@ -67,6 +67,9 @@ const (
 	CodeFHIRFieldChanged       Code = "fhir_field_changed"
 	CodeFHIRNoNewVersion       Code = "fhir_no_new_version"
 	CodeFHIRHistoryNoMatch     Code = "fhir_history_no_match"
+	CodeFHIRLostUpdate         Code = "fhir_lost_update_version_jump"
+	CodeFHIRDanglingReference  Code = "fhir_dangling_reference"
+	CodeFHIRDuplicateCreate    Code = "fhir_duplicate_create"
 )
 
 // L2 for FHIR servers on Postgres (HC-P05, ADR-108): the server's own transaction, bound by the
@@ -240,6 +243,15 @@ var entries = []Entry{
 	{CodeFHIRHistoryNoMatch, Gap, "L1", `The server's history since the call shows {n} versions carrying this action's token, not exactly one, so Deedglass can't tell whether the write happened.`,
 		"Check the resource's history on the server. Turn on request ids (HAPI: store_meta_source_information) so the next one can be found.",
 		map[string]any{"n": "0"}},
+	{CodeFHIRLostUpdate, Violation, "L1", `{tool} reported success without If-Match, but {readback} jumped to {observed} from {expected}, overwriting an intervening write.`,
+		"Read the version history for the overwritten update and pass If-Match on subsequent writes.",
+		map[string]any{"tool": "fhir.update", "readback": "Observation/1001 version 3", "expected": "2 (contiguous from read version 1)", "observed": "3"}},
+	{CodeFHIRDanglingReference, Violation, "L1", `{tool} reported success, but referenced target {path} ({expected}) was not found on the server ({observed}).`,
+		"Check the target resource reference and enable referential integrity checks on the server.",
+		map[string]any{"tool": "fhir.create", "path": "subject.reference", "expected": "existing Patient/missing-1", "observed": "404 Not Found"}},
+	{CodeFHIRDuplicateCreate, Violation, "L1", `{tool} reported creating one resource, but the server stored multiple matching records ({observed}) for the same {path}.`,
+		"Review duplicate resources created across retries and use conditional create (If-None-Exist).",
+		map[string]any{"tool": "fhir.create", "path": "identifier", "observed": "2 Observation resources sharing identifier"}},
 	// L2 for FHIR servers on Postgres (HC-P05, ADR-108).
 	{CodeVersionMatched, Pass, "L2", `The server's database committed {resource} version {version} in this action's transaction, as {tool} sent it.`,
 		"Nothing.", map[string]any{"resource": "Observation/1001", "version": "2", "tool": "fhir.update"}},

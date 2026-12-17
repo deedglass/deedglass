@@ -169,6 +169,7 @@ builds it. Hidden commands work but aren't in `deedglass help`.
 | `deedglass protect [--dry-run] [--yes] [--undo] [--client <names>] [--project] [--hook-command <cmd>] [--json]` | Setup | Add the shell guard to every coding agent | built |
 | `deedglass doctor [--only <ids>] [--quiet] [--json]` | Setup | Check config, database and keys | built |
 | `deedglass scan [--dir .] [--postgres-dsn-env VAR] [--format md,html,json,sarif] [--score] [--badge] [--badge-share] [--share] [--ci] [--fail-under A|B|C|D] [--full [--no-seal]] [--json]` | Setup | Show what your agent setup can change | built |
+| `deedglass bench [--rows 10000] [--rules 64] [--json]` | Setup | Run local policy and WAL diff benchmarks | built |
 | `deedglass health pilot [--region global|india] [--fhir-url <url>] [--out deedglass-pilot] [--no-files] [--console-url <url>] [--fast] [--print-review-pack] [--json]` | Setup | Try the hospital pilot on synthetic data | built |
 | `deedglass play [--fast] [--json]` | Setup | Watch the 301 scene offline, no Docker | built |
 | `deedglass serve [--migrate] [--sso-config <file>] [--sso-provider <type>] [--sso-issuer <url>]` | Setup | Run the API, the rules and the Console | built |

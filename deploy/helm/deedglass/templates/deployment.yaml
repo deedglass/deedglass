@@ -74,13 +74,13 @@ spec:
               {{- end }}
             {{- if .Values.oidc.enabled }}
             {{- if .Values.oidc.clientSecretExistingSecret }}
-            - name: DEEDGLASS_SSO_CLIENT_SECRET
+            - name: DEEDGLASS_OIDC_CLIENT_SECRET
               valueFrom:
                 secretKeyRef:
                   name: {{ .Values.oidc.clientSecretExistingSecret }}
                   key: {{ .Values.oidc.clientSecretKey | default "client-secret" }}
             {{- else if .Values.oidc.clientSecret }}
-            - name: DEEDGLASS_SSO_CLIENT_SECRET
+            - name: DEEDGLASS_OIDC_CLIENT_SECRET
               valueFrom:
                 secretKeyRef:
                   name: {{ include "deedglass.fullname" . }}-secrets

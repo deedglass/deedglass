@@ -2,14 +2,19 @@ package postgres
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"sync"
 	"time"
 
 	"github.com/deedglass/deedglass/internal/connector"
+	"github.com/deedglass/deedglass/internal/witness/l2"
 )
 
-var _ connector.L2Witnesser = (*Connector)(nil)
+var (
+	_ connector.L2Witnesser              = (*Connector)(nil)
+	_ connector.L2UnwatchedTriggerFinder = (*Connector)(nil)
+)
 
 // L2Target implements connector.L2Witnesser (S21): for a witnessed connector's postgres.execute
 // and postgres.call, the authorized statement, its ledger digest with S17's exact recipe, and the
@@ -151,5 +156,61 @@ func (c *Connector) L2Triggers(ctx context.Context, inst *connector.Instance, ta
 		}
 	}
 	triggerMu.Unlock()
+	return out, nil
+}
+
+const triggerSourceSQL = `SELECT n.nspname || '.' || c.relname, COALESCE(p.prosrc, '')
+FROM pg_catalog.pg_trigger AS t
+JOIN pg_catalog.pg_class AS c ON c.oid = t.tgrelid
+JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
+JOIN pg_catalog.pg_proc AS p ON p.oid = t.tgfoid
+WHERE NOT t.tgisinternal AND t.tgenabled <> 'D' AND (n.nspname || '.' || c.relname) = ANY($1::text[])`
+
+// L2UnwatchedTriggerTables inspects trigger function bodies (pg_proc.prosrc) on tables for
+// writes targeting relations absent from watched.
+func (c *Connector) L2UnwatchedTriggerTables(ctx context.Context, inst *connector.Instance, tables, watched []string) (map[string][]string, error) {
+	if len(tables) == 0 || len(watched) == 0 {
+		return nil, nil
+	}
+	st, err := parse(inst)
+	if err != nil {
+		return nil, err
+	}
+	e, err := c.entry(ctx, inst, st)
+	if err != nil {
+		return nil, err
+	}
+	pc, err := e.acquire(ctx, inst.Name)
+	if err != nil {
+		return nil, err
+	}
+	defer pc.Release()
+	qctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	rows, err := pc.Query(qctx, triggerSourceSQL, tables)
+	if err != nil {
+		return nil, statementError(err, st.cfg)
+	}
+	defer rows.Close()
+
+	defSchema := "public"
+	if len(st.cfg.AllowedSchemas) > 0 && st.cfg.AllowedSchemas[0] != "" {
+		defSchema = st.cfg.AllowedSchemas[0]
+	}
+	out := map[string][]string{}
+	for rows.Next() {
+		var tbl, src string
+		if err := rows.Scan(&tbl, &src); err != nil {
+			return nil, statementError(err, st.cfg)
+		}
+		for _, target := range l2.TriggerWriteTargets(src, defSchema) {
+			if !slices.Contains(watched, target) && !slices.Contains(out[tbl], target) {
+				out[tbl] = append(out[tbl], target)
+			}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, statementError(err, st.cfg)
+	}
 	return out, nil
 }

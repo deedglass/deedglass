@@ -568,7 +568,7 @@
       }
 
       if (hasAnyPrior) {
-        tr.append(tdLabel, tdPrior, tdVal);
+        tr.append(tdLabel, tdVal, tdPrior);
       } else {
         tr.append(tdLabel, tdVal);
       }

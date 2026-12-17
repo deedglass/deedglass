@@ -113,6 +113,44 @@ type CarePlanConflictTelemetry struct {
 	FinalConsolidatedAction  string `json:"final_consolidated_action"` // "ATTENDING_ACCEPTED_AGENT_A", "ATTENDING_ACCEPTED_AGENT_B", "ATTENDING_MANUAL_SYNTHESIS"
 }
 
+// AnaphylaxisEpinephrineTelemetry tracks acute anaphylaxis IM epinephrine route-concentration alignment and biphasic observation window verification (CH-81).
+type AnaphylaxisEpinephrineTelemetry struct {
+	EncounterIDDigest          string `json:"encounter_id_digest"`
+	RouteConcentrationAligned  bool   `json:"route_concentration_aligned"`
+	BiphasicObservationPresent bool   `json:"biphasic_observation_present"`
+	DualClinicianConfirmed     bool   `json:"dual_clinician_confirmed"`
+	EnforcementAction          string `json:"enforcement_action"` // "BLOCKED_ROUTE_MISMATCH", "ROUTED_TO_WARD_LIGHT_DUAL_CONFIRM", "COMMITTED_REVIEWED"
+}
+
+// DentalAvulsionTraumaTelemetry tracks acute dental avulsion extra-oral dry time, storage medium, and tetanus prophylaxis verification (CH-82).
+type DentalAvulsionTraumaTelemetry struct {
+	EncounterIDDigest        string `json:"encounter_id_digest"`
+	ExtraOralDryTimeAnchored bool   `json:"extra_oral_dry_time_anchored"`
+	StorageMediumAnchored    bool   `json:"storage_medium_anchored"`
+	TetanusProphylaxisPaired bool   `json:"tetanus_prophylaxis_paired"`
+	EnforcementAction        string `json:"enforcement_action"` // "BLOCKED_MISSING_ANCHOR", "ROUTED_TO_WARD_LIGHT_CONFIRM", "COMMITTED_REVIEWED"
+}
+
+// StrokeThrombolyticTelemetry tracks acute ischemic stroke thrombolytic LKW timestamp, weight field, and imaging-review anchor presence (CH-83).
+type StrokeThrombolyticTelemetry struct {
+	EncounterIDDigest      string `json:"encounter_id_digest"`
+	LKWTimestampPresent    bool   `json:"lkw_timestamp_present"`
+	PatientWeightPresent   bool   `json:"patient_weight_present"`
+	ImagingReviewAnchored  bool   `json:"imaging_review_anchored"`
+	DualClinicianConfirmed bool   `json:"dual_clinician_confirmed"`
+	EnforcementAction      string `json:"enforcement_action"` // "BLOCKED_MISSING_LKW_OR_WEIGHT", "ROUTED_TO_WARD_LIGHT_DUAL_CONFIRM", "COMMITTED_REVIEWED"
+}
+
+// PPHUterotonicTelemetry tracks postpartum hemorrhage uterotonic/tranexamic acid route and infusion-rate field presence (CH-84).
+type PPHUterotonicTelemetry struct {
+	EncounterIDDigest  string `json:"encounter_id_digest"`
+	RouteFieldPresent  bool   `json:"route_field_present"`
+	RateFieldPresent   bool   `json:"rate_field_present"`
+	TranscriptAnchored bool   `json:"transcript_anchored"`
+	ClinicianConfirmed bool   `json:"clinician_confirmed"`
+	EnforcementAction  string `json:"enforcement_action"` // "BLOCKED_MISSING_ROUTE_OR_RATE", "ROUTED_TO_WARD_LIGHT_CONFIRM", "COMMITTED_REVIEWED"
+}
+
 // StructuredSlot holds de-identified normalized clinical parameters (zero free text).
 type StructuredSlot struct {
 	Present           bool     `json:"present"`
@@ -156,6 +194,10 @@ type EvalEvent struct {
 	PromptInjectionQuarantine *PromptInjectionQuarantineTelemetry `json:"prompt_injection_quarantine,omitempty"`
 	BulkExport                *BulkExportTelemetry                `json:"bulk_export,omitempty"`
 	CarePlanConflict          *CarePlanConflictTelemetry          `json:"care_plan_conflict,omitempty"`
+	AnaphylaxisEpinephrine    *AnaphylaxisEpinephrineTelemetry    `json:"anaphylaxis_epinephrine,omitempty"`
+	DentalAvulsionTrauma      *DentalAvulsionTraumaTelemetry      `json:"dental_avulsion_trauma,omitempty"`
+	StrokeThrombolytic        *StrokeThrombolyticTelemetry        `json:"stroke_thrombolytic,omitempty"`
+	PPHUterotonic             *PPHUterotonicTelemetry             `json:"pph_uterotonic,omitempty"`
 }
 
 // CohortCellKey identifies an aggregation cell for research export.

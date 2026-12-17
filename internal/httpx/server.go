@@ -28,6 +28,7 @@ type Options struct {
 	Prod           bool         // DEEDGLASS_ENV=prod
 	BaseURL        *url.URL     // HSTS is sent only in prod with an https base URL
 	TrustedProxies []netip.Prefix
+	AllowedHosts   []string             // optional Host allowlist (e.g. loopback hosts against DNS rebinding)
 	Keys           KeyAuthenticator     // S08
 	Sessions       SessionAuthenticator // S07
 	Idempotency    IdemStore            // default: an in-memory store (tests and dev)
@@ -141,6 +142,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	s.securityHeaders(h)
 	setVersion(h, ri.apiVersion)
+
+	if !s.allowedHost(r) {
+		writeError(rw, rid, E(CodeCSRFFailed, Msg("This Host header is not allowed.")))
+		return
+	}
+	if !s.allowedOrigin(r) {
+		writeError(rw, rid, E(CodeCSRFFailed, Msg("Cross-origin state-changing requests are not allowed.")))
+		return
+	}
 
 	if p := r.URL.Path; p == "" || p[0] != '/' || cleanPath(p) != p {
 		// The mux would redirect an unclean path; an API answers exactly or not at all.
@@ -618,6 +628,55 @@ func (s *Server) clientIP(r *http.Request) string {
 func (s *Server) trusted(a netip.Addr) bool {
 	for _, p := range s.o.TrustedProxies {
 		if p.Contains(a) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) allowedHost(r *http.Request) bool {
+	if len(s.o.AllowedHosts) == 0 {
+		return true
+	}
+	return hostInAllowlist(r.Host, s.o.AllowedHosts)
+}
+
+// allowedOrigin blocks cross-site browser mutations targeting loopback servers (port 4180)
+// via mismatched Origin headers or Sec-Fetch-Site: cross-site.
+func (s *Server) allowedOrigin(r *http.Request) bool {
+	if len(s.o.AllowedHosts) == 0 {
+		return true
+	}
+	switch r.Method {
+	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+	default:
+		return true
+	}
+	if strings.EqualFold(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")), "cross-site") {
+		return false
+	}
+	origin := strings.TrimSpace(r.Header.Get("Origin"))
+	if origin == "" {
+		return true
+	}
+	u, err := url.Parse(origin)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return false
+	}
+	return hostInAllowlist(u.Host, s.o.AllowedHosts)
+}
+
+func hostInAllowlist(raw string, allowlist []string) bool {
+	host := strings.TrimSpace(raw)
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	host = strings.TrimSuffix(strings.TrimPrefix(host, "["), "]")
+	if host == "" {
+		return false
+	}
+	for _, allow := range allowlist {
+		if strings.EqualFold(host, allow) {
 			return true
 		}
 	}

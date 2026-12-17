@@ -75,6 +75,7 @@ type Config struct {
 	IfMatch              string   `json:"if_match"`          // when_known | required
 	RequestIDHeader      string   `json:"request_id_header"` // a header name, or none
 	ServerTagSystems     []string `json:"server_tag_systems,omitempty"`
+	VerifyReferences     bool     `json:"verify_references,omitempty"`
 	TimeoutMS            int      `json:"timeout_ms"`
 	MaxResponseBytes     int64    `json:"max_response_bytes"`
 	Redirects            string   `json:"redirects"`
@@ -125,6 +126,7 @@ const configSchema = `{"type":"object","required":["base_url","auth","allowed_re
 "if_match":{"type":"string","enum":["when_known","required"]},
 "request_id_header":{"type":"string","description":"Default X-Request-ID; none turns it off."},
 "server_tag_systems":{"type":"array","items":{"type":"string"},"description":"meta.tag and meta.security systems the server adds; the read-back ignores them."},
+"verify_references":{"type":"boolean","description":"Verify that relative FHIR references point to existing resources on read-back."},
 "timeout_ms":{"type":"integer","minimum":100,"maximum":60000},
 "max_response_bytes":{"type":"integer","minimum":1024,"maximum":16777216},
 "redirects":{"type":"string","enum":["none","same_host"]},

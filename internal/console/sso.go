@@ -843,7 +843,8 @@ func (s *SSOService) handleLogin(w http.ResponseWriter, r *http.Request) error {
 	next := r.URL.Query().Get("next")
 	authURL, err := s.BuildAuthURL(pID, next)
 	if err != nil {
-		s.log.Error("sso build auth url failed", "provider", pID, "err", err)
+		safeErr := strings.ReplaceAll(strings.ReplaceAll(err.Error(), "\n", " "), "\r", " ")
+		s.log.Error("sso build auth url failed", "err", safeErr)
 		http.Error(w, fmt.Sprintf(`{"error":"sso_init_failed","message":%q}`, err.Error()), http.StatusBadRequest)
 		return nil
 	}
@@ -858,7 +859,9 @@ func (s *SSOService) handleCallback(w http.ResponseWriter, r *http.Request) erro
 	q := r.URL.Query()
 	if errCode := q.Get("error"); errCode != "" {
 		desc := q.Get("error_description")
-		s.log.Warn("sso idp returned error", "error", errCode, "desc", desc)
+		safeCode := strings.ReplaceAll(strings.ReplaceAll(errCode, "\n", " "), "\r", " ")
+		safeDesc := strings.ReplaceAll(strings.ReplaceAll(desc, "\n", " "), "\r", " ")
+		s.log.Warn("sso idp returned error", "error", safeCode, "desc", safeDesc)
 		http.Error(w, fmt.Sprintf(`{"error":%q,"message":%q}`, errCode, desc), http.StatusUnauthorized)
 		return nil
 	}
@@ -950,7 +953,7 @@ func (s *SSOService) handleCallback(w http.ResponseWriter, r *http.Request) erro
 		}
 	} else {
 		// Set lightweight signed SSO identity cookie
-		setSSOCookie(w, identity, s.now().Add(12*time.Hour))
+		setSSOCookie(w, r, identity, s.now().Add(12*time.Hour))
 	}
 
 	target := statePayload.Next
@@ -1026,7 +1029,7 @@ func (s *SSOService) handleSimulate(w http.ResponseWriter, r *http.Request) erro
 			return nil
 		}
 	} else {
-		setSSOCookie(w, identity, s.now().Add(12*time.Hour))
+		setSSOCookie(w, r, identity, s.now().Add(12*time.Hour))
 	}
 
 	target := req.Next
@@ -1145,15 +1148,16 @@ func (s *SSOService) SetLocalJWKSet(providerID string, set *JWKSet, ttl time.Dur
 	})
 }
 
-func setSSOCookie(w http.ResponseWriter, id ClinicianIdentity, expires time.Time) {
+func setSSOCookie(w http.ResponseWriter, r *http.Request, id ClinicianIdentity, expires time.Time) {
 	val := fmt.Sprintf("%s|%s|%s|%s|%t", id.ProviderID, id.Subject, id.Email, string(id.AssignedRole), id.Duty.CanBreakGlass)
+	secure := r != nil && (r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https"))
 	http.SetCookie(w, &http.Cookie{
 		Name:     "deedglass_sso_identity",
 		Value:    base64.RawURLEncoding.EncodeToString([]byte(val)),
 		Path:     "/",
 		Expires:  expires,
 		HttpOnly: true,
-		Secure:   false, // Dev/local fallback; prod servers configure Secure
+		Secure:   secure,
 		SameSite: http.SameSiteLaxMode,
 	})
 }

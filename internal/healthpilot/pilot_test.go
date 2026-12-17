@@ -518,3 +518,97 @@ func TestNHCXBrief(t *testing.T) {
 		}
 	}
 }
+
+func TestPriorAuthScenarioOutcomes(t *testing.T) {
+	o := fixed(t, RegionUS)
+	o.PriorAuth = true
+	o.DisplayDir = "deedglass-pilot"
+	var out bytes.Buffer
+	o.Out = &out
+	r, err := Run(context.Background(), o)
+	if err != nil {
+		t.Fatalf("Run: %v\n%s", err, out.String())
+	}
+	if !r.PriorAuth || r.Region != RegionUS || !r.PHIMode || !r.Lockdown || r.Store != StoreSynthetic {
+		t.Fatalf("setup: priorauth %v region %s phi %v lockdown %v store %q", r.PriorAuth, r.Region, r.PHIMode, r.Lockdown, r.Store)
+	}
+	if r.PASVerify == nil || !r.PASVerify.Valid {
+		t.Fatalf("pas verify: %+v", r.PASVerify)
+	}
+	if r.PASVerify.EntryCount != 6 || r.PASVerify.ClaimAmountUSD != 1200.0 {
+		t.Errorf("pas verify entry count %d, amount %f", r.PASVerify.EntryCount, r.PASVerify.ClaimAmountUSD)
+	}
+	if r.PAReconcile == nil || !r.PAReconcile.Reconciled {
+		t.Fatalf("pa reconcile report: %+v", r.PAReconcile)
+	}
+	if r.PAReconcile.MatchedOrders != 1 {
+		t.Errorf("matched orders %d", r.PAReconcile.MatchedOrders)
+	}
+	if len(r.Scenes) != 4 {
+		t.Fatalf("scenes: %d", len(r.Scenes))
+	}
+	s1 := r.Scenes[0]
+	if s1.Resource != "Claim" || !s1.Executed || s1.HTTPStatus != 201 || s1.Verdict != "VERIFIED" {
+		t.Errorf("scene 1: %+v", s1)
+	}
+	s2 := r.Scenes[1]
+	if s2.ID != "ehr-order-reconciliation" || s2.Resource != "Claim" || !s2.Executed || s2.Verdict != "VERIFIED" {
+		t.Errorf("scene 2: %+v", s2)
+	}
+	s3 := r.Scenes[2]
+	if s3.Resource != "Claim" || s3.Rule != "prior-auth-large-two-people" || s3.Required != 2 || s3.Executed || s3.Approval == "" {
+		t.Errorf("scene 3: %+v", s3)
+	}
+	if r.Records != 2 || !r.ChainOK || !r.TamperSeen {
+		t.Errorf("scene 4: records %d chain %v tamper %v", r.Records, r.ChainOK, r.TamperSeen)
+	}
+	for i, l := range strings.Split(out.String(), "\n") {
+		if w := ui.Width(l); w > 80 {
+			t.Errorf("line %d is %d columns wide: %q", i+1, w, l)
+		}
+	}
+	rep, err := os.ReadFile(r.Files["report"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"--prior-auth", "Da Vinci PAS STU2 / CMS-0057-F Conformance", "EHR Order Grounding (CH-34)", "prior-auth-large-two-people"} {
+		if !bytes.Contains(rep, []byte(want)) {
+			t.Errorf("report missing %q", want)
+		}
+	}
+	for name, b := range map[string][]byte{"output": out.Bytes(), "report": rep} {
+		if m := banned.Find(b); m != nil {
+			t.Errorf("%s uses the banned word %q", name, m)
+		}
+	}
+	raw, _ := os.ReadFile(r.Files["keys"])
+	ks, err := deed.ParseKeySet(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(r.Files["deeds"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	vr, err := deed.VerifyStream(context.Background(), f, deed.StreamOptions{Keys: ks, KeysPinned: true})
+	if err != nil || vr.Result != deed.ResultValid || vr.Deeds != 2 {
+		t.Fatalf("verify: %v %+v", err, vr)
+	}
+}
+
+func TestPriorAuthBrief(t *testing.T) {
+	o := fixed(t, RegionUS)
+	o.PriorAuth = true
+	o.Brief = true
+	var out bytes.Buffer
+	o.Out = &out
+	if _, err := Run(context.Background(), o); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"prior-auth-large-two-people", "chain intact", "Deed 1 was changed", "-v for every step"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("prior auth brief output lost %q:\n%s", want, out.String())
+		}
+	}
+}
