@@ -99,6 +99,16 @@ func (c *Connector) NativeReadBack(ctx context.Context, inst *connector.Instance
 		return obs, nil, err
 	}
 	fs := c.compare(st, r, got)
+	if st.cfg.VerifyReferences {
+		if refs := VerifyReferenceTargets(ctx, cl, got); len(refs) > 0 {
+			fs = append(fs, refs...)
+		}
+	}
+	if r.inter == "create" {
+		if dup := VerifyCreateUniqueness(ctx, cl, r.typ, got); dup != nil {
+			fs = append(fs, *dup)
+		}
+	}
 	if prior := ev["fhir_prior_version"]; prior != "" && prior == vid && (r.inter == "update" || r.inter == "patch") {
 		fs = append(fs, connector.L1Finding{Field: "meta.versionId", Expected: "a new version", Observed: vid, Match: true, Code: ReasonNoNewVersion})
 	}
