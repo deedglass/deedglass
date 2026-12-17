@@ -254,6 +254,18 @@
     "owner": "S01"
   },
   {
+    "env": "DEEDGLASS_MAX_CONNECTIONS",
+    "yaml": "max_connections",
+    "type": "integer",
+    "default": "1024",
+    "secret": false,
+    "client": false,
+    "dev_only": false,
+    "commands": "serve",
+    "doc": "Maximum open connections accepted by the API listener (1-1048576). Extra clients wait for a slot instead of failing with EOF.",
+    "owner": "I11"
+  },
+  {
     "env": "DEEDGLASS_DECODER_PAUSE",
     "yaml": "decoder_pause",
     "type": "boolean",
