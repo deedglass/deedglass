@@ -160,3 +160,69 @@ func TestAllowedHostsBlocksDNSRebinding(t *testing.T) {
 		}
 	}
 }
+
+// TestAllowedOriginAndFetchSiteBlocksCrossSiteMutations guarantees cross-origin browser
+// POST/PUT/PATCH/DELETE calls targeting a loopback server are refused even when Host matches.
+func TestAllowedOriginAndFetchSiteBlocksCrossSiteMutations(t *testing.T) {
+	srv := New(Options{AllowedHosts: []string{"127.0.0.1", "localhost", "::1"}})
+	srv.Mount(
+		Route{Method: "GET", Pattern: "/v1/health", OperationID: "health", Auth: Public,
+			Handler: func(w http.ResponseWriter, _ *http.Request) error { w.WriteHeader(http.StatusOK); return nil }},
+		Route{Method: "POST", Pattern: "/v1/_test/public", OperationID: "testPublicPost", Auth: Public, Idempotency: IdemNever, Extension: "test",
+			Handler: func(w http.ResponseWriter, _ *http.Request) error { w.WriteHeader(http.StatusOK); return nil }},
+	)
+
+	// Allowed loopback Origins + non-browser CLI mutation (no Origin).
+	for _, origin := range []string{"", "http://127.0.0.1:4180", "http://localhost:4180", "http://[::1]:4180"} {
+		req := httptest.NewRequest("POST", "/v1/_test/public", strings.NewReader(`{}`))
+		req.Host = "127.0.0.1:4180"
+		req.Header.Set("Content-Type", "application/json")
+		if origin != "" {
+			req.Header.Set("Origin", origin)
+			req.Header.Set("Sec-Fetch-Site", "same-origin")
+		}
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("allowed origin %q returned %d, want 200", origin, rec.Code)
+		}
+	}
+
+	// Disallowed Origin or Sec-Fetch-Site: cross-site mutations fail closed with 403.
+	badCases := []struct {
+		name      string
+		origin    string
+		fetchSite string
+	}{
+		{"evil_origin", "https://evil.test", "cross-site"},
+		{"null_sandbox_origin", "null", "cross-site"},
+		{"bad_scheme", "javascript://localhost", ""},
+		{"cross_site_without_origin", "", "cross-site"},
+	}
+	for _, tc := range badCases {
+		req := httptest.NewRequest("POST", "/v1/_test/public", strings.NewReader(`{}`))
+		req.Host = "127.0.0.1:4180"
+		req.Header.Set("Content-Type", "application/json")
+		if tc.origin != "" {
+			req.Header.Set("Origin", tc.origin)
+		}
+		if tc.fetchSite != "" {
+			req.Header.Set("Sec-Fetch-Site", tc.fetchSite)
+		}
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("%s: status = %d, want 403", tc.name, rec.Code)
+		}
+	}
+
+	// Safe GET remains readable with same Host even when Sec-Fetch-Site is cross-site (top-level nav).
+	req := httptest.NewRequest("GET", "/v1/health", nil)
+	req.Host = "127.0.0.1:4180"
+	req.Header.Set("Sec-Fetch-Site", "cross-site")
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("safe GET with cross-site navigation returned %d, want 200", rec.Code)
+	}
+}
