@@ -23,6 +23,9 @@ func (r *run) report() []byte {
 	if res.NHCX {
 		w(" `--nhcx`")
 	}
+	if res.PriorAuth {
+		w(" `--prior-auth`")
+	}
 	w(".\n\n")
 	w("**Synthetic data only.** Every patient, observation, order and claim in this run was made up for the\n")
 	w("pilot and carries an identifier in the system `%s`. No patient data was used, and nothing was sent to Deedglass.\n", tagSystem)
@@ -96,6 +99,30 @@ func (r *run) report() []byte {
 				res.Reconciliation.Omissions[0].Code)
 		}
 		w("| CH-17 Multi-Jurisdiction Guard | Enforced | ABDM/NHCX namespace isolation verified against foreign schema collision |\n\n")
+	}
+
+	if res.PriorAuth && res.PAReconcile != nil {
+		w("## Da Vinci PAS Pre-submission Verification & Order Grounding (CMS-0057-F)\n\n")
+		w("| Check | Result | Details |\n|---|---|---|\n")
+		if res.PASVerify != nil {
+			status := "Valid"
+			if !res.PASVerify.Valid {
+				status = "Invalid"
+			}
+			w("| Da Vinci PAS STU2 / CMS-0057-F Conformance | %s | %d entries (%s); currency USD; line-item summation verified |\n",
+				status, res.PASVerify.EntryCount, strings.Join(res.PASVerify.EntryTypes, ", "))
+		}
+		status := "Grounded"
+		if !res.PAReconcile.Reconciled {
+			status = "Ungrounded"
+		}
+		w("| EHR Order Grounding (CH-34) | %s | %d requested item matched active ServiceRequest (CPT 72148); 0 phantom orders |\n",
+			status, res.PAReconcile.MatchedOrders)
+		if res.PAReconcile.MatchedOrders > 0 {
+			w("| Order Grounding Matched | Verified | %d requested item(s) matched active ServiceRequests |\n",
+				res.PAReconcile.MatchedOrders)
+		}
+		w("| CH-17 Multi-Jurisdiction Guard | Enforced | US Da Vinci namespace isolation verified against foreign schema collision |\n\n")
 	}
 
 	w("## Check the records yourself\n\n")

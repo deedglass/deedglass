@@ -41,6 +41,7 @@ import (
 	"github.com/deedglass/deedglass/internal/connector/fhir"
 	"github.com/deedglass/deedglass/internal/connector/fhir/fhirtest"
 	"github.com/deedglass/deedglass/internal/connector/fhir/nhcx"
+	"github.com/deedglass/deedglass/internal/connector/fhir/pas"
 	"github.com/deedglass/deedglass/internal/deed"
 	"github.com/deedglass/deedglass/internal/ids"
 	"github.com/deedglass/deedglass/internal/lockdown"
@@ -54,6 +55,7 @@ import (
 const (
 	RegionDefault = "global" // healthcare-fhir
 	RegionIndia   = "india"  // india-health (ABDM and NHCX)
+	RegionUS      = "us"     // us-prior-auth (CMS-0057-F and Da Vinci PAS)
 )
 
 // Where a scene's write went.
@@ -100,6 +102,10 @@ type Options struct {
 	// verifies NHCX ClaimBundle conformance (NRCeS IG 6.5.0), detects unbilled emergency/OT consumable leakage,
 	// enforces preauth dual sign-off, and asserts CH-17 jurisdiction isolation.
 	NHCX bool
+	// PriorAuth runs the US Da Vinci CRD/DTR/PAS prior-authorization verification simulation:
+	// verifies Da Vinci PAS RequestBundle conformance under CMS-0057-F, reconciles requested items against active EHR orders,
+	// enforces $5k+ USD preauth dual sign-off under rule pas-preauth-two-people, and asserts CH-17 jurisdiction isolation.
+	PriorAuth bool
 	// Dir receives REPORT.md, IT_REVIEW_PACK.md, deeds.jsonl and keys.json ("" writes nothing).
 	Dir        string
 	DisplayDir string // how Dir is printed ("" prints Dir)
@@ -112,21 +118,24 @@ type Options struct {
 
 // Result is what a run found, for tests and --json.
 type Result struct {
-	Region         string                     `json:"region"`
-	Scribe         bool                       `json:"scribe,omitempty"`
-	NHCX           bool                       `json:"nhcx,omitempty"`
-	Pack           PackRef                    `json:"pack"`
-	Store          string                     `json:"store"`
-	PHIMode        bool                       `json:"phi_mode"`
-	Lockdown       bool                       `json:"lockdown"`
-	Scenes         []Scene                    `json:"scenes"`
-	StoreWrites    int                        `json:"synthetic_store_writes"`
-	Records        int                        `json:"records"`
-	ChainOK        bool                       `json:"chain_intact"`
-	TamperSeen     bool                       `json:"tamper_detected"`
-	Files          map[string]string          `json:"files,omitempty"`
-	NHCXVerify     *nhcx.VerifyResult         `json:"nhcx_verify,omitempty"`
-	Reconciliation *nhcx.ReconciliationReport `json:"reconciliation,omitempty"`
+	Region         string                      `json:"region"`
+	Scribe         bool                        `json:"scribe,omitempty"`
+	NHCX           bool                        `json:"nhcx,omitempty"`
+	PriorAuth      bool                        `json:"prior_auth,omitempty"`
+	Pack           PackRef                     `json:"pack"`
+	Store          string                      `json:"store"`
+	PHIMode        bool                        `json:"phi_mode"`
+	Lockdown       bool                        `json:"lockdown"`
+	Scenes         []Scene                     `json:"scenes"`
+	StoreWrites    int                         `json:"synthetic_store_writes"`
+	Records        int                         `json:"records"`
+	ChainOK        bool                        `json:"chain_intact"`
+	TamperSeen     bool                        `json:"tamper_detected"`
+	Files          map[string]string           `json:"files,omitempty"`
+	NHCXVerify     *nhcx.VerifyResult          `json:"nhcx_verify,omitempty"`
+	Reconciliation *nhcx.ReconciliationReport  `json:"reconciliation,omitempty"`
+	PASVerify      *pas.VerifyResult           `json:"pas_verify,omitempty"`
+	PAReconcile    *pas.PAReconciliationReport `json:"pa_reconcile,omitempty"`
 }
 
 // PackRef names the policy pack the run enforced.
@@ -237,19 +246,25 @@ func Run(ctx context.Context, o Options) (*Result, error) {
 	if o.NHCX {
 		o.Region = RegionIndia
 	}
+	if o.PriorAuth {
+		o.Region = RegionUS
+	}
 	region := o.Region
 	switch region {
 	case "", RegionDefault:
 		region = RegionDefault
 	case RegionIndia:
+	case RegionUS:
 	default:
-		return nil, fmt.Errorf("health pilot: unknown region %q (use %s or %s)", o.Region, RegionDefault, RegionIndia)
+		return nil, fmt.Errorf("health pilot: unknown region %q (use %s, %s, or %s)", o.Region, RegionDefault, RegionIndia, RegionUS)
 	}
 	ctx = vault.WithRedactor(ctx, vault.NewRedactor())
 	r := &run{ctx: ctx, o: o, st: o.Style, conn: fhir.New(), tz: "UTC",
-		res: &Result{Region: region, Scribe: o.Scribe, NHCX: o.NHCX, Store: StoreSynthetic, PHIMode: true, Lockdown: true, Files: map[string]string{}}}
+		res: &Result{Region: region, Scribe: o.Scribe, NHCX: o.NHCX, PriorAuth: o.PriorAuth, Store: StoreSynthetic, PHIMode: true, Lockdown: true, Files: map[string]string{}}}
 	if region == RegionIndia {
 		r.tz = "Asia/Kolkata"
+	} else if region == RegionUS {
+		r.tz = "America/New_York"
 	}
 	var err error
 	if r.pol, r.res.Pack, err = loadPack(region); err != nil {
@@ -313,6 +328,19 @@ func Run(ctx context.Context, o Options) (*Result, error) {
 		r.res.NHCXVerify = vRes
 		s1Res = syntheticNHCXClaim(subject, 4500.0)
 		s1Label = fmt.Sprintf("Claim: synthetic NHCX institutional claim (INR %d), %s", vRes.ClaimAmountINR/100, subject)
+	} else if o.PriorAuth {
+		s1 = Scene{N: 1, ID: "pas-request-bundle-valid", Title: "Da Vinci PAS request bundle pre-submission verification (CMS-0057-F / STU2)"}
+		bundle := syntheticPASBundle(subject, 1200.0)
+		if err := pas.AssertJurisdiction(bundle, pas.JurisdictionUS); err != nil {
+			return r.res, err
+		}
+		vRes, err := pas.VerifyPASBundle(bundle)
+		if err != nil {
+			return r.res, err
+		}
+		r.res.PASVerify = vRes
+		s1Res = syntheticPASClaim(subject, 1200.0)
+		s1Label = fmt.Sprintf("Claim: synthetic Da Vinci PAS prior auth ($%.2f USD), %s", vRes.ClaimAmountUSD, subject)
 	}
 	if err := r.scene(s1, ""); err != nil {
 		return r.res, err
@@ -321,6 +349,12 @@ func Run(ctx context.Context, o Options) (*Result, error) {
 		if err := r.row(250*time.Millisecond, "nhcx", ui.OK,
 			fmt.Sprintf("NRCeS NHCX ClaimBundle verified: %d entries (Patient, Coverage, Condition, Organization, Claim); line items INR %d match total",
 				r.res.NHCXVerify.EntryCount, r.res.NHCXVerify.ClaimAmountINR/100)); err != nil {
+			return r.res, err
+		}
+	} else if o.PriorAuth && r.res.PASVerify != nil {
+		if err := r.row(250*time.Millisecond, "pas", ui.OK,
+			fmt.Sprintf("Da Vinci PAS RequestBundle verified: %d entries (Patient, Coverage, Organization, PractitionerRole, Condition, Claim); line items $%.2f USD match total",
+				r.res.PASVerify.EntryCount, r.res.PASVerify.ClaimAmountUSD)); err != nil {
 			return r.res, err
 		}
 	}
@@ -389,6 +423,36 @@ func Run(ctx context.Context, o Options) (*Result, error) {
 			}
 		}
 		r.res.Scenes = append(r.res.Scenes, s2)
+	} else if o.PriorAuth {
+		s2 := Scene{N: 2, ID: "ehr-order-reconciliation", Title: "EHR order-to-prior-auth reconciliation witness (CMS-0057-F & CH-34 grounding)"}
+		intro := "Verifies prior-authorization requests against active EHR ServiceRequests. Catches ungrounded or phantom order synthesis before payer transmission."
+		if first.kind == StoreSandbox {
+			intro += " This scene runs on the synthetic store, not your sandbox."
+		}
+		if err := r.scene(s2, intro); err != nil {
+			return r.res, err
+		}
+		bundle := syntheticPASBundle(subject, 1200.0)
+		sr := syntheticPASEHRServiceRequest(subject)
+		reconReport, err := pas.ReconcilePriorAuth(bundle, []map[string]any{sr})
+		if err != nil {
+			return r.res, err
+		}
+		r.res.PAReconcile = reconReport
+		claim2 := syntheticPASClaim(subject, 1200.0)
+		claim2["identifier"] = syntheticID("pas-claim-2")
+		err = r.write(&s2, synth, claim2, "Claim: synthetic prior-authorization request, "+subject)
+		if err != nil {
+			return r.res, err
+		}
+		if reconReport.Reconciled {
+			if err := r.row(350*time.Millisecond, "grounding", ui.OK,
+				fmt.Sprintf("EHR order grounding verified: %d requested item matched active ServiceRequest (CPT 72148); 0 ungrounded phantom items (CH-34 passed)",
+					reconReport.MatchedOrders)); err != nil {
+				return r.res, err
+			}
+		}
+		r.res.Scenes = append(r.res.Scenes, s2)
 	} else {
 		s2 := Scene{N: 2, ID: "stored-differs", Title: `"201 Created", but the stored value differs`}
 		intro := "The synthetic store is set to change one value as it saves it, as a faulty interface mapping might."
@@ -417,6 +481,8 @@ func Run(ctx context.Context, o Options) (*Result, error) {
 		s3.Title = "Ambient scribe proposes a medication order, and it waits for a clinician"
 	} else if o.NHCX {
 		s3.Title = "High-value NHCX pre-authorisation (INR 1,20,000) waits for dual admin approval"
+	} else if o.PriorAuth {
+		s3.Title = "High-value Da Vinci PAS prior authorization ($7,500 USD) waits for dual admin approval"
 	}
 	if err := r.scene(s3, ""); err != nil {
 		return r.res, err
@@ -426,6 +492,8 @@ func Run(ctx context.Context, o Options) (*Result, error) {
 		res, label = syntheticScribeOrder(subject), "MedicationRequest: synthetic SOAP medication order, "+subject
 	} else if region == RegionIndia {
 		res, label = preauthClaim(subject), "Claim: a pre-authorisation of INR 1,20,000 (synthetic)"
+	} else if o.PriorAuth {
+		res, label = syntheticPASSurgeryClaim(subject, 7500.0), "Claim: a prior authorization of $7,500 USD (synthetic)"
 	}
 	before := srv.Writes()
 	if err := r.hold(&s3, first, res, label); err != nil {
@@ -460,6 +528,8 @@ func loadPack(region string) (*policy.Compiled, PackRef, error) {
 	name := "healthcare-fhir"
 	if region == RegionIndia {
 		name = "india-health"
+	} else if region == RegionUS {
+		name = "us-prior-auth"
 	}
 	ks, err := packs.EmbeddedKeys()
 	if err != nil {
@@ -488,7 +558,7 @@ func loadPack(region string) (*policy.Compiled, PackRef, error) {
 
 func (r *run) store(kind, base string, srv *fhirtest.Server) (*store, error) {
 	cfg, _ := json.Marshal(map[string]any{"base_url": base, "auth": map[string]any{"kind": "none"},
-		"allowed_resource_types": []string{"AllergyIntolerance", "Claim", "MedicationRequest", "Observation", "Patient"},
+		"allowed_resource_types": []string{"AllergyIntolerance", "Claim", "Condition", "Coverage", "MedicationRequest", "Observation", "Organization", "Patient", "PractitionerRole", "ServiceRequest"},
 		"allowed_interactions":   []string{"read", "create"}})
 	env := connector.Env{Name: "dev", Egress: &egress.Policy{Env: egress.EnvDev, AllowPrivate: true}}
 	norm, errs := r.conn.Validate(r.ctx, env, cfg)
@@ -968,6 +1038,8 @@ func (r *run) intro(first *store) error {
 		scope = "ambient scribe"
 	} else if r.o.NHCX {
 		scope = "nhcx"
+	} else if r.o.PriorAuth {
+		scope = "prior auth"
 	}
 	if err := r.line(60*time.Millisecond, r.st.Header(title, scope, meta)); err != nil {
 		return err
@@ -1260,6 +1332,157 @@ func syntheticEmergencyProcedure(subject string) map[string]any {
 						"code":    "22813002",
 						"display": "Dental endosseous titanium implant",
 					},
+				},
+			},
+		},
+	}
+}
+
+func syntheticPASClaim(subject string, amountUSD float64) map[string]any {
+	return map[string]any{
+		"resourceType": "Claim",
+		"use":          "preauthorization",
+		"status":       "active",
+		"identifier":   syntheticID("pas-claim-1"),
+		"patient":      map[string]any{"reference": subject},
+		"provider":     map[string]any{"reference": "PractitionerRole/pr-synthetic-1"},
+		"total": map[string]any{
+			"currency": "USD",
+			"value":    amountUSD,
+		},
+		"item": []any{
+			map[string]any{
+				"sequence": 1,
+				"productOrService": map[string]any{
+					"coding": []any{
+						map[string]any{
+							"system":  "http://www.ama-assn.org/go/cpt",
+							"code":    "72148",
+							"display": "MRI lumbar spine with and without contrast",
+						},
+					},
+				},
+				"net": map[string]any{
+					"currency": "USD",
+					"value":    amountUSD,
+				},
+			},
+		},
+	}
+}
+
+func syntheticPASBundle(subject string, amountUSD float64) map[string]any {
+	return map[string]any{
+		"resourceType": "Bundle",
+		"type":         "collection",
+		"meta": map[string]any{
+			"profile": []any{pas.ProfilePASRequestBundle},
+		},
+		"entry": []any{
+			map[string]any{
+				"resource": syntheticPASClaim(subject, amountUSD),
+			},
+			map[string]any{
+				"resource": map[string]any{
+					"resourceType": "Patient",
+					"id":           patientID,
+					"identifier":   syntheticID("patient-1"),
+				},
+			},
+			map[string]any{
+				"resource": map[string]any{
+					"resourceType": "Coverage",
+					"id":           "cov-synthetic-1",
+					"status":       "active",
+					"beneficiary":  map[string]any{"reference": subject},
+				},
+			},
+			map[string]any{
+				"resource": map[string]any{
+					"resourceType": "Organization",
+					"id":           "org-synthetic-1",
+					"name":         "Synthetic US Medical Center",
+				},
+			},
+			map[string]any{
+				"resource": map[string]any{
+					"resourceType": "PractitionerRole",
+					"id":           "pr-synthetic-1",
+					"identifier": []any{
+						map[string]any{
+							"system": pas.NPISystem,
+							"value":  "1234567890",
+						},
+					},
+				},
+			},
+			map[string]any{
+				"resource": map[string]any{
+					"resourceType": "Condition",
+					"id":           "cond-synthetic-1",
+					"subject":      map[string]any{"reference": subject},
+					"code": map[string]any{
+						"coding": []any{
+							map[string]any{
+								"system":  "http://hl7.org/fhir/sid/icd-10-cm",
+								"code":    "M54.5",
+								"display": "Low back pain",
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+}
+
+func syntheticPASEHRServiceRequest(subject string) map[string]any {
+	return map[string]any{
+		"resourceType": "ServiceRequest",
+		"id":           "sr-synthetic-1",
+		"status":       "active",
+		"intent":       "order",
+		"subject":      map[string]any{"reference": subject},
+		"code": map[string]any{
+			"coding": []any{
+				map[string]any{
+					"system":  "http://www.ama-assn.org/go/cpt",
+					"code":    "72148",
+					"display": "MRI lumbar spine with and without contrast",
+				},
+			},
+		},
+	}
+}
+
+func syntheticPASSurgeryClaim(subject string, amountUSD float64) map[string]any {
+	return map[string]any{
+		"resourceType": "Claim",
+		"id":           "claim-synthetic-pas-surgery-1",
+		"use":          "preauthorization",
+		"status":       "active",
+		"identifier":   syntheticID("pas-surgery-1"),
+		"patient":      map[string]any{"reference": subject},
+		"provider":     map[string]any{"reference": "PractitionerRole/pr-synthetic-1"},
+		"total": map[string]any{
+			"currency": "USD",
+			"value":    amountUSD,
+		},
+		"item": []any{
+			map[string]any{
+				"sequence": 1,
+				"productOrService": map[string]any{
+					"coding": []any{
+						map[string]any{
+							"system":  "http://www.ama-assn.org/go/cpt",
+							"code":    "22612",
+							"display": "Arthrodesis, posterior or posterolateral, single level lumbar",
+						},
+					},
+				},
+				"net": map[string]any{
+					"currency": "USD",
+					"value":    amountUSD,
 				},
 			},
 		},
