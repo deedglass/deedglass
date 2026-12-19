@@ -116,6 +116,20 @@ func TestHTTPRoutes(t *testing.T) {
 	if rep, _ := verifyBundle(t, en, b); rep.Result != deed.ResultValid {
 		t.Fatalf("%+v", rep)
 	}
+	r, b = get("/v1/deeds/export?format=cef")
+	if r.StatusCode != 200 || !strings.Contains(r.Header.Get("Content-Type"), "text/plain") ||
+		!strings.Contains(string(b), "CEF:0|Deedglass|") {
+		t.Fatalf("cef export: %d %v %s", r.StatusCode, r.Header, b)
+	}
+	r, b = get("/v1/deeds/export?format=csv")
+	if r.StatusCode != 200 || !strings.Contains(r.Header.Get("Content-Type"), "text/csv") ||
+		!strings.Contains(string(b), "seq,issued_at,deed_id") {
+		t.Fatalf("csv export: %d %v %s", r.StatusCode, r.Header, b)
+	}
+	r, b = get("/v1/deeds/export?format=splunk-hec")
+	if r.StatusCode != 200 || !strings.Contains(string(b), `"source":"deedglass:records"`) {
+		t.Fatalf("splunk-hec export: %d %v %s", r.StatusCode, r.Header, b)
+	}
 	r, b = get("/v1/deeds/export?from_seq=5000")
 	if r.StatusCode != 404 || !strings.Contains(string(b), "The chain ends at") {
 		t.Fatalf("%d %s", r.StatusCode, b)

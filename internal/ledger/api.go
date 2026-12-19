@@ -13,6 +13,7 @@ import (
 	"github.com/deedglass/deedglass/internal/fhirexport"
 	"github.com/deedglass/deedglass/internal/httpx"
 	"github.com/deedglass/deedglass/internal/ids"
+	"github.com/deedglass/deedglass/internal/recordexport"
 )
 
 // Scopes the Ledger routes need (contract §8; S08 confirmed them).
@@ -319,6 +320,21 @@ func (f fhirWriter) ExportStarting(org string, _, _, _ int64) {
 
 func (f fhirWriter) Write(p []byte) (int, error) { return f.w.Write(p) }
 
+// recordWriter sets media-type and filename headers before the first byte of a SIEM/telemetry export.
+type recordWriter struct {
+	w      http.ResponseWriter
+	format string
+}
+
+func (rw recordWriter) ExportStarting(org string, _, _, _ int64) {
+	h := rw.w.Header()
+	h.Set("Content-Type", recordexport.ContentType(rw.format))
+	h.Set("Content-Disposition", fmt.Sprintf(`attachment; filename="deedglass-%s%s"`, org, recordexport.Extension(rw.format)))
+	h.Set("Cache-Control", "no-store")
+}
+
+func (rw recordWriter) Write(p []byte) (int, error) { return rw.w.Write(p) }
+
 func (h handlers) exportDeeds(w http.ResponseWriter, r *http.Request) error {
 	o, err := org(r)
 	if err != nil {
@@ -337,13 +353,15 @@ func (h handlers) exportDeeds(w http.ResponseWriter, r *http.Request) error {
 	p, _ := httpx.PrincipalFrom(r.Context())
 	h.l.log.InfoContext(r.Context(), "export requested", "org_id", o.String(), "request_id", httpx.RequestID(r.Context()),
 		"principal", p.Ref(), "from_seq", rg.FromSeq, "to_seq", rg.ToSeq, "format", format)
-	switch format {
-	case "", "tar.gz":
+	switch {
+	case format == "", format == "tar.gz":
 		_, err = h.l.Export(r.Context(), o, rg, exportWriter{w})
-	case fhirexport.FormatAuditEvent, fhirexport.FormatProvenance:
+	case format == fhirexport.FormatAuditEvent, format == fhirexport.FormatProvenance:
 		_, err = h.l.ExportFHIR(r.Context(), o, rg, format, fhirWriter{w: w, format: format})
+	case IsRecordFormat(format):
+		_, err = h.l.ExportRecordFormat(r.Context(), o, rg, format, recordWriter{w: w, format: format})
 	default:
-		return httpx.ErrValidation("format", "format must be tar.gz, fhir-auditevent or fhir-provenance.")
+		return httpx.ErrValidation("format", "format must be tar.gz, fhir-auditevent, fhir-provenance, otel-genai, ocsf, prov-json, fhir, cef, splunk-hec or csv.")
 	}
 	var empty *EmptyRangeError
 	if errors.As(err, &empty) {
