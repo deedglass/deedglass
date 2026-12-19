@@ -1,4 +1,11 @@
-{{- if .Values.bundledPostgres.enabled }}
+{{- $bp := .Values.bundledPostgres | default dict }}
+{{- if or .Values.database.bundled.enabled $bp.enabled }}
+{{- $imgRepo := ($bp.image | default dict).repository | default .Values.database.bundled.image.repository | default "postgres" }}
+{{- $imgTag := ($bp.image | default dict).tag | default .Values.database.bundled.image.tag | default "16-alpine" }}
+{{- $imgPull := ($bp.image | default dict).pullPolicy | default .Values.database.bundled.image.pullPolicy | default "IfNotPresent" }}
+{{- $walLevel := $bp.walLevel | default .Values.database.bundled.walLevel | default "logical" }}
+{{- $maxWal := $bp.maxSlotWalKeepSize | default .Values.database.bundled.maxSlotWalKeepSize | default "4GB" }}
+{{- $storage := $bp.storage | default .Values.database.bundled.storage }}
 apiVersion: v1
 kind: Service
 metadata:
@@ -39,44 +46,44 @@ spec:
     spec:
       containers:
         - name: postgresql
-          image: "{{ .Values.bundledPostgres.image.repository }}:{{ .Values.bundledPostgres.image.tag }}"
-          imagePullPolicy: {{ .Values.bundledPostgres.image.pullPolicy }}
+          image: "{{ $imgRepo }}:{{ $imgTag }}"
+          imagePullPolicy: {{ $imgPull }}
           command:
             - postgres
             - -c
-            - wal_level={{ .Values.bundledPostgres.walLevel }}
+            - wal_level={{ $walLevel }}
             - -c
-            - max_slot_wal_keep_size={{ .Values.bundledPostgres.maxSlotWalKeepSize }}
+            - max_slot_wal_keep_size={{ $maxWal }}
           ports:
             - containerPort: 5432
               name: postgresql
           env:
             - name: POSTGRES_DB
-              value: {{ .Values.database.database | quote }}
+              value: {{ include "deedglass.dbName" . | quote }}
             - name: POSTGRES_USER
-              value: "postgres"
+              value: {{ .Values.database.user | default "postgres" | quote }}
             - name: POSTGRES_PASSWORD
               valueFrom:
                 secretKeyRef:
-                  name: {{ default (printf "%s-secrets" (include "deedglass.fullname" .)) .Values.database.passwordExistingSecret }}
+                  name: {{ .Values.database.passwordExistingSecret | default (printf "%s-secrets" (include "deedglass.fullname" .)) }}
                   key: {{ .Values.database.passwordKey | default "password" }}
           resources:
-            {{- toYaml .Values.bundledPostgres.resources | nindent 12 }}
+            {{- toYaml ($bp.resources | default .Values.database.bundled.resources) | nindent 12 }}
           volumeMounts:
             - name: pgdata
               mountPath: /var/lib/postgresql/data
-  {{- if .Values.bundledPostgres.storage.enabled }}
+  {{- if $storage.enabled }}
   volumeClaimTemplates:
     - metadata:
         name: pgdata
       spec:
         accessModes: [ "ReadWriteOnce" ]
-        {{- if .Values.bundledPostgres.storage.storageClass }}
-        storageClassName: {{ .Values.bundledPostgres.storage.storageClass | quote }}
+        {{- if $storage.storageClass }}
+        storageClassName: {{ $storage.storageClass | quote }}
         {{- end }}
         resources:
           requests:
-            storage: {{ .Values.bundledPostgres.storage.size }}
+            storage: {{ $storage.size }}
   {{- else }}
       volumes:
         - name: pgdata

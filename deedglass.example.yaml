@@ -68,6 +68,18 @@
 # Lockdown mode for every org on this server: the strictest setup (docs/LOCKDOWN.md).
 # lockdown: false
 
+# Hospital OIDC Single Sign-On (docs/CONFIG.md). Client/state/salt secrets go in the environment only.
+# sso_config: .deedglass/sso.json
+# sso_mock_enabled: false
+# oidc_enabled: false
+# oidc_provider: entra_id
+# oidc_display_name: "Hospital Clinical SSO"
+# oidc_issuer: https://login.microsoftonline.com/common/v2.0
+# oidc_client_id: ""
+# oidc_redirect_uri: http://127.0.0.1:8080/app/sso/callback
+# oidc_role_mapping: "{}"
+# oidc_mock: false
+
 # Client commands (CLI, mcp, SDKs): the server to talk to.
 # server: https://api.deedglass.com
 # mcp serve: a file holding the agent key (0600), when DEEDGLASS_API_KEY is unset.

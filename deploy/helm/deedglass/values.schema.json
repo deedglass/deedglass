@@ -27,10 +27,25 @@
       "type": "string",
       "default": "0.0.0.0:9464"
     },
+    "lockdown": {
+      "type": "boolean",
+      "default": false
+    },
+    "noNetwork": {
+      "type": "boolean",
+      "default": true
+    },
+    "fips140": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean", "default": false },
+        "mode": { "type": "string", "enum": ["on", "only"], "default": "on" }
+      }
+    },
     "replicaCount": {
       "type": "integer",
       "minimum": 1,
-      "default": 1
+      "default": 2
     },
     "phimode": {
       "type": "object",
@@ -73,7 +88,8 @@
       "properties": {
         "enabled": { "type": "boolean", "default": true },
         "allowDNS": { "type": "boolean", "default": true },
-        "allowPostgres": { "type": "boolean", "default": true }
+        "allowPostgres": { "type": "boolean", "default": true },
+        "allowOIDC": { "type": "boolean", "default": true }
       }
     }
   }

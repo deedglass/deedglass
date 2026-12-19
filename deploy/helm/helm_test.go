@@ -1,11 +1,18 @@
 package helm_test
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"text/template"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -266,5 +273,263 @@ func TestHelmSecurityContextAndOIDCWiring(t *testing.T) {
 		if !strings.Contains(deploy, want) {
 			t.Errorf("deployment.yaml missing expected OIDC wiring %q", want)
 		}
+	}
+}
+
+func renderHelmChartForTest(t *testing.T, releaseName string, overrides map[string]any) map[string]string {
+	t.Helper()
+
+	valuesBytes, err := os.ReadFile(filepath.Join("deedglass", "values.yaml"))
+	if err != nil {
+		t.Fatalf("read values.yaml: %v", err)
+	}
+	var values map[string]any
+	if err := yaml.Unmarshal(valuesBytes, &values); err != nil {
+		t.Fatalf("unmarshal values.yaml: %v", err)
+	}
+	mergeMap(values, overrides)
+
+	chartBytes, err := os.ReadFile(filepath.Join("deedglass", "Chart.yaml"))
+	if err != nil {
+		t.Fatalf("read Chart.yaml: %v", err)
+	}
+	var chart ChartMetadata
+	if err := yaml.Unmarshal(chartBytes, &chart); err != nil {
+		t.Fatalf("unmarshal Chart.yaml: %v", err)
+	}
+
+	rootData := map[string]any{
+		"Values": values,
+		"Chart":  chart,
+		"Release": map[string]any{
+			"Name":      releaseName,
+			"Namespace": "hospital-prod",
+			"Service":   "Helm",
+		},
+		"Template": map[string]any{
+			"BasePath": "deedglass/templates",
+		},
+	}
+
+	var tmpl *template.Template
+	funcs := template.FuncMap{
+		"default": func(def, val any) any {
+			if val == nil || val == "" || val == false || val == 0 {
+				return def
+			}
+			return val
+		},
+		"empty": func(val any) bool {
+			switch v := val.(type) {
+			case nil:
+				return true
+			case string:
+				return v == ""
+			case bool:
+				return !v
+			case []any:
+				return len(v) == 0
+			case map[string]any:
+				return len(v) == 0
+			default:
+				return false
+			}
+		},
+		"coalesce": func(vals ...any) any {
+			for _, v := range vals {
+				if v != nil && v != "" && v != false {
+					return v
+				}
+			}
+			return nil
+		},
+		"dict": func(kv ...any) map[string]any {
+			m := make(map[string]any, len(kv)/2)
+			for i := 0; i+1 < len(kv); i += 2 {
+				m[fmt.Sprint(kv[i])] = kv[i+1]
+			}
+			return m
+		},
+		"contains":   func(sub, s any) bool { return strings.Contains(fmt.Sprint(s), fmt.Sprint(sub)) },
+		"replace":    func(o, n, s any) string { return strings.ReplaceAll(fmt.Sprint(s), fmt.Sprint(o), fmt.Sprint(n)) },
+		"trimSuffix": func(suf, s any) string { return strings.TrimSuffix(fmt.Sprint(s), fmt.Sprint(suf)) },
+		"trunc": func(n int, s any) string {
+			str := fmt.Sprint(s)
+			if n < 0 || len(str) <= n {
+				return str
+			}
+			return str[:n]
+		},
+		"quote": func(v any) string { return fmt.Sprintf("%q", fmt.Sprint(v)) },
+		"b64enc": func(v any) string {
+			return base64.StdEncoding.EncodeToString([]byte(fmt.Sprint(v)))
+		},
+		"randAlphaNum": func(n int) string { return strings.Repeat("x", n) },
+		"sha256sum": func(v any) string {
+			sum := sha256.Sum256([]byte(fmt.Sprint(v)))
+			return hex.EncodeToString(sum[:])
+		},
+		"toJson": func(v any) string {
+			b, _ := json.Marshal(v)
+			return string(b)
+		},
+		"toYaml": func(v any) string {
+			b, _ := yaml.Marshal(v)
+			return strings.TrimRight(string(b), "\n")
+		},
+		"nindent": func(n int, v any) string {
+			pad := strings.Repeat(" ", n)
+			lines := strings.Split(fmt.Sprint(v), "\n")
+			for i, l := range lines {
+				if l != "" {
+					lines[i] = pad + l
+				}
+			}
+			return "\n" + strings.Join(lines, "\n")
+		},
+		"include": func(name string, dot any) (string, error) {
+			name = strings.TrimPrefix(name, "deedglass/templates/")
+			var buf bytes.Buffer
+			if err := tmpl.ExecuteTemplate(&buf, name, dot); err != nil {
+				return "", err
+			}
+			return buf.String(), nil
+		},
+	}
+
+	tmpl = template.New("root").Funcs(funcs)
+	err = filepath.WalkDir(filepath.Join("deedglass", "templates"), func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil || d.IsDir() || path == filepath.Join("deedglass", "templates", "NOTES.txt") {
+			return walkErr
+		}
+		raw, readErr := os.ReadFile(path)
+		if readErr != nil {
+			return readErr
+		}
+		rel, _ := filepath.Rel(filepath.Join("deedglass", "templates"), path)
+		rel = filepath.ToSlash(rel)
+		_, parseErr := tmpl.New(rel).Parse(string(raw))
+		return parseErr
+	})
+	if err != nil {
+		t.Fatalf("parse helm templates: %v", err)
+	}
+
+	rendered := make(map[string]string)
+	for _, sub := range tmpl.Templates() {
+		name := sub.Name()
+		if !strings.HasSuffix(name, ".yaml") {
+			continue
+		}
+		var buf bytes.Buffer
+		if err := tmpl.ExecuteTemplate(&buf, name, rootData); err != nil {
+			t.Fatalf("execute template %s: %v", name, err)
+		}
+		out := strings.TrimSpace(buf.String())
+		rendered[name] = out
+		if out == "" {
+			continue
+		}
+		for _, doc := range strings.Split(out, "\n---") {
+			doc = strings.TrimSpace(doc)
+			if doc == "" {
+				continue
+			}
+			var parsed any
+			if err := yaml.Unmarshal([]byte(doc), &parsed); err != nil {
+				t.Fatalf("template %s produced invalid YAML:\n%s\nerr: %v", name, doc, err)
+			}
+		}
+	}
+	return rendered
+}
+
+func mergeMap(dst, src map[string]any) {
+	for k, v := range src {
+		if sm, ok := v.(map[string]any); ok {
+			if dm, ok2 := dst[k].(map[string]any); ok2 {
+				mergeMap(dm, sm)
+				continue
+			}
+		}
+		dst[k] = v
+	}
+}
+
+func TestHelmTemplatesRenderAndCrossReferences(t *testing.T) {
+	rendered := renderHelmChartForTest(t, "hospital", nil)
+
+	dep := rendered["deployment.yaml"]
+	cm := rendered["configmap.yaml"]
+	svc := rendered["service.yaml"]
+	netpol := rendered["networkpolicy.yaml"]
+
+	if !strings.Contains(cm, "name: hospital-deedglass-sso-config") || !strings.Contains(cm, "sso.json:") {
+		t.Fatalf("configmap.yaml did not render expected SSO ConfigMap and key:\n%s", cm)
+	}
+	if !strings.Contains(dep, "name: hospital-deedglass-sso-config") || !strings.Contains(dep, "key: sso.json") || !strings.Contains(dep, "DEEDGLASS_SSO_CONFIG") {
+		t.Fatalf("deployment.yaml SSO ConfigMap mount/env mismatch:\n%s", dep)
+	}
+	if strings.Contains(dep, "hospital-deedglass-config\n") || strings.Contains(dep, "sso-config.json") {
+		t.Fatalf("deployment.yaml still references nonexistent legacy -config/sso-config.json:\n%s", dep)
+	}
+	if !strings.Contains(dep, "DEEDGLASS_DATABASE_URL") || !strings.Contains(dep, "name: deedglass-db-credentials") {
+		t.Fatalf("deployment.yaml missing external existingSecret database wiring:\n%s", dep)
+	}
+	if !strings.Contains(svc, "name: metrics") {
+		t.Fatalf("service.yaml missing metrics port referenced by ServiceMonitor:\n%s", svc)
+	}
+	if strings.Contains(netpol, "0.0.0.0/0") {
+		t.Fatalf("networkpolicy.yaml contains wildcard egress:\n%s", netpol)
+	}
+
+	airgapped := renderHelmChartForTest(t, "clinic", map[string]any{
+		"lockdown": true,
+		"fips140": map[string]any{
+			"enabled": true,
+			"mode":    "only",
+		},
+		"image": map[string]any{
+			"digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+		},
+		"customCA": map[string]any{
+			"existingConfigMap": "hospital-pki-ca",
+			"key":               "ca.crt",
+		},
+		"sealKeys": map[string]any{
+			"existingSecret": "hospital-seal-keys",
+			"pqKey":          "pq-key.json",
+		},
+		"vault": map[string]any{
+			"existingSecret": "hospital-vault-keys",
+		},
+		"database": map[string]any{
+			"bundled": map[string]any{
+				"enabled": true,
+			},
+		},
+	})
+	agDep := airgapped["deployment.yaml"]
+	for _, want := range []string{
+		"ghcr.io/deedglass/deedglass@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+		`value: "fips140=only"`,
+		"DEEDGLASS_LOCKDOWN",
+		"SSL_CERT_FILE",
+		"hospital-pki-ca",
+		"DEEDGLASS_SEAL_KEY_FILE",
+		"DEEDGLASS_SEAL_PQ_KEY_FILE",
+		"DEEDGLASS_VAULT_KEY",
+		"DEEDGLASS_API_KEY_PEPPER",
+		"clinic-deedglass-postgresql",
+	} {
+		if !strings.Contains(agDep, want) {
+			t.Errorf("air-gapped FIPS deployment missing %q:\n%s", want, agDep)
+		}
+	}
+	if !strings.Contains(airgapped["bundled-postgres.yaml"], "wal_level=logical") {
+		t.Errorf("bundled-postgres.yaml failed to enable via database.bundled.enabled")
+	}
+	if !strings.Contains(airgapped["networkpolicy.yaml"], "app.kubernetes.io/component: database") {
+		t.Errorf("networkpolicy.yaml missing bundled Postgres pod egress")
 	}
 }

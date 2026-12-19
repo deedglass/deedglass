@@ -47,6 +47,20 @@ The first source that sets a key wins:
 | `DEEDGLASS_MAX_CONNECTIONS` | `max_connections` | `1024` | no | serve | Maximum open connections accepted by the API listener (1-1048576). Extra clients wait for a slot instead of failing with EOF. | I11 |
 | `DEEDGLASS_DECODER_PAUSE` | `decoder_pause` | `false` | no | serve | Dev only: decoder runners stop reading after their current poll, so tests can see late evidence. Refused in prod. | S20 |
 | `DEEDGLASS_LOCKDOWN` | `lockdown` | `false` | no | serve, doctor, lockdown | Lockdown mode for every org on this server (docs/LOCKDOWN.md): every write waits for a person, high-risk writes need two, Proven where the connector reaches it, Can't check holds the agent's writes, no DROP, TRUNCATE, ALTER or unbounded writes, one connector per agent, PHI mode for FHIR. Prod needs DEEDGLASS_SEAL_PQ_KEY_FILE and timestamps.at_export on. Turning it off for an org needs a second person. | lockdown |
+| `DEEDGLASS_SSO_CONFIG` | `sso_config` | — | no | serve | Path to hospital OIDC SSO JSON config (or inline JSON). | helm-sso |
+| `DEEDGLASS_SSO_CLIENT_SECRET` | `sso_client_secret` (dev only) | — | yes | serve | Hospital OIDC SSO client secret fallback when provider secret is empty. | helm-sso |
+| `DEEDGLASS_SSO_STATE_SECRET` | `sso_state_secret` (dev only) | — | yes | serve | HMAC secret protecting hospital OIDC state cookies and CSRF challenges. | helm-sso |
+| `DEEDGLASS_SSO_SUBJECT_SALT` | `sso_subject_salt` (dev only) | — | yes | serve | Salt for SHA-256 pseudonymous SSO clinician subject digests in PHI mode. | helm-sso |
+| `DEEDGLASS_SSO_MOCK_ENABLED` | `sso_mock_enabled` | `false` | no | serve | Dev only: enables the simulated IdP mode in SSO config files. Refused in prod. | helm-sso |
+| `DEEDGLASS_OIDC_ENABLED` | `oidc_enabled` | `false` | no | serve | Enables single-provider hospital OIDC SSO from DEEDGLASS_OIDC_* settings. | helm-sso |
+| `DEEDGLASS_OIDC_PROVIDER` | `oidc_provider` | `entra_id` | no | serve | Hospital OIDC provider preset: entra_id, okta, google, or generic. | helm-sso |
+| `DEEDGLASS_OIDC_DISPLAY_NAME` | `oidc_display_name` | `Hospital Clinical SSO` | no | serve | Display label shown on the hospital OIDC sign-in button. | helm-sso |
+| `DEEDGLASS_OIDC_ISSUER` | `oidc_issuer` | — | no | serve | Hospital OIDC provider issuer discovery URL. | helm-sso |
+| `DEEDGLASS_OIDC_CLIENT_ID` | `oidc_client_id` | — | no | serve | OAuth 2.0 client ID issued by the hospital identity provider. | helm-sso |
+| `DEEDGLASS_OIDC_CLIENT_SECRET` | `oidc_client_secret` (dev only) | — | yes | serve | OAuth 2.0 client secret for single-provider hospital OIDC SSO. | helm-sso |
+| `DEEDGLASS_OIDC_REDIRECT_URI` | `oidc_redirect_uri` | — | no | serve | Callback URL registered with the hospital identity provider (/app/sso/callback). | helm-sso |
+| `DEEDGLASS_OIDC_ROLE_MAPPING` | `oidc_role_mapping` | — | no | serve | JSON object mapping hospital IdP groups and duty rota metadata to roles. | helm-sso |
+| `DEEDGLASS_OIDC_MOCK` | `oidc_mock` | `false` | no | serve | Dev only: enables the simulated IdP mode for DEEDGLASS_OIDC_* setup. Refused in prod. | helm-sso |
 | `DEEDGLASS_API_KEY` | `api_key` (dev only) | — | yes | CLI, mcp, SDKs | Client key; `serve` ignores it. An agent or admin API key (dg_live_… or dg_test_…) for client commands. | S01 |
 | `DEEDGLASS_API_KEY_FILE` | `api_key_file` | — | no | mcp serve | Client key; `serve` ignores it. A file holding the agent key (mode 0600, an absolute path), read when DEEDGLASS_API_KEY is unset; deedglass connect prints it in the MCP line so the key stays out of the client's config. | adoption-v1 |
 | `DEEDGLASS_SERVER` | `server` | — | no | CLI, mcp, SDKs | Client key; `serve` ignores it. The Deedglass server client commands talk to. | S01 |

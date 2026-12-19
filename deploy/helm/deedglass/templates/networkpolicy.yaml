@@ -1,4 +1,5 @@
 {{- if .Values.networkPolicy.enabled -}}
+{{- $bp := .Values.bundledPostgres | default dict }}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -13,7 +14,7 @@ spec:
     - Ingress
     - Egress
   ingress:
-    # Allow traffic from ingress controller or same namespace callers
+    # Allow traffic from ingress controller, same-namespace callers, or Prometheus scrapers.
     - from:
         {{- if .Values.networkPolicy.ingress.fromIngressController }}
         - namespaceSelector: {}
@@ -28,8 +29,12 @@ spec:
       ports:
         - protocol: TCP
           port: {{ .Values.service.targetPort | default 8080 }}
+        {{- if .Values.metricsListen }}
+        - protocol: TCP
+          port: {{ .Values.service.metricsPort | default 9464 }}
+        {{- end }}
   egress:
-    # 1. Kube-DNS for service discovery inside the hospital Kubernetes cluster
+    # 1. Kube-DNS for service discovery inside the hospital Kubernetes cluster.
     {{- if .Values.networkPolicy.egress.allowKubeDNS }}
     - to:
         - namespaceSelector: {}
@@ -42,7 +47,17 @@ spec:
         - protocol: TCP
           port: 53
     {{- end }}
-    # 2. Database egress restricted strictly to the hospital Postgres instance (logical WAL)
+    # 2. Database egress restricted strictly to bundled Postgres pod or hospital Postgres CIDR (L2 WAL).
+    {{- if or .Values.database.bundled.enabled $bp.enabled }}
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "deedglass.selectorLabels" . | nindent 14 }}
+              app.kubernetes.io/component: database
+      ports:
+        - protocol: TCP
+          port: 5432
+    {{- end }}
     {{- if .Values.networkPolicy.egress.databaseCIDR }}
     - to:
         - ipBlock:
@@ -51,7 +66,7 @@ spec:
         - protocol: TCP
           port: {{ .Values.database.port | default 5432 }}
     {{- end }}
-    # 3. EHR / FHIR server egress restricted to internal hospital clinical systems
+    # 3. EHR / FHIR server egress restricted to internal hospital clinical systems.
     {{- if .Values.networkPolicy.egress.fhirCIDR }}
     - to:
         - ipBlock:
@@ -62,7 +77,7 @@ spec:
         - protocol: TCP
           port: 8443
     {{- end }}
-    # 4. Identity Provider egress strictly restricted to hospital OIDC IdP
+    # 4. Identity Provider egress strictly restricted to hospital OIDC IdP.
     {{- if .Values.networkPolicy.egress.idpCIDR }}
     - to:
         - ipBlock:
