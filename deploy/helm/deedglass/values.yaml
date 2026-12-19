@@ -156,12 +156,10 @@ database:
   existingSecretKey: "database-url"
   passwordExistingSecret: ""
   passwordKey: "password"
-  password: ""
   migrateUser: "deedglass_migrator"
   migrateUrl: ""
   migratePasswordExistingSecret: ""
   migratePasswordKey: "migrator-password"
-  migratePassword: ""
   bundled:
     enabled: false
     walLevel: "logical"
@@ -197,7 +195,6 @@ oidc:
   clientId: ""
   clientSecretExistingSecret: ""
   clientSecretKey: "client-secret"
-  clientSecret: ""
   redirectUri: ""
   roleMapping:
     defaultRole: "viewer"
