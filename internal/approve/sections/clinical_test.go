@@ -343,6 +343,108 @@ func TestBuildClinicalHazardsAndPriorAuth(t *testing.T) {
 	}
 }
 
+// TestEditAndCommitRule8Boundary enforces CLINICAL_SAFETY_BOUNDARY.md Rule 8:
+// Deedglass never rewrites or generates clinical field values on its own; only explicit
+// authenticated clinician_edits update values (shifting the AI draft into Prior and creating a
+// distinct ClinicianFinalDigest), while preserving hazard warnings.
+func TestEditAndCommitRule8Boundary(t *testing.T) {
+	baseArgs := `{
+		"resource_type": "MedicationRequest",
+		"ungrounded_draft": true,
+		"resource": {
+			"resourceType": "MedicationRequest",
+			"id": "med-amox-01",
+			"status": "draft",
+			"intent": "order",
+			"medicationCodeableConcept": {"text": "Amoxicillin 500mg"},
+			"dosageInstruction": [{
+				"text": "Take 500 mg twice daily for 5 days",
+				"doseAndRate": [{"doseQuantity": {"value": 500, "unit": "mg"}}],
+				"timing": {"code": {"text": "BID"}},
+				"route": {"text": "oral"}
+			}],
+			"subject": {"reference": "Patient/kmc-ward-09"}
+		}
+	}`
+
+	inNoEdit := gate.ApprovalInput{
+		Subject: gate.Subject{Tool: "fhir.create", ConnectorType: "fhir"},
+		Args:    json.RawMessage(baseArgs),
+	}
+	rawNoEdit, err := BuildClinical(inNoEdit)
+	if err != nil {
+		t.Fatalf("BuildClinical (no edit) error: %v", err)
+	}
+	var noEdit ClinicalPreview
+	if err := json.Unmarshal(rawNoEdit, &noEdit); err != nil {
+		t.Fatalf("unmarshal noEdit: %v", err)
+	}
+	if noEdit.AIProposedDigest == "" || noEdit.AIProposedDigest != noEdit.ClinicianFinalDigest {
+		t.Fatalf("unedited draft should keep equal AI/clinician digests: ai=%q final=%q", noEdit.AIProposedDigest, noEdit.ClinicianFinalDigest)
+	}
+	for _, f := range noEdit.Fields {
+		if f.Prior != "" {
+			t.Errorf("unedited field %q should have empty Prior, got %q", f.Key, f.Prior)
+		}
+	}
+
+	editedArgs := `{
+		"resource_type": "MedicationRequest",
+		"ungrounded_draft": true,
+		"clinician_edits": {
+			"dose": "250 mg",
+			"frequency": "TID"
+		},
+		"resource": {
+			"resourceType": "MedicationRequest",
+			"id": "med-amox-01",
+			"status": "draft",
+			"intent": "order",
+			"medicationCodeableConcept": {"text": "Amoxicillin 500mg"},
+			"dosageInstruction": [{
+				"text": "Take 500 mg twice daily for 5 days",
+				"doseAndRate": [{"doseQuantity": {"value": 500, "unit": "mg"}}],
+				"timing": {"code": {"text": "BID"}},
+				"route": {"text": "oral"}
+			}],
+			"subject": {"reference": "Patient/kmc-ward-09"}
+		}
+	}`
+	rawEdited, err := BuildClinical(gate.ApprovalInput{
+		Subject: gate.Subject{Tool: "fhir.create", ConnectorType: "fhir"},
+		Args:    json.RawMessage(editedArgs),
+	})
+	if err != nil {
+		t.Fatalf("BuildClinical (edited) error: %v", err)
+	}
+	var edited ClinicalPreview
+	if err := json.Unmarshal(rawEdited, &edited); err != nil {
+		t.Fatalf("unmarshal edited: %v", err)
+	}
+	if edited.AIProposedDigest != noEdit.AIProposedDigest {
+		t.Errorf("AIProposedDigest drifted across clinician edit: got %q, want %q", edited.AIProposedDigest, noEdit.AIProposedDigest)
+	}
+	if edited.ClinicianFinalDigest == "" || edited.ClinicianFinalDigest == edited.AIProposedDigest {
+		t.Errorf("ClinicianFinalDigest must differ from AIProposedDigest after clinician edit")
+	}
+	if !strings.Contains(edited.UngroundedNotice, "CH-34") {
+		t.Errorf("UngroundedNotice must remain intact after clinician edit, got %q", edited.UngroundedNotice)
+	}
+	byKey := map[string]ClinicalField{}
+	for _, f := range edited.Fields {
+		byKey[f.Key] = f
+	}
+	if f := byKey["dose"]; f.Value != "250 mg" || f.Prior != "500 mg" {
+		t.Errorf("dose field = %+v, want Value=250 mg Prior=500 mg", f)
+	}
+	if f := byKey["frequency"]; f.Value != "TID" || f.Prior != "BID" {
+		t.Errorf("frequency field = %+v, want Value=TID Prior=BID", f)
+	}
+	if f := byKey["medicine"]; f.Prior != "" || f.Value != "Amoxicillin 500mg" {
+		t.Errorf("unedited medicine field mutated unexpectedly: %+v", f)
+	}
+}
+
 func TestBuildClinicalServiceRequestAndCondition(t *testing.T) {
 	// ServiceRequest
 	srArgs := `{
