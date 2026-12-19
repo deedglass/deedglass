@@ -11,5 +11,11 @@ spec:
       targetPort: {{ .Values.service.targetPort | default 8080 }}
       protocol: TCP
       name: http
+    {{- if .Values.metricsListen }}
+    - port: {{ .Values.service.metricsPort | default 9464 }}
+      targetPort: {{ .Values.service.metricsPort | default 9464 }}
+      protocol: TCP
+      name: metrics
+    {{- end }}
   selector:
     {{- include "deedglass.selectorLabels" . | nindent 4 }}

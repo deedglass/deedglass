@@ -768,3 +768,47 @@ func TestEgressAllowCIDRs(t *testing.T) {
 		}
 	}
 }
+
+func TestSSOProdEnvAndSecretRedaction(t *testing.T) {
+	secrets := map[string]string{
+		"DEEDGLASS_ENV":                "prod",
+		"DEEDGLASS_DATABASE_URL":       "postgres://deedglass_app:pw@db.hospital.internal:5432/deedglass?sslmode=require",
+		"DEEDGLASS_BASE_URL":           "https://deedglass.hospital.internal",
+		"DEEDGLASS_VAULT_KEY":          key32,
+		"DEEDGLASS_API_KEY_PEPPER":     key32,
+		"DEEDGLASS_SSO_CONFIG":         "/etc/deedglass/sso.json",
+		"DEEDGLASS_SSO_CLIENT_SECRET":  "sso-client-canary",
+		"DEEDGLASS_SSO_STATE_SECRET":   "sso-state-canary",
+		"DEEDGLASS_SSO_SUBJECT_SALT":   "sso-salt-canary",
+		"DEEDGLASS_OIDC_ENABLED":       "true",
+		"DEEDGLASS_OIDC_PROVIDER":      "entra_id",
+		"DEEDGLASS_OIDC_ISSUER":        "https://login.microsoftonline.com/tenant/v2.0",
+		"DEEDGLASS_OIDC_CLIENT_ID":     "hospital-client-id",
+		"DEEDGLASS_OIDC_CLIENT_SECRET": "oidc-secret-canary",
+		"DEEDGLASS_OIDC_REDIRECT_URI":  "https://deedglass.hospital.internal/app/sso/callback",
+	}
+	c, ws, err := Load(LoadOptions{Env: secrets, FS: fstest.MapFS{}})
+	if err != nil {
+		t.Fatalf("prod SSO env should load cleanly: %v", err)
+	}
+	if len(ws) != 0 {
+		t.Fatalf("unexpected warnings: %v", ws)
+	}
+	var out bytes.Buffer
+	if err := c.Print(&out, false); err != nil {
+		t.Fatal(err)
+	}
+	printed := out.String()
+	for _, leak := range []string{"sso-client-canary", "sso-state-canary", "sso-salt-canary", "oidc-secret-canary"} {
+		if strings.Contains(printed, leak) {
+			t.Errorf("config print leaked SSO secret %q", leak)
+		}
+	}
+	for _, mockKey := range []string{"DEEDGLASS_SSO_MOCK_ENABLED", "DEEDGLASS_OIDC_MOCK"} {
+		bad := maps.Clone(secrets)
+		bad[mockKey] = "true"
+		if _, _, err := Load(LoadOptions{Env: bad, FS: fstest.MapFS{}}); err == nil || !strings.Contains(err.Error(), mockKey) {
+			t.Errorf("expected %s to be refused in prod, got %v", mockKey, err)
+		}
+	}
+}

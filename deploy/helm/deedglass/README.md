@@ -35,17 +35,34 @@ listen: "0.0.0.0:8080"
 metricsListen: "0.0.0.0:9464"
 
 database:
-  mode: "external"
+  external: true
   host: "postgres.hospital.internal"
   port: 5432
-  database: "deedglass"
+  name: "deedglass"
   user: "deedglass_app"
   passwordExistingSecret: "hospital-postgres-credentials"
   passwordKey: "app-password"
   migrateUser: "deedglass_migrator"
   migratePasswordExistingSecret: "hospital-postgres-credentials"
   migratePasswordKey: "migrator-password"
-  sslmode: "require"
+  sslMode: "require"
+
+# Air-gapped / FIPS 140-3 / Hospital PKI options:
+# image:
+#   digest: "sha256:..."
+# lockdown: true
+# fips140:
+#   enabled: true
+#   mode: "on"
+# customCA:
+#   existingConfigMap: "hospital-root-ca"
+#   key: "ca.crt"
+# sealKeys:
+#   existingSecret: "deedglass-seal-keys"
+#   ed25519Key: "seal-key.json"
+#   pqKey: "seal-pq-key.json"
+# vault:
+#   existingSecret: "deedglass-vault-keys"
 
 phimode:
   enabled: true

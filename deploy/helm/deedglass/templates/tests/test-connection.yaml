@@ -8,9 +8,14 @@ metadata:
     "helm.sh/hook": test
     "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
 spec:
+  serviceAccountName: {{ include "deedglass.serviceAccountName" . }}
+  securityContext:
+    {{- toYaml .Values.podSecurityContext | nindent 4 }}
   containers:
     - name: wget
-      image: busybox
+      securityContext:
+        {{- toYaml .Values.securityContext | nindent 8 }}
+      image: "{{ .Values.testConnection.image.repository }}:{{ .Values.testConnection.image.tag }}"
       command: ['wget']
       args: ['-qO-', 'http://{{ include "deedglass.fullname" . }}:{{ .Values.service.port }}/v1/health']
   restartPolicy: Never
