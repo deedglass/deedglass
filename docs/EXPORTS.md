@@ -52,7 +52,12 @@ deedglass deeds export --from deedglass-org_…-1-500.tar.gz --format fhir-audit
 
 ```http
 GET /v1/deeds/export?format=fhir-auditevent&from_seq=1&to_seq=500
+GET /v1/deeds/export?format=cef&from_seq=1&to_seq=500
+GET /v1/deeds/export?format=splunk-hec&since=24h
+GET /v1/deeds/export?format=csv&from_seq=1&to_seq=500
 ```
+
+All `recordexport` formats (`otel-genai`, `ocsf`, `prov-json`, `fhir`, `cef`, `splunk-hec`, `csv`) stream over HTTP from the same Postgres snapshot endpoint (`GET /v1/deeds/export?format=...`) with the same org isolation and sequence/time filters as `tar.gz` and `fhir-auditevent`.
 
 The FHIR output is FHIR NDJSON (`application/fhir+ndjson`): one resource per line, as FHIR Bulk
 Data writes it. The range flags (`--from-seq`, `--to-seq`, `--since`) and limits are those of
