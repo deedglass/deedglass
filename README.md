@@ -6,6 +6,8 @@
 </p>
 
 <h1 align="center">Deedglass</h1>
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-deedglass-deedglass-2f97c84a/badge.svg)](https://www.tensorblock.co/mcp/servers/github-deedglass-deedglass-2f97c84a)
+
 
 <h3 align="center">Check what your AI agents actually changed.</h3>
 
