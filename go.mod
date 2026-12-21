@@ -3,7 +3,7 @@ module github.com/deedglass/deedglass
 go 1.27.5
 
 require (
-	cel.dev/cel-go v0.33.4
+	cel.dev/cel-go v0.33.5
 	github.com/google/jsonschema-go v0.4.4
 	github.com/gowebpki/jcs v1.0.2
 	github.com/jackc/pglogrepl v0.0.0-20260824121319-4ae5c490f7ce
