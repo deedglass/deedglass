@@ -6,14 +6,14 @@ cryptography==51.0.1
 langchain==1.4.10
 langchain-core==1.7.7
 langgraph==1.2.25
-claude-agent-sdk==0.2.189
+claude-agent-sdk==0.2.199
 pytest==9.2.0
 pytest-asyncio==1.5.0
 pytest-cov==7.1.0
 coverage==7.16.2
 hypothesis==6.168.5
-mypy==2.4.1
-ruff==0.17.6
+mypy==2.5.0
+ruff==0.17.8
 hatchling==1.33.0
 build==1.6.1
 twine==7.0.0
