@@ -13,6 +13,7 @@ import (
 	"github.com/deedglass/deedglass/internal/fhirexport"
 	"github.com/deedglass/deedglass/internal/httpx"
 	"github.com/deedglass/deedglass/internal/ids"
+	"github.com/deedglass/deedglass/internal/recordexport"
 )
 
 // Scopes the Ledger routes need (contract §8; S08 confirmed them).
@@ -319,13 +320,58 @@ func (f fhirWriter) ExportStarting(org string, _, _, _ int64) {
 
 func (f fhirWriter) Write(p []byte) (int, error) { return f.w.Write(p) }
 
+// recordWriter sets media-type and filename headers before the first byte of a SIEM/telemetry export.
+type recordWriter struct {
+	exportWriter
+	format string
+}
+
+func (rw recordWriter) ExportStarting(org string, _, _, _ int64) {
+	h := rw.w.Header()
+	h.Set("Content-Type", recordexport.ContentType(rw.format))
+	h.Set("Content-Disposition", fmt.Sprintf(`attachment; filename="deedglass-%s%s"`, org, recordexport.Extension(rw.format)))
+	h.Set("Cache-Control", "no-store")
+}
+
+func canonicalFHIRFormat(raw string) (string, bool) {
+	switch raw {
+	case fhirexport.FormatAuditEvent:
+		return fhirexport.FormatAuditEvent, true
+	case fhirexport.FormatProvenance:
+		return fhirexport.FormatProvenance, true
+	default:
+		return "", false
+	}
+}
+
+func canonicalRecordFormat(raw string) (string, bool) {
+	switch raw {
+	case recordexport.FormatOTel:
+		return recordexport.FormatOTel, true
+	case recordexport.FormatOCSF:
+		return recordexport.FormatOCSF, true
+	case recordexport.FormatPROV:
+		return recordexport.FormatPROV, true
+	case recordexport.FormatFHIR:
+		return recordexport.FormatFHIR, true
+	case recordexport.FormatCEF:
+		return recordexport.FormatCEF, true
+	case recordexport.FormatSplunkHEC:
+		return recordexport.FormatSplunkHEC, true
+	case recordexport.FormatCSV:
+		return recordexport.FormatCSV, true
+	default:
+		return "", false
+	}
+}
+
 func (h handlers) exportDeeds(w http.ResponseWriter, r *http.Request) error {
 	o, err := org(r)
 	if err != nil {
 		return err
 	}
 	q := r.URL.Query()
-	format := q.Get("format")
+	rawFormat := q.Get("format")
 	if len(q["format"]) > 1 {
 		return httpx.ErrValidation("format", "Send format once.")
 	}
@@ -335,15 +381,23 @@ func (h handlers) exportDeeds(w http.ResponseWriter, r *http.Request) error {
 		return apiError(err)
 	}
 	p, _ := httpx.PrincipalFrom(r.Context())
-	h.l.log.InfoContext(r.Context(), "export requested", "org_id", o.String(), "request_id", httpx.RequestID(r.Context()),
-		"principal", p.Ref(), "from_seq", rg.FromSeq, "to_seq", rg.ToSeq, "format", format)
-	switch format {
-	case "", "tar.gz":
+	switch {
+	case rawFormat == "", rawFormat == "tar.gz":
+		h.l.log.InfoContext(r.Context(), "export requested", "org_id", o.String(), "request_id", httpx.RequestID(r.Context()),
+			"principal", p.Ref(), "from_seq", rg.FromSeq, "to_seq", rg.ToSeq, "format", "tar.gz")
 		_, err = h.l.Export(r.Context(), o, rg, exportWriter{w})
-	case fhirexport.FormatAuditEvent, fhirexport.FormatProvenance:
-		_, err = h.l.ExportFHIR(r.Context(), o, rg, format, fhirWriter{w: w, format: format})
 	default:
-		return httpx.ErrValidation("format", "format must be tar.gz, fhir-auditevent or fhir-provenance.")
+		if fhirFmt, ok := canonicalFHIRFormat(rawFormat); ok {
+			h.l.log.InfoContext(r.Context(), "export requested", "org_id", o.String(), "request_id", httpx.RequestID(r.Context()),
+				"principal", p.Ref(), "from_seq", rg.FromSeq, "to_seq", rg.ToSeq, "format", fhirFmt)
+			_, err = h.l.ExportFHIR(r.Context(), o, rg, fhirFmt, fhirWriter{w: w, format: fhirFmt})
+		} else if recFmt, ok := canonicalRecordFormat(rawFormat); ok {
+			h.l.log.InfoContext(r.Context(), "export requested", "org_id", o.String(), "request_id", httpx.RequestID(r.Context()),
+				"principal", p.Ref(), "from_seq", rg.FromSeq, "to_seq", rg.ToSeq, "format", recFmt)
+			_, err = h.l.ExportRecordFormat(r.Context(), o, rg, recFmt, recordWriter{exportWriter: exportWriter{w}, format: recFmt})
+		} else {
+			return httpx.ErrValidation("format", "format must be tar.gz, fhir-auditevent, fhir-provenance, otel-genai, ocsf, prov-json, fhir, cef, splunk-hec or csv.")
+		}
 	}
 	var empty *EmptyRangeError
 	if errors.As(err, &empty) {
