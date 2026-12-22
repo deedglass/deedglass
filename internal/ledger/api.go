@@ -322,7 +322,7 @@ func (f fhirWriter) Write(p []byte) (int, error) { return f.w.Write(p) }
 
 // recordWriter sets media-type and filename headers before the first byte of a SIEM/telemetry export.
 type recordWriter struct {
-	w      http.ResponseWriter
+	exportWriter
 	format string
 }
 
@@ -333,7 +333,37 @@ func (rw recordWriter) ExportStarting(org string, _, _, _ int64) {
 	h.Set("Cache-Control", "no-store")
 }
 
-func (rw recordWriter) Write(p []byte) (int, error) { return rw.w.Write(p) }
+func canonicalFHIRFormat(raw string) (string, bool) {
+	switch raw {
+	case fhirexport.FormatAuditEvent:
+		return fhirexport.FormatAuditEvent, true
+	case fhirexport.FormatProvenance:
+		return fhirexport.FormatProvenance, true
+	default:
+		return "", false
+	}
+}
+
+func canonicalRecordFormat(raw string) (string, bool) {
+	switch raw {
+	case recordexport.FormatOTel:
+		return recordexport.FormatOTel, true
+	case recordexport.FormatOCSF:
+		return recordexport.FormatOCSF, true
+	case recordexport.FormatPROV:
+		return recordexport.FormatPROV, true
+	case recordexport.FormatFHIR:
+		return recordexport.FormatFHIR, true
+	case recordexport.FormatCEF:
+		return recordexport.FormatCEF, true
+	case recordexport.FormatSplunkHEC:
+		return recordexport.FormatSplunkHEC, true
+	case recordexport.FormatCSV:
+		return recordexport.FormatCSV, true
+	default:
+		return "", false
+	}
+}
 
 func (h handlers) exportDeeds(w http.ResponseWriter, r *http.Request) error {
 	o, err := org(r)
@@ -341,7 +371,7 @@ func (h handlers) exportDeeds(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	q := r.URL.Query()
-	format := q.Get("format")
+	rawFormat := q.Get("format")
 	if len(q["format"]) > 1 {
 		return httpx.ErrValidation("format", "Send format once.")
 	}
@@ -351,17 +381,23 @@ func (h handlers) exportDeeds(w http.ResponseWriter, r *http.Request) error {
 		return apiError(err)
 	}
 	p, _ := httpx.PrincipalFrom(r.Context())
-	h.l.log.InfoContext(r.Context(), "export requested", "org_id", o.String(), "request_id", httpx.RequestID(r.Context()),
-		"principal", p.Ref(), "from_seq", rg.FromSeq, "to_seq", rg.ToSeq, "format", format)
 	switch {
-	case format == "", format == "tar.gz":
+	case rawFormat == "", rawFormat == "tar.gz":
+		h.l.log.InfoContext(r.Context(), "export requested", "org_id", o.String(), "request_id", httpx.RequestID(r.Context()),
+			"principal", p.Ref(), "from_seq", rg.FromSeq, "to_seq", rg.ToSeq, "format", "tar.gz")
 		_, err = h.l.Export(r.Context(), o, rg, exportWriter{w})
-	case format == fhirexport.FormatAuditEvent, format == fhirexport.FormatProvenance:
-		_, err = h.l.ExportFHIR(r.Context(), o, rg, format, fhirWriter{w: w, format: format})
-	case IsRecordFormat(format):
-		_, err = h.l.ExportRecordFormat(r.Context(), o, rg, format, recordWriter{w: w, format: format})
 	default:
-		return httpx.ErrValidation("format", "format must be tar.gz, fhir-auditevent, fhir-provenance, otel-genai, ocsf, prov-json, fhir, cef, splunk-hec or csv.")
+		if fhirFmt, ok := canonicalFHIRFormat(rawFormat); ok {
+			h.l.log.InfoContext(r.Context(), "export requested", "org_id", o.String(), "request_id", httpx.RequestID(r.Context()),
+				"principal", p.Ref(), "from_seq", rg.FromSeq, "to_seq", rg.ToSeq, "format", fhirFmt)
+			_, err = h.l.ExportFHIR(r.Context(), o, rg, fhirFmt, fhirWriter{w: w, format: fhirFmt})
+		} else if recFmt, ok := canonicalRecordFormat(rawFormat); ok {
+			h.l.log.InfoContext(r.Context(), "export requested", "org_id", o.String(), "request_id", httpx.RequestID(r.Context()),
+				"principal", p.Ref(), "from_seq", rg.FromSeq, "to_seq", rg.ToSeq, "format", recFmt)
+			_, err = h.l.ExportRecordFormat(r.Context(), o, rg, recFmt, recordWriter{exportWriter: exportWriter{w}, format: recFmt})
+		} else {
+			return httpx.ErrValidation("format", "format must be tar.gz, fhir-auditevent, fhir-provenance, otel-genai, ocsf, prov-json, fhir, cef, splunk-hec or csv.")
+		}
 	}
 	var empty *EmptyRangeError
 	if errors.As(err, &empty) {
