@@ -59,3 +59,61 @@ Create the name of the service account to use
 {{- default "default" .Values.serviceAccount.name }}
 {{- end }}
 {{- end }}
+
+{{/*
+Render container image reference, preferring immutable digest pinning when provided.
+*/}}
+{{- define "deedglass.image" -}}
+{{- if .Values.image.digest }}
+{{- printf "%s@%s" .Values.image.repository .Values.image.digest }}
+{{- else }}
+{{- printf "%s:%s" .Values.image.repository (.Values.image.tag | default .Chart.AppVersion) }}
+{{- end }}
+{{- end }}
+
+{{/*
+Resolve effective PostgreSQL host, name, and sslmode across external and bundled topologies.
+*/}}
+{{- define "deedglass.dbHost" -}}
+{{- $bp := .Values.bundledPostgres | default dict }}
+{{- if or .Values.database.bundled.enabled $bp.enabled }}
+{{- printf "%s-postgresql" (include "deedglass.fullname" .) }}
+{{- else }}
+{{- .Values.database.host | default "postgres.hospital.internal" }}
+{{- end }}
+{{- end }}
+
+{{- define "deedglass.dbName" -}}
+{{- .Values.database.name | default .Values.database.database | default "deedglass" }}
+{{- end }}
+
+{{- define "deedglass.dbSSLMode" -}}
+{{- .Values.database.sslMode | default .Values.database.sslmode | default "require" }}
+{{- end }}
+
+{{/*
+Build runtime PostgreSQL URL (references $(PGPASSWORD) when password secret/value is supplied).
+*/}}
+{{- define "deedglass.databaseUrl" -}}
+{{- if .Values.database.url }}
+{{- .Values.database.url }}
+{{- else if or .Values.database.passwordExistingSecret .Values.database.password }}
+{{- printf "postgres://%s:$(PGPASSWORD)@%s:%v/%s?sslmode=%s" (.Values.database.user | default "deedglass") (include "deedglass.dbHost" .) (.Values.database.port | default 5432) (include "deedglass.dbName" .) (include "deedglass.dbSSLMode" .) }}
+{{- else }}
+{{- printf "postgres://%s@%s:%v/%s?sslmode=%s" (.Values.database.user | default "deedglass") (include "deedglass.dbHost" .) (.Values.database.port | default 5432) (include "deedglass.dbName" .) (include "deedglass.dbSSLMode" .) }}
+{{- end }}
+{{- end }}
+
+{{/*
+Build migrator PostgreSQL URL (references $(PGMIGRATEPASSWORD) when migrator secret/value is supplied).
+*/}}
+{{- define "deedglass.migrateUrl" -}}
+{{- $user := .Values.database.migrateUser | default .Values.database.user | default "deedglass_migrator" }}
+{{- if .Values.database.migrateUrl }}
+{{- .Values.database.migrateUrl }}
+{{- else if or .Values.database.migratePasswordExistingSecret .Values.database.migratePassword }}
+{{- printf "postgres://%s:$(PGMIGRATEPASSWORD)@%s:%v/%s?sslmode=%s" $user (include "deedglass.dbHost" .) (.Values.database.port | default 5432) (include "deedglass.dbName" .) (include "deedglass.dbSSLMode" .) }}
+{{- else }}
+{{- printf "postgres://%s@%s:%v/%s?sslmode=%s" $user (include "deedglass.dbHost" .) (.Values.database.port | default 5432) (include "deedglass.dbName" .) (include "deedglass.dbSSLMode" .) }}
+{{- end }}
+{{- end }}

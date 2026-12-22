@@ -3,6 +3,15 @@
 
 env: "prod"
 baseUrl: "https://deedglass.hospital.local"
+listen: "0.0.0.0:8080"
+metricsListen: "0.0.0.0:9464"
+lockdown: false
+noNetwork: true
+
+# Enable Go native FIPS 140-3 cryptographic module mode ("on" or "only").
+fips140:
+  enabled: false
+  mode: "on"
 
 replicaCount: 2
 
@@ -10,6 +19,8 @@ image:
   repository: ghcr.io/deedglass/deedglass
   pullPolicy: IfNotPresent
   tag: "v0.15.0"
+  # Set digest ("sha256:...") in air-gapped or OPA/Kyverno clusters that forbid mutable tags.
+  digest: ""
 
 imagePullSecrets: []
 nameOverride: ""
@@ -21,7 +32,7 @@ serviceAccount:
   annotations: {}
   name: ""
 
-# Non-root, secure pod defaults (CIS Benchmark / NHS DCB0129 / HIPAA Security Rule)
+# Non-root, restricted pod defaults (CIS Benchmark / NHS DCB0129 / HIPAA Security Rule).
 podSecurityContext:
   runAsNonRoot: true
   runAsUser: 65532
@@ -39,15 +50,42 @@ securityContext:
     drop:
       - ALL
 
-# Zero-PHI operational mode (phimode salted SHA-256 digests)
+# Zero-PHI operational digest configuration.
 phimode:
   enabled: true
   mode: "digest"
+
+# Cryptographic seal keys (Ed25519 required in prod; ML-DSA-65 optional or required with lockdown).
+sealKeys:
+  existingSecret: ""
+  mountPath: "/etc/deedglass/keys"
+  ed25519Key: "seal-key.json"
+  pqKey: ""
+
+# Vault KEK ring and API key pepper Secret reference (recommended via External Secrets / KMS).
+vault:
+  existingSecret: ""
+  vaultKeyKey: "vault-key"
+  pepperKey: "api-key-pepper"
+
+# Optional hospital internal PKI CA trust bundle (mounted as SSL_CERT_FILE).
+customCA:
+  existingConfigMap: ""
+  existingSecret: ""
+  key: "ca.crt"
+  mountPath: "/etc/ssl/certs/hospital-ca.crt"
 
 service:
   type: ClusterIP
   port: 8080
   targetPort: 8080
+  metricsPort: 9464
+
+serviceMonitor:
+  enabled: false
+  labels: {}
+  interval: "30s"
+  scrapeTimeout: "10s"
 
 ingress:
   enabled: true
@@ -78,18 +116,25 @@ autoscaling:
   minReplicas: 2
   maxReplicas: 5
   targetCPUUtilizationPercentage: 80
+  targetMemoryUtilizationPercentage: 80
 
 podDisruptionBudget:
   enabled: true
   minAvailable: 1
 
-# Fail-Closed Non-SaMD & Zero-Egress Network Isolation (Rule P-093)
+podAnnotations: {}
+topologySpreadConstraints: []
+
+# Fail-Closed Non-SaMD & Zero-Egress Network Isolation (Rule P-093).
 networkPolicy:
   enabled: true
+  allowDNS: true
+  allowPostgres: true
+  allowOIDC: true
   ingress:
     fromIngressController: true
     allowedCIDRs: []
-  # Egress restricted strictly to Postgres database, internal DNS, and FHIR servers.
+  # Egress restricted strictly to Postgres database, internal DNS, IdP, and FHIR servers.
   # Zero egress to arbitrary internet endpoints.
   egress:
     allowKubeDNS: true
@@ -97,35 +142,65 @@ networkPolicy:
     fhirCIDR: "10.1.0.0/16"
     idpCIDR: "10.2.0.0/16"
 
-# Database Configuration (External Postgres with wal_level=logical)
+# Database configuration (external HA Postgres recommended in production with wal_level=logical).
 database:
   external: true
   host: "postgres.hospital.internal"
   port: 5432
   name: "deedglass"
+  database: ""
   user: "deedglass"
   sslMode: "require"
+  url: ""
   existingSecret: "deedglass-db-credentials"
   existingSecretKey: "database-url"
+  passwordExistingSecret: ""
+  passwordKey: "password"
+  migrateUser: "deedglass_migrator"
+  migrateUrl: ""
+  migratePasswordExistingSecret: ""
+  migratePasswordKey: "migrator-password"
   bundled:
     enabled: false
+    walLevel: "logical"
+    maxSlotWalKeepSize: "4GB"
     image:
       repository: postgres
       tag: "16-alpine"
-    persistence:
+      pullPolicy: IfNotPresent
+    storage:
       enabled: true
       size: 20Gi
       storageClass: ""
+    resources:
+      requests:
+        cpu: 250m
+        memory: 256Mi
+      limits:
+        cpu: 1000m
+        memory: 1Gi
 
-# Enterprise Hospital OIDC SSO Configuration
+migration:
+  enabled: true
+  annotations:
+    "helm.sh/hook": pre-install,pre-upgrade
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+
+# Enterprise Hospital OIDC configuration metadata (kept compatible with single-provider DEEDGLASS_OIDC_* overrides).
 oidc:
   enabled: true
   providerType: "entra_id"
+  displayName: "Hospital Clinical Directory (Entra ID)"
+  issuer: ""
+  clientId: ""
+  clientSecretExistingSecret: ""
+  clientSecretKey: "client-secret"
+  redirectUri: ""
   roleMapping:
     defaultRole: "viewer"
     failClosed: true
 
-# Hospital OIDC Single Sign-On (Entra ID, Okta, Google Workspace)
+# Multi-provider Hospital OIDC Single Sign-On JSON Config (Entra ID, Okta, Google Workspace).
 sso:
   enabled: true
   existingSecret: ""
@@ -157,14 +232,20 @@ sso:
             canBreakGlass: true
             requireFourEyes: false
 
-# Zero-PHI Salt and State Signing Secrets
+# Zero-PHI state signing secrets.
 secrets:
   existingSecret: ""
   stateSecretKey: "sso-state-secret"
   subjectSaltKey: "sso-subject-salt"
 
-# Health and Readiness Probes
+# Health, readiness, and cold-start probes.
 probes:
+  startup:
+    httpGet:
+      path: /v1/health
+      port: 8080
+    periodSeconds: 5
+    failureThreshold: 12
   liveness:
     httpGet:
       path: /v1/health
@@ -182,11 +263,11 @@ probes:
     timeoutSeconds: 3
     failureThreshold: 2
 
+testConnection:
+  image:
+    repository: busybox
+    tag: "1.36"
+
 extraEnv: []
 extraVolumes: []
 extraVolumeMounts: []
-
-nodeSelector: {}
-tolerations: []
-affinity: {}
-

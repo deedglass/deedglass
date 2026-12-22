@@ -13,6 +13,11 @@ spec:
       labels:
         {{- include "deedglass.selectorLabels" . | nindent 8 }}
     spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "deedglass.serviceAccountName" . }}
       restartPolicy: OnFailure
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
@@ -20,33 +25,59 @@ spec:
         - name: migrate
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
-          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          image: {{ include "deedglass.image" . | quote }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           command:
             - "deedglass"
             - "migrate"
             - "up"
           env:
-            - name: DEEDGLASS_MIGRATE_DATABASE_URL
-              {{- if .Values.database.migrateUrl }}
-              value: {{ .Values.database.migrateUrl | quote }}
-              {{- else if .Values.database.migratePasswordExistingSecret }}
+            {{- if .Values.fips140.enabled }}
+            - name: GODEBUG
+              value: {{ printf "fips140=%s" (.Values.fips140.mode | default "on") | quote }}
+            {{- end }}
+            {{- if .Values.database.migratePasswordExistingSecret }}
+            - name: PGMIGRATEPASSWORD
               valueFrom:
                 secretKeyRef:
                   name: {{ .Values.database.migratePasswordExistingSecret }}
                   key: {{ .Values.database.migratePasswordKey | default "migrator-password" }}
-              {{- else if .Values.database.migratePassword }}
+            {{- else if and .Values.database.migratePassword (empty .Values.secrets.existingSecret) }}
+            - name: PGMIGRATEPASSWORD
               valueFrom:
                 secretKeyRef:
                   name: {{ include "deedglass.fullname" . }}-secrets
                   key: migrator-password
+            {{- end }}
+            - name: DEEDGLASS_MIGRATE_DATABASE_URL
+              {{- if .Values.database.migrateUrl }}
+              value: {{ .Values.database.migrateUrl | quote }}
               {{- else }}
               value: {{ include "deedglass.migrateUrl" . | quote }}
               {{- end }}
+            {{- if or .Values.customCA.existingConfigMap .Values.customCA.existingSecret }}
+            - name: SSL_CERT_FILE
+              value: {{ .Values.customCA.mountPath | default "/etc/ssl/certs/hospital-ca.crt" | quote }}
+            {{- end }}
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            {{- if or .Values.customCA.existingConfigMap .Values.customCA.existingSecret }}
+            - name: hospital-ca
+              mountPath: {{ .Values.customCA.mountPath | default "/etc/ssl/certs/hospital-ca.crt" | quote }}
+              subPath: {{ .Values.customCA.key | default "ca.crt" | quote }}
+              readOnly: true
+            {{- end }}
       volumes:
         - name: tmp
           emptyDir: {}
+        {{- if .Values.customCA.existingSecret }}
+        - name: hospital-ca
+          secret:
+            secretName: {{ .Values.customCA.existingSecret }}
+        {{- else if .Values.customCA.existingConfigMap }}
+        - name: hospital-ca
+          configMap:
+            name: {{ .Values.customCA.existingConfigMap }}
+        {{- end }}
 {{- end }}

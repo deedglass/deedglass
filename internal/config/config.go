@@ -583,6 +583,20 @@ func (l *loader) parse(c *Config, k Key) {
 		if v != "auto" && v != "light" && v != "dark" {
 			bad(fmt.Sprintf("must be auto, light or dark (got %q).", v), "Unset it to detect the terminal's background.")
 		}
+	case "DEEDGLASS_SSO_CONFIG", "DEEDGLASS_OIDC_PROVIDER", "DEEDGLASS_OIDC_DISPLAY_NAME", "DEEDGLASS_OIDC_CLIENT_ID", "DEEDGLASS_OIDC_ROLE_MAPPING":
+		// Consumed directly by cmd/deedglass/serve.go and internal/console/sso.go.
+	case "DEEDGLASS_SSO_CLIENT_SECRET", "DEEDGLASS_SSO_STATE_SECRET", "DEEDGLASS_SSO_SUBJECT_SALT", "DEEDGLASS_OIDC_CLIENT_SECRET":
+		// Secret SSO credentials consumed by internal/console/sso.go and redacted from Print().
+	case "DEEDGLASS_SSO_MOCK_ENABLED", "DEEDGLASS_OIDC_ENABLED", "DEEDGLASS_OIDC_MOCK":
+		switch strings.ToLower(v) {
+		case "true", "1", "false", "0":
+		default:
+			bad(fmt.Sprintf("must be true or false (got %q).", v), "")
+		}
+	case "DEEDGLASS_OIDC_ISSUER", "DEEDGLASS_OIDC_REDIRECT_URI":
+		if _, msg := checkHTTPURL(v); msg != "" {
+			bad(msg, "Use an https:// URL for your hospital identity provider.")
+		}
 	default:
 		panic("config: key " + k.Name + " has no parser")
 	}
@@ -606,6 +620,11 @@ func (l *loader) prodChecks(c *Config) {
 	}
 	if c.DecoderPause {
 		l.problem("DEEDGLASS_DECODER_PAUSE", "is dev only.", "Remove it. In prod the decoder always reads.")
+	}
+	for _, mockKey := range []string{"DEEDGLASS_SSO_MOCK_ENABLED", "DEEDGLASS_OIDC_MOCK"} {
+		if v := strings.ToLower(strings.TrimSpace(l.raw[mockKey])); v == "true" || v == "1" {
+			l.problem(mockKey, "is dev only.", "Disable simulated IdP authentication in prod.")
+		}
 	}
 	for _, k := range []struct {
 		name string
