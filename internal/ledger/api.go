@@ -307,7 +307,7 @@ func (e exportWriter) Write(p []byte) (int, error) { return e.w.Write(p) }
 
 // fhirWriter sets the NDJSON headers before the first byte of a FHIR export.
 type fhirWriter struct {
-	w      http.ResponseWriter
+	exportWriter
 	format string
 }
 
@@ -317,8 +317,6 @@ func (f fhirWriter) ExportStarting(org string, _, _, _ int64) {
 	h.Set("Content-Disposition", fmt.Sprintf(`attachment; filename="deedglass-%s-%s.ndjson"`, org, f.format))
 	h.Set("Cache-Control", "no-store")
 }
-
-func (f fhirWriter) Write(p []byte) (int, error) { return f.w.Write(p) }
 
 // recordWriter sets media-type and filename headers before the first byte of a SIEM/telemetry export.
 type recordWriter struct {
@@ -390,7 +388,7 @@ func (h handlers) exportDeeds(w http.ResponseWriter, r *http.Request) error {
 		if fhirFmt, ok := canonicalFHIRFormat(rawFormat); ok {
 			h.l.log.InfoContext(r.Context(), "export requested", "org_id", o.String(), "request_id", httpx.RequestID(r.Context()),
 				"principal", p.Ref(), "from_seq", rg.FromSeq, "to_seq", rg.ToSeq, "format", fhirFmt)
-			_, err = h.l.ExportFHIR(r.Context(), o, rg, fhirFmt, fhirWriter{w: w, format: fhirFmt})
+			_, err = h.l.ExportFHIR(r.Context(), o, rg, fhirFmt, fhirWriter{exportWriter: exportWriter{w}, format: fhirFmt})
 		} else if recFmt, ok := canonicalRecordFormat(rawFormat); ok {
 			h.l.log.InfoContext(r.Context(), "export requested", "org_id", o.String(), "request_id", httpx.RequestID(r.Context()),
 				"principal", p.Ref(), "from_seq", rg.FromSeq, "to_seq", rg.ToSeq, "format", recFmt)

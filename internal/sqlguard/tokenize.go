@@ -3,7 +3,10 @@ package sqlguard
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
+	"unicode/utf16"
+	"unicode/utf8"
 )
 
 // The tokenizer follows the lexical structure of PostgreSQL 18, "4.1. Lexical Structure":
@@ -21,7 +24,7 @@ const (
 	BlockComment              // /* … */, nesting (§4.1.5)
 	Ident                     // an unquoted identifier or keyword (Norm is lowercased)
 	QuotedIdent               // "…" with "" as the escape (Norm is unquoted, case kept)
-	UnicodeIdent              // U&"…" (Norm is the raw body; escapes are not decoded)
+	UnicodeIdent              // U&"…" (§4.1.2.3; Norm is unquoted and escape-decoded, case kept)
 	String                    // '…' with '' as the escape, and N'…'
 	EString                   // E'…' with backslash escapes (§4.1.2.2)
 	UnicodeString             // U&'…' (§4.1.2.3)
@@ -48,7 +51,7 @@ func (k Kind) String() string {
 type Token struct {
 	Kind       Kind
 	Text       string // the exact source slice
-	Norm       string // Ident lowercased; QuotedIdent unquoted with "" → "; otherwise Text
+	Norm       string // Ident lowercased; QuotedIdent/UnicodeIdent unquoted & decoded; otherwise Text
 	Start, End int
 	Depth      int // parenthesis depth: a "(" carries the outer depth, tokens inside it one more
 }
@@ -119,6 +122,7 @@ type lexer struct {
 	reasons     reasonSet
 	firstReason string
 	firstOffset int
+	uescapeAt   map[int]bool // Start offsets of UESCAPE + string tokens folded into a UnicodeIdent
 }
 
 func (lx *lexer) flag(reason string, at int) {
@@ -256,6 +260,155 @@ func (lx *lexer) run(src string) {
 	if lx.unbalanced || lx.depth != 0 {
 		lx.flag(ReasonUnknownStatement, len(src))
 	}
+	lx.resolveUnicodeIdents()
+}
+
+// resolveUnicodeIdents decodes U&"…" identifiers (§4.1.2.3) and consumes any trailing UESCAPE clause.
+func (lx *lexer) resolveUnicodeIdents() {
+	for i := 0; i < len(lx.toks); i++ {
+		if lx.toks[i].Kind != UnicodeIdent {
+			continue
+		}
+		esc := byte('\\')
+		k1 := lx.nextNonTrivia(i + 1)
+		if k1 >= 0 && lx.toks[k1].Kind == Ident && lx.toks[k1].Norm == "uescape" {
+			k2 := lx.nextNonTrivia(k1 + 1)
+			if k2 < 0 || lx.toks[k2].Kind != String || !strings.HasPrefix(lx.toks[k2].Text, "'") {
+				lx.flag(ReasonUnknownStatement, lx.toks[k1].Start)
+				continue
+			}
+			c, ok := parseUEscapeChar(lx.toks[k2].Text)
+			if !ok {
+				lx.flag(ReasonUnknownStatement, lx.toks[k2].Start)
+				continue
+			}
+			esc = c
+			if lx.uescapeAt == nil {
+				lx.uescapeAt = make(map[int]bool)
+			}
+			lx.uescapeAt[lx.toks[k1].Start] = true
+			lx.uescapeAt[lx.toks[k2].Start] = true
+		}
+		if lx.toks[i].Norm == `""` {
+			// Unterminated or empty U&"" already flagged by quotedIdent.
+			continue
+		}
+		decoded, badReason := decodeUnicodeBody(lx.toks[i].Norm, esc)
+		if badReason != "" {
+			lx.flag(badReason, lx.toks[i].Start)
+			continue
+		}
+		if decoded == "" {
+			lx.flag(ReasonUnknownStatement, lx.toks[i].Start)
+			lx.toks[i].Norm = `""`
+			continue
+		}
+		lx.toks[i].Norm = decoded
+	}
+}
+
+func (lx *lexer) nextNonTrivia(i int) int {
+	for i < len(lx.toks) {
+		if !lx.toks[i].trivia() {
+			return i
+		}
+		i++
+	}
+	return -1
+}
+
+// parseUEscapeChar validates and extracts the single ASCII escape byte from a `'x'` String literal.
+func parseUEscapeChar(lit string) (byte, bool) {
+	if len(lit) < 3 || lit[0] != '\'' || lit[len(lit)-1] != '\'' {
+		return 0, false
+	}
+	body := lit[1 : len(lit)-1]
+	if len(body) != 1 {
+		return 0, false
+	}
+	c := body[0]
+	if c >= 0x80 || isSpace(c) || c == '+' || c == '\'' || c == '"' || isHex(c) {
+		return 0, false
+	}
+	return c, true
+}
+
+func isHex(c byte) bool {
+	return c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F'
+}
+
+func decodeUnicodeBody(body string, esc byte) (string, string) {
+	if strings.IndexByte(body, esc) < 0 {
+		return body, ""
+	}
+	var b strings.Builder
+	b.Grow(len(body))
+	for i := 0; i < len(body); {
+		if body[i] != esc {
+			r, sz := utf8.DecodeRuneInString(body[i:])
+			b.WriteRune(r)
+			i += sz
+			continue
+		}
+		if i+1 >= len(body) {
+			return "", ReasonUnknownStatement
+		}
+		if body[i+1] == esc {
+			b.WriteByte(esc)
+			i += 2
+			continue
+		}
+		if body[i+1] == '+' {
+			if i+8 > len(body) || !allHex(body[i+2:i+8]) {
+				return "", ReasonUnknownStatement
+			}
+			v, err := strconv.ParseUint(body[i+2:i+8], 16, 32)
+			if err != nil || v > 0x10FFFF || utf16.IsSurrogate(rune(v)) {
+				return "", ReasonUnknownStatement
+			}
+			if v == 0 {
+				return "", ReasonNULByte
+			}
+			b.WriteRune(rune(v))
+			i += 8
+			continue
+		}
+		if i+5 > len(body) || !allHex(body[i+1:i+5]) {
+			return "", ReasonUnknownStatement
+		}
+		u1, err := strconv.ParseUint(body[i+1:i+5], 16, 16)
+		if err != nil {
+			return "", ReasonUnknownStatement
+		}
+		r1 := rune(u1)
+		if utf16.IsSurrogate(r1) {
+			if r1 >= 0xDC00 || i+10 > len(body) || body[i+5] != esc || !allHex(body[i+6:i+10]) {
+				return "", ReasonUnknownStatement
+			}
+			u2, err := strconv.ParseUint(body[i+6:i+10], 16, 16)
+			if err != nil || u2 < 0xDC00 || u2 > 0xDFFF {
+				return "", ReasonUnknownStatement
+			}
+			b.WriteRune(utf16.DecodeRune(r1, rune(u2)))
+			i += 10
+			continue
+		}
+		if u1 == 0 {
+			return "", ReasonNULByte
+		}
+		b.WriteRune(r1)
+		i += 5
+	}
+	return b.String(), ""
+}
+
+func allHex(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if !isHex(s[i]) {
+			return false
+		}
+	}
+	return true
 }
 
 func (lx *lexer) ident(i, j int) {

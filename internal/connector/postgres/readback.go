@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -77,7 +78,7 @@ func (c *Connector) ReadBack(ctx context.Context, inst *connector.Instance, call
 		return connector.Observation{}, err
 	}
 	defer pc.Release()
-	row, err := readRow(ctx, pc, st.cfg, t, params, uint32(xid8))
+	row, err := readRow(ctx, pc, st.cfg, t, params, uint32(xid8&math.MaxUint32))
 	obs := connector.Observation{LatencyMS: time.Since(start).Milliseconds()}
 	if err != nil {
 		return obs, err

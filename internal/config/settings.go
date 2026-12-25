@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"math"
 	"net/url"
 	"strconv"
 	"strings"
@@ -308,7 +309,7 @@ func (l *loader) parseSettings(c *Config) {
 			*durs[s.Path] = d
 		case SettingInt:
 			n, err := strconv.ParseInt(v, 10, 64)
-			if err != nil || n < s.Min || n > s.Max {
+			if err != nil || n < s.Min || n > s.Max || n < math.MinInt32 || n > math.MaxInt32 {
 				l.problem(s.Path, fmt.Sprintf("must be a whole number from %d to %d (got %q).", s.Min, s.Max, v),
 					"For example "+s.Path+": "+s.Default+".")
 				continue

@@ -18,7 +18,7 @@ const urls = new Set();
 for (const [, , s] of pages) for (const m of s.matchAll(/\shref="(https?:\/\/[^"#]+)/g)) {
   const u = m[1].replace(/&amp;/g, '&');
   if (/^https?:\/\/(127\.0\.0\.1|localhost|deedglass\.example|hooks\.example|mcp\.example|db\.internal)/.test(u)) continue;
-  if (/^https:\/\/(docs\.)?deedglass\.com/.test(u)) continue; // our own site, not live before launch
+  if (/^https:\/\/(docs\.)?deedglass\.com(\/|$)/.test(u)) continue; // our own site, not live before launch
   urls.add(u);
 }
 const now = Date.now();

@@ -29,8 +29,9 @@ func Analyze(sql string, o Options) (f Facts) {
 	for _, st := range Split(lx.toks) {
 		a.sig = a.sig[:0]
 		for i := range st.Tokens {
-			if !st.Tokens[i].trivia() {
-				a.sig = append(a.sig, &st.Tokens[i])
+			tok := &st.Tokens[i]
+			if !tok.trivia() && !lx.uescapeAt[tok.Start] {
+				a.sig = append(a.sig, tok)
 			}
 		}
 		if len(a.sig) == 0 {

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"sync"
@@ -226,7 +227,7 @@ func (s *Session) Identity(ctx context.Context) (systemID string, timeline int, 
 		return "", 0, fmt.Errorf("decoder: unexpected WAL file name %q", wal)
 	}
 	tl, err := strconv.ParseUint(wal[:8], 16, 32)
-	if err != nil || tl == 0 {
+	if err != nil || tl == 0 || tl > math.MaxInt32 {
 		return "", 0, fmt.Errorf("decoder: unexpected WAL file name %q", wal)
 	}
 	return systemID, int(tl), nil

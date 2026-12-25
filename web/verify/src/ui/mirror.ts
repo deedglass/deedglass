@@ -11,6 +11,7 @@ const R = 44; // radius in a 120-unit box
 const APART = 4; // each half 4 units from the seam: the 8-unit glass gap
 const SHORT = 2.5; // invalid: the halves stop short
 const CLOSED = 1.5; // valid: the halves close on the 3-unit pane
+let nextMirrorID = 0;
 
 function el<K extends keyof SVGElementTagNameMap>(name: K, attrs: Record<string, string | number>): SVGElementTagNameMap[K] {
   const e = document.createElementNS(NS, name);
@@ -33,7 +34,7 @@ export class Mirror {
   private state: MirrorState = 'idle';
 
   constructor(title: string) {
-    const uid = Math.random().toString(36).slice(2, 8);
+    const uid = String(++nextMirrorID);
     const svg = el('svg', { viewBox: '0 0 120 120', class: 'mirror', role: 'img', 'data-state': 'idle' });
     const t = el('title', {});
     t.textContent = title;

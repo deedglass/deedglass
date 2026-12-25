@@ -141,12 +141,26 @@ func referencesDeedglass(sql string, f sqlguard.Facts) bool {
 	}
 	for i := range toks {
 		t := toks[i]
-		if (t.Kind != sqlguard.Ident && t.Kind != sqlguard.QuotedIdent) || strings.ToLower(t.Norm) != "deedglass" {
+		if (t.Kind != sqlguard.Ident && t.Kind != sqlguard.QuotedIdent && t.Kind != sqlguard.UnicodeIdent) || strings.ToLower(t.Norm) != "deedglass" {
 			continue
 		}
+		skippedUEscape := false
 		for j := i + 1; j < len(toks); j++ {
 			n := toks[j]
 			if n.Kind == sqlguard.Space || n.Kind == sqlguard.LineComment || n.Kind == sqlguard.BlockComment {
+				continue
+			}
+			if t.Kind == sqlguard.UnicodeIdent && !skippedUEscape && n.Kind == sqlguard.Ident && n.Norm == "uescape" {
+				// Advance past UESCAPE and its string literal argument to reach any following dot.
+				for k := j + 1; k < len(toks); k++ {
+					m := toks[k]
+					if m.Kind == sqlguard.Space || m.Kind == sqlguard.LineComment || m.Kind == sqlguard.BlockComment {
+						continue
+					}
+					j = k
+					break
+				}
+				skippedUEscape = true
 				continue
 			}
 			if n.Kind == sqlguard.Punct && n.Text == "." {

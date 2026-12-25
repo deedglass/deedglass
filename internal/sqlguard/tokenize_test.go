@@ -139,6 +139,48 @@ func FuzzTokenize(f *testing.F) {
 	})
 }
 
+func TestUnicodeIdentDecode(t *testing.T) {
+	cases := []struct {
+		in      string
+		want    string
+		errPart string
+	}{
+		{`U&"\0064eedglass"`, "deedglass", ""},
+		{`U&"!0064eedglass" UESCAPE '!'`, "deedglass", ""},
+		{`U&"\+000064eedglass"`, "deedglass", ""},
+		{`U&"a""b"`, `a"b`, ""},
+		{`U&"\D83D\DE00"`, "😀", ""},
+		{`U&"pg_read_\0066ile"`, "pg_read_file", ""},
+		{`U&""`, "", ReasonUnknownStatement},
+		{`U&"\0000"`, "", ReasonNULByte},
+		{`U&"\zzz"`, "", ReasonUnknownStatement},
+		{`U&"\+110000"`, "", ReasonUnknownStatement},
+		{`U&"\D83D"`, "", ReasonUnknownStatement},
+		{`U&"\0064" UESCAPE 'xy'`, "", ReasonUnknownStatement},
+		{`U&"\0064" UESCAPE ''''`, "", ReasonUnknownStatement},
+		{`U&"\0064" UESCAPE 'a'`, "", ReasonUnknownStatement},
+		{`U&"\0064" UESCAPE ' '`, "", ReasonUnknownStatement},
+	}
+	for _, c := range cases {
+		toks, err := Tokenize(c.in)
+		checkLossless(t, c.in, toks)
+		if c.errPart != "" {
+			var le *LexError
+			if !errors.As(err, &le) || le.Reason != c.errPart {
+				t.Errorf("Tokenize(%q): err = %v, want LexError reason %s", c.in, err, c.errPart)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("Tokenize(%q): unexpected error %v", c.in, err)
+			continue
+		}
+		if len(toks) == 0 || toks[0].Kind != UnicodeIdent || toks[0].Norm != c.want {
+			t.Errorf("Tokenize(%q)[0] = %+v, want UnicodeIdent Norm=%q", c.in, toks[0], c.want)
+		}
+	}
+}
+
 // corpusSeeds returns every corpus SQL string (not the generated ones) as fuzz seeds.
 func corpusSeeds(t testing.TB) []string {
 	c := loadCorpus(t)

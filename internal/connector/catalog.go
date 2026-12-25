@@ -1,6 +1,8 @@
 package connector
 
 import (
+	"bytes"
+	"encoding/json"
 	"strings"
 	"unicode"
 )
@@ -41,4 +43,44 @@ func CatalogTools(typ string, specs []ToolSpec) []ToolInfo {
 			InputSchema: t.InputSchema})
 	}
 	return out
+}
+
+// PropSchema describes one property in a closed JSON Schema object for tool inputs.
+type PropSchema struct {
+	Type        string      `json:"type"`
+	Pattern     string      `json:"pattern,omitempty"`
+	Minimum     int         `json:"minimum,omitempty"`
+	Maximum     int         `json:"maximum,omitempty"`
+	MaxLength   int         `json:"maxLength,omitempty"`
+	Items       *PropSchema `json:"items,omitempty"`
+	Description string      `json:"description,omitempty"`
+}
+
+// ToolObjectSchema marshals a closed object JSON Schema while preserving struct field order and
+// unescaped characters such as angle brackets inside descriptions.
+func ToolObjectSchema(req []string, hasRequired bool, props any) json.RawMessage {
+	type closedObject struct {
+		Type                 string    `json:"type"`
+		AdditionalProperties bool      `json:"additionalProperties"`
+		Required             *[]string `json:"required,omitempty"`
+		Properties           any       `json:"properties"`
+	}
+	var r *[]string
+	if hasRequired {
+		s := req
+		if s == nil {
+			s = []string{}
+		}
+		r = &s
+	}
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(closedObject{
+		Type:                 "object",
+		AdditionalProperties: false,
+		Required:             r,
+		Properties:           props,
+	})
+	return json.RawMessage(bytes.TrimSpace(b.Bytes()))
 }
