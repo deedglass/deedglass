@@ -21,29 +21,38 @@ Apache-2.0 open-source core · Self-hosted · Fair Source enterprise control pla
   <a href="#license"><img alt="Licence: Apache-2.0 or MIT, with ee/ under FSL-1.1-ALv2" src="https://cdn.jsdelivr.net/gh/deedglass/deedglass@main/docs/assets/badges/licence.svg"></a>
   <a href="https://pkg.go.dev/github.com/deedglass/deedglass/pkg/deedglass"><img alt="Go reference" src="https://pkg.go.dev/badge/github.com/deedglass/deedglass/pkg/deedglass.svg"></a>
   <a href="docs/ATTACK_SUITE.md"><img alt="Attack suite" src="https://cdn.jsdelivr.net/gh/deedglass/deedglass@main/docs/assets/badges/attack-suite.svg"></a>
+  <a href="https://scorecard.dev/viewer/?uri=github.com/deedglass/deedglass"><img alt="OpenSSF Scorecard" src="https://cdn.jsdelivr.net/gh/deedglass/deedglass@main/docs/assets/badges/scorecard.svg"></a>
+  <a href="https://github.com/deedglass/deedglass/discussions"><img alt="Discussions" src="https://cdn.jsdelivr.net/gh/deedglass/deedglass@main/docs/assets/badges/discussions.svg"></a>
 </p>
 
-## Start in one command
+<p align="center">
+  <a href="https://docs.deedglass.com/quickstart/">Quickstart</a> ·
+  <a href="https://deedglass.com/play">Live Playground</a> ·
+  <a href="https://deedglass.com/check">Offline Check</a> ·
+  <a href="https://deedglass.com/healthcare">Healthcare & FHIR</a> ·
+  <a href="https://docs.deedglass.com">Docs</a> ·
+  <a href="https://github.com/deedglass/deedglass/discussions">Discussions</a>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/demo-hero-light.svg">
+    <img src="docs/assets/demo-hero.svg" width="846" alt="Terminal recording of a real make demo-hero run. Order 42 ships: Proven, Matches, 1 row. A legacy trigger is turned on and the same UPDATE runs: Proven, Doesn't match, Postgres changed 301 rows in public.orders, the agent reported 1, with the row diff. Then every record verifies offline.">
+  </picture>
+</p>
+<p align="center"><sub>A real run of <code>make demo-hero</code> (commit 97a524c), unclipped 120-column recording from <a href="docs/assets/demo-hero.cast.json"><code>demo-hero.cast.json</code></a>.</sub></p>
+
+## Start in 30 seconds
 
 ```sh
-npx -y deedglass
+npx -y deedglass            # local browser Console + embedded Postgres (no Docker needed)
+npx -y deedglass start      # run the 301-row trigger catch demo (live Docker or offline replay)
+npx -y deedglass protect    # guard Claude Code, Cursor, Codex, and Windsurf tool calls
 ```
 
-**Opens the local console in your browser** — zero setup, no Docker, no account, and nothing leaves your machine. Connect Claude Desktop, Cursor, VS Code, a database, or a FHIR server (requires Node 18+). Take the [short tour](https://docs.deedglass.com/get-started/app/) or try it in your browser at [deedglass.com/play](https://deedglass.com/play).
+Try the web console without installing at [deedglass.com/play](https://deedglass.com/play), or inspect exported deeds offline at [deedglass.com/check](https://deedglass.com/check).
 
-**For developers:**
-
-```sh
-npx -y deedglass start      # agent reports 1 row, Postgres changed 301 — caught in <30 s
-npx -y deedglass protect    # guard Claude Code, Cursor, and other coding agents
-npx -y deedglass help       # everyday commands ("help all" lists everything)
-```
-
-More: [Quickstart](https://docs.deedglass.com/quickstart/) · [Protect](https://deedglass.com/protect) ·
-[Docs](https://docs.deedglass.com) · [Policy Generator](https://deedglass.com/tools/mcp-policy) · [Healthcare](https://deedglass.com/healthcare) ·
-[Benchmarks](#benchmarks) · [Security](SECURITY.md) · [Pricing & Governance](https://deedglass.com/pricing)
-
-> ⭐ **Star on GitHub** if Deedglass helps you catch what your agents really change — a star helps other engineers find the project. For release notifications, click **Watch › Custom › Releases**.
+> ⭐ **If Deedglass catches drift your logs missed, consider starring the repo:** it helps other builders find it. Click **Watch › Custom › Releases** for release notes.
 
 ## What it does
 
@@ -55,18 +64,9 @@ Matches, Doesn't match or Can't check), and each result is sealed as a signed re
 check offline. It can undo the rows an action changed.
 </p>
 
-1. **Action Gate** — Policy rules allow, block, or hold each MCP and tool call before execution.
-2. **Physical Storage Witness** — Reads back what actually changed (L1 FHIR read-back + L2 Postgres WAL) and diffs it against what the agent claimed.
-3. **Zero-PHI Ledger & Undo** — Seals a signed, offline-verifiable record (`AAP-H`) with row-level undo.
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/demo-hero-light.svg">
-    <img src="docs/assets/demo-hero.svg" width="846" alt="Terminal recording of a real make demo-hero run. Order 42 ships: Proven, Matches, 1 row. A legacy trigger is turned on and the same UPDATE runs: Proven, Doesn't match, Postgres changed 301 rows in public.orders, the agent reported 1, with the row diff. Then every record verifies offline.">
-  </picture>
-</p>
-<p align="center"><sub>A real run of <code>make demo-hero</code> (commit 97a524c, 2026-10-14), each line shown at the time it printed.
-Source: <a href="docs/assets/demo-hero.cast.json"><code>docs/assets/demo-hero.cast.json</code></a>, recorded by <a href="scripts/demo/capture.mjs"><code>scripts/demo/capture.mjs</code></a> and drawn by <a href="scripts/demo/cast2svg.mjs"><code>scripts/demo/cast2svg.mjs</code></a> (<code>make demo-svg</code>).</sub></p>
+1. **Action Gate:** Policy rules allow, block, or hold each MCP and tool call before execution.
+2. **Physical Storage Witness:** Reads back what actually changed (L1 FHIR R4 read-back + L2 Postgres WAL `pgoutput`) and diffs it against what the agent claimed.
+3. **Zero-PHI Ledger & Undo:** Seals an offline-verifiable record (`Ed25519` + `ML-DSA-65`, `phimode` salted digests) with row-level undo after human approval.
 
 ## Install
 
@@ -118,7 +118,7 @@ published, build the image locally as above. Checksums, signatures and SBOMs:
 - **Free and self-hosted.** Every feature is free while we grow, including `ee/`, and it runs on your
   machines with your own Postgres. Nothing checks a licence and nothing is sent to deedglass.com
   ([Security](#security)).
-- **Not yet:** no SOC 2 report, no outside penetration test and no SSO. Known limits are in
+- **Not yet:** no SOC 2 report and no outside penetration test yet (enterprise Hospital OIDC/SAML SSO is included). Known limits are in
   [`docs/LIMITATIONS.md`](docs/LIMITATIONS.md) and [`KNOWN_ISSUES.md`](KNOWN_ISSUES.md).
 
 ## How it works
@@ -154,7 +154,8 @@ Deedglass can't tell whether a tool ran, the result is Can't check, never Matche
 the short names (`L0`/`L1`/`L2`, `VERIFIED`/`MISMATCH`/`UNVERIFIABLE`); the
 [glossary](https://docs.deedglass.com/concepts/glossary/) maps them.
 
-## The 301-row scene
+<details>
+<summary><strong>The 301-row scene (real Quickstart output)</strong> · agent claimed 1 row; WAL showed 301</summary>
 
 What an agent reports is not always what the system stored, and a log the agent writes itself can't
 show the difference. An agent was asked to mark order 42 as shipped. It ran one `UPDATE` and its tool reported 1 row. A
@@ -176,6 +177,8 @@ $ npx -y deedglass init --trigger
 The agent's log says 1 row. Deedglass read Postgres's own change log for that transaction, found
 301, sealed the difference as a record, and planned an undo from those rows that runs only after a
 person countersigns.
+
+</details>
 
 ## Quickstart
 

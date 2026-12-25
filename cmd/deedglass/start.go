@@ -110,6 +110,9 @@ func startReplay(ctx context.Context, e *Env, why string) error {
 		fmt.Fprintln(e.Stdout)
 		o.Tail = append([]string{""}, statusLines(e, ui.OK, st.Bold("Caught.")+" The agent reported 1 row; Postgres changed 301. The undo puts them back after a person approves.")...)
 		o.Tail = append(append(o.Tail, "", st.Section("Next")), st.Commands("  ", e.Width, next...)...)
+		if e.IsTTY {
+			o.Tail = append(o.Tail, "", st.Dim("  github.com/deedglass/deedglass · star if useful, issues welcome"))
+		}
 	}
 	if e.IsTTY && !startValues.fast && !e.Globals.JSON {
 		o.Pace = pace
@@ -184,6 +187,10 @@ func startLive(ctx context.Context, e *Env, r *setup.ProcRunner, dir string) err
 		fmt.Fprintln(e.Stdout, "  "+tres.Next[0]) // a command a person copies is never broken
 	}
 	ui.Lines(e.Stdout, e.Style.Commands("  ", e.Width, startNext(e, true)...)...)
+	if e.IsTTY {
+		fmt.Fprintln(e.Stdout)
+		fmt.Fprintln(e.Stdout, e.Style.Dim("  github.com/deedglass/deedglass · star if useful, issues welcome"))
+	}
 	return nil
 }
 

@@ -5,26 +5,28 @@ Every notable change to Deedglass, newest first. The format follows
 [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html). Release notes are generated from
 this file by `scripts/release-notes.sh`.
 
-## [Unreleased]
+## [0.16.0] - 2026-12-25
 
-### Fixed
-
-- **Go 1.27.4 toolchain**: govulncheck reports GO-2026-6859 in net/http of go1.27.3, resolved in go1.27.4.
-- **Attack suite isolation fixtures**: registered `/v1/break-glass/{id}` and `/v1/break-glass/{id}/review` in `attack/isolation_test.go` and enforced cross-tenant rejection in `reviewBreakGlass`.
-- **FHIR synthetic corpus formatting**: clean gofmt alignment in `internal/corpus/fhirbench/synthea_harness_test.go`.
-- **Integration timeout**: extended Slack card sealed update polling deadline to 45s under PostgreSQL 16.15 matrix container load.
-
-## [0.15.1] - 2026-10-29
+Release `0.16.0` consolidates two months of witness engineering, enterprise identity and clinical workflow hardening, Connect v1, security fixes, and performance improvements since `v0.15.0` (including the previously unreleased `0.15.1` Connect v1 work).
 
 ### Added
 
-- The app's Connect screen (Connect v1): each card carries the tool's own mark, and Claude Desktop,
-  Cursor, VS Code and Gemini CLI get a one-click **Connect** that finds the tool's MCP settings file
-  on this computer, shows the one entry it will add, saves a copy of the file as `<file>.<time>.bak`,
-  adds only that entry and offers **Undo** (`POST /v1/connect/{id}/install` and `/undo`; `install`
-  on every Connect item; `internal/mcpinstall`). A new **Any MCP tool** card with the copyable
-  address, **Test connection** on every AI tool, and a FHIR address form with **Try with sample
-  data** (a public test server with made-up records) for the record system.
+- **Connect v1 & Logo v2**: Connect screen (`internal/mcpinstall`) with official tool marks, one-click safe install with `<file>.<time>.bak` backups and **Undo** (`POST /v1/connect/{id}/install` and `/undo`), **Any MCP tool** card, live **Test connection**, and sample FHIR sandbox testing; outlined wordmark and updated Console/docs favicons.
+- **Enterprise SSO, Helm & Audit Export**: Single-tenant Hospital OIDC/SAML SSO (`deploy/helm` production templates, `Hospital` OIDC config validation), `DEEDGLASS_MAX_CONNECTIONS` connection limit, and enterprise SIEM exports (`CEF`, `Splunk HEC`, tabular CSV) on `/v1/deeds/export`.
+- **Healthcare & Clinical Controls**: Ward Light clinician review card with approver groups and break-glass review isolation (`/v1/break-glass/{id}`), non-SaMD clinical hazard controls (`CH-01`–`CH-84`), `us-prior-auth` policy pack (`CMS-0057-F` Da Vinci CRD/DTR/PAS), `nhcx` claim bundle pre-submission verifier, `deedglass health pilot` synthetic AI scribe / NHCX demos, and `ee/scribeeval` Safe-Harbor telemetry (`k`-anonymity schema rejecting plaintext PHI).
+- **L1 FHIR & L2 Postgres Witness Catches**: Live drift detection for FHIR `09-lost-update`, `13-dangling-reference`, and `16-retry-duplicate`, plus PostgreSQL `09-unwatched-table` trigger analysis and `12-upsert-overwrite` (`ON CONFLICT DO UPDATE`), backed by `BitBlockIndex` / `DiffBitBlocks` (Four-Russians WAL diffing) and `deedglass bench`.
+- **Agent SDK & Shell Guard Parity**: Python & TypeScript SDK `govern_tool` adapter for LangGraph `ToolNode`, Python SDK `tools.list` glob filtering, `redis-cli flushall`/`flushdb` destructive shell guard rules, and `docs` policy generator cross-links.
+
+### Changed
+
+- **Licensing Clarity**: Clarified dual licensing (`Apache-2.0` or `MIT` for core CLI/engine, pure `MIT` for SDKs/examples, `FSL-1.1-ALv2` for `ee/`).
+- **Developer Experience & Docs**: Redesigned README top-of-page hero with unclipped `demo-hero.svg` (120-column cast rendering), OpenSSF Scorecard and Discussions links, live `deedglass.com` AEO/entity positioning, `/sitemap.xml` alias, and `Go 1.27.5`.
+
+### Fixed
+
+- **Security & SQL Admission (`GHSA-8fjx-65mf-pv7v`)**: Decoded PostgreSQL `U&"..."` Unicode-escaped identifiers and `UESCAPE` clauses in `sqlguard.Tokenize` so schema refusal, `DeniedFunction`, and table/function extraction evaluate resolved names identically to Postgres.
+- **CodeQL & Loopback Hardening**: Enforced `AllowedHosts` DNS-rebinding guards, same-origin/`Sec-Fetch-Site` checks on loopback mutations, typed struct JSON schemas in Slack/Notion/Gmail connectors, safe `fhirWriter` export handling, explicit 32-bit integer bounds, and resolved JS regex/ID issues.
+- **Stability & Tooling**: Fixed first-run CLI onboarding issues, attack isolation fixtures, NHCX claim-ID reconciliation (`TestNHCXScenarioOutcomes`), and CI Slack polling deadlines under Postgres 16 matrix loads.
 
 ## [0.15.0] - 2026-10-28
 

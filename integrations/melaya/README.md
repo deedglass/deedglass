@@ -17,7 +17,7 @@ flowchart LR
     S --> A
 ```
 
-### Path A: Model Context Protocol (MCP) — Zero Code Changes
+### Path A: Model Context Protocol (MCP) · Zero Code Changes
 If Melaya agents connect to MCP servers via stdio or Streamable HTTP:
 1. Melaya launches Deedglass as an MCP server:
    ```json

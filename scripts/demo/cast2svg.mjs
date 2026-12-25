@@ -36,7 +36,7 @@ if (cast.object !== 'deedglass_cast' || !Array.isArray(cast.lines) || !cast.comm
 }
 
 const ROWS = 24; // visible terminal rows
-const COLS = 104; // visible columns (longer lines are clipped by the window)
+const COLS = 120; // visible columns (unclipped for wide URL/JSON lines)
 const FS = 13; // font size, px
 const CW = 7.83; // monospace advance at 13 px (Menlo/SF Mono); only the window width depends on it
 const LH = 18; // line height, px
