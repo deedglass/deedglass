@@ -83,8 +83,7 @@ If an MCP gateway, an approval tool or a proxy already sits in front of your age
 
 ## Identity limits (S07)
 
-- **Sign-in needs the email inbox, or an operator.** There are no passwords, no SSO or SCIM yet, and
-  no self-serve signup. Without a mail provider, operators issue links with `deedglass org login-link`.
+- **Local login uses inbox links; enterprise deploys support Hospital OIDC/SAML SSO.** SCIM provisioning and self-serve signup are not built yet; without a mail provider, operators issue links with `deedglass org login-link`.
 - **Rate limits live in each server process.** Behind N instances a client gets up to N times the IP
   and email budgets; the per-user cap on new sign-in tokens is counted in the database.
 - **A newer sign-in email voids older links in its own org only**; a link into another org stays

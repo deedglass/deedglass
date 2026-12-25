@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="846" height="498" viewBox="0 0 846 498" role="img" aria-labelledby="t d">
+<svg xmlns="http://www.w3.org/2000/svg" width="972" height="498" viewBox="0 0 972 498" role="img" aria-labelledby="t d">
 <title id="t">Recording of make demo-hero (product 97a524c, 2026-10-14)</title>
 <desc id="d">A real run, replayed line by line at the times it printed. An agent ships order 42: Postgres committed 1 row, Proven, Matches. A legacy trigger is turned on and the same UPDATE runs again: Proven, Doesn't match, Postgres changed 301 rows in public.orders, the agent reported 1. The diff lists the rows, then every record verifies offline. Log sha256 c081566f892f.</desc>
 <style>
@@ -109,12 +109,12 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",mo
 .l95{animation-name:a95}@keyframes a95{0%{opacity:0}75.318%{opacity:1}100%{opacity:1}}
 }
 </style>
-<rect width="846" height="498" rx="10" fill="#07080C"/>
-<rect x="0.5" y="0.5" width="845" height="497" rx="10" fill="none" stroke="#1C1F2A"/>
+<rect width="972" height="498" rx="10" fill="#07080C"/>
+<rect x="0.5" y="0.5" width="971" height="497" rx="10" fill="none" stroke="#1C1F2A"/>
 <circle cx="18" cy="17" r="5" fill="#2A2E3B"/><circle cx="34" cy="17" r="5" fill="#2A2E3B"/><circle cx="50" cy="17" r="5" fill="#2A2E3B"/>
 <text class="bar" x="66" y="21">make demo-hero · a real run · product 97a524c · 2026-10-14 · lines at their recorded times · 8.1 s of start-up skipped</text>
-<line x1="0" y1="34" x2="846" y2="34" stroke="#1C1F2A"/>
-<svg x="0" y="50" width="846" height="432" overflow="hidden">
+<line x1="0" y1="34" x2="972" y2="34" stroke="#1C1F2A"/>
+<svg x="0" y="50" width="972" height="432" overflow="hidden">
 <g id="scroll">
 <text class="l l0 ok" x="16" y="13" xml:space="preserve">✓ Approvals off · acme-demo v3 (acme-demo.yaml)</text>
 <text class="l l1 " x="16" y="31" xml:space="preserve"></text>
