@@ -26,21 +26,41 @@ const (
 const idPattern = `^([0-9a-fA-F]{32}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$`
 
 func toolSpecs() []connector.ToolSpec {
-	obj := func(req []string, props string) json.RawMessage {
-		r, _ := json.Marshal(req)
-		return json.RawMessage(`{"type":"object","additionalProperties":false,"required":` + string(r) + `,"properties":{` + props + `}}`)
+	paragraphs := connector.PropSchema{
+		Type:        "array",
+		Items:       &connector.PropSchema{Type: "string", MaxLength: 2000},
+		Description: "Plain paragraphs, at most 2,000 characters each.",
 	}
-	paragraphs := `"paragraphs":{"type":"array","items":{"type":"string","maxLength":2000},"description":"Plain paragraphs, at most 2,000 characters each."}`
 	return []connector.ToolSpec{
 		{Name: ToolSearch, Description: "Search the pages shared with the integration by title (at most 20 results).",
-			InputSchema: obj([]string{}, `"query":{"type":"string","maxLength":200},"limit":{"type":"integer","minimum":1,"maximum":20,"description":"At most 20; default 10."}`),
-			SideEffect:  connector.SideEffectRead, Idempotent: true},
+			InputSchema: connector.ToolObjectSchema([]string{}, true, struct {
+				Query connector.PropSchema `json:"query"`
+				Limit connector.PropSchema `json:"limit"`
+			}{
+				Query: connector.PropSchema{Type: "string", MaxLength: 200},
+				Limit: connector.PropSchema{Type: "integer", Minimum: 1, Maximum: 20, Description: "At most 20; default 10."},
+			}),
+			SideEffect: connector.SideEffectRead, Idempotent: true},
 		{Name: ToolCreatePage, Description: "Create a page under one of the connector's parent pages, with a title and plain paragraphs.",
-			InputSchema: obj([]string{"parent_page_id", "title"}, `"parent_page_id":{"type":"string","pattern":`+js(idPattern)+`,"description":"One of the connector's parent pages."},"title":{"type":"string","maxLength":200},`+paragraphs),
-			SideEffect:  connector.SideEffectWrite, L1: L1CreatePage},
+			InputSchema: connector.ToolObjectSchema([]string{"parent_page_id", "title"}, true, struct {
+				ParentPageID connector.PropSchema `json:"parent_page_id"`
+				Title        connector.PropSchema `json:"title"`
+				Paragraphs   connector.PropSchema `json:"paragraphs"`
+			}{
+				ParentPageID: connector.PropSchema{Type: "string", Pattern: idPattern, Description: "One of the connector's parent pages."},
+				Title:        connector.PropSchema{Type: "string", MaxLength: 200},
+				Paragraphs:   paragraphs,
+			}),
+			SideEffect: connector.SideEffectWrite, L1: L1CreatePage},
 		{Name: ToolAppendBlock, Description: "Append plain paragraphs to the end of a page that is a parent page or sits directly under one.",
-			InputSchema: obj([]string{"page_id", "paragraphs"}, `"page_id":{"type":"string","pattern":`+js(idPattern)+`},`+paragraphs),
-			SideEffect:  connector.SideEffectWrite, L1: L1AppendBlock},
+			InputSchema: connector.ToolObjectSchema([]string{"page_id", "paragraphs"}, true, struct {
+				PageID     connector.PropSchema `json:"page_id"`
+				Paragraphs connector.PropSchema `json:"paragraphs"`
+			}{
+				PageID:     connector.PropSchema{Type: "string", Pattern: idPattern},
+				Paragraphs: paragraphs,
+			}),
+			SideEffect: connector.SideEffectWrite, L1: L1AppendBlock},
 	}
 }
 
@@ -51,11 +71,6 @@ func specFor(name string) (connector.ToolSpec, bool) {
 		}
 	}
 	return connector.ToolSpec{}, false
-}
-
-func js(s string) string {
-	b, _ := json.Marshal(s)
-	return string(b)
 }
 
 // args is every tool's arguments (the schemas are closed).

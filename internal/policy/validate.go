@@ -564,7 +564,7 @@ func (v *validator) approval(n *yaml.Node, path, ruleID string) *approvalPart {
 			}
 		case "required":
 			a.requiredNode = kv.Value
-			if n, ok := v.integer(kv.Value, kp, ruleID, 1, MaxRequired, "approvals"); ok {
+			if n, ok := v.integer(kv.Value, kp, ruleID, 1, MaxRequired, "approvals"); ok && n >= 1 && n <= MaxRequired {
 				a.required, a.requiredSet = int(n), true
 			}
 		case "expires_in":

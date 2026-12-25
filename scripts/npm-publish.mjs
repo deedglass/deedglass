@@ -301,7 +301,7 @@ async function fetchTries(url, what, tries, accept) {
 
 // The registry's document for name@version, or null when npm doesn't have it; throws on anything else.
 export async function registryVersion(registry, name, version, tries = 3) {
-  const url = `${registry}/${name.replace('/', '%2f')}/${encodeURIComponent(version)}`;
+  const url = `${registry}/${name.replaceAll('/', '%2f')}/${encodeURIComponent(version)}`;
   const r = await fetchTries(url, `${name}@${version}`, tries, 'application/json');
   return r && r.json();
 }

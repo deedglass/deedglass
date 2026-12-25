@@ -18,7 +18,7 @@ const SINKS = ['innerHTML', 'outerHTML', 'insertAdjacentHTML', 'document.write',
 for (const p of pages) {
   const html = readFileSync(p, 'utf8');
   const rel = relative(dist, p);
-  for (const m of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)) {
+  for (const m of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script(?:\s[^>]*)?>/gi)) {
     if (!/\bsrc=/.test(m[1]) || m[2].trim() !== '') fails.push(`${rel}: an inline <script>`);
   }
   if (/<style[\s>]/.test(html)) fails.push(`${rel}: a <style> element`);

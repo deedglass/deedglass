@@ -214,3 +214,34 @@ func FuzzAnalyze(f *testing.F) {
 		}
 	})
 }
+
+func TestAnalyzeUnicodeIdent(t *testing.T) {
+	f := Analyze(`SELECT U&"\0064eedglass".begin_action('act_1','org_1','agt_1',NULL,'sha256:00')`, Options{DefaultSchema: "public"})
+	if !sliceHas(f.Functions, "deedglass.begin_action") {
+		t.Fatalf("Functions = %v, want deedglass.begin_action", f.Functions)
+	}
+
+	f = Analyze(`SELECT U&"pg_logical_emit_\006dessage"(true,'deedglass','act_1')`, Options{DefaultSchema: "public"})
+	if !sliceHas(f.Functions, "pg_logical_emit_message") || !sliceHas(f.DangerousFunctions, "pg_logical_emit_message") {
+		t.Fatalf("Functions=%v DangerousFunctions=%v, want pg_logical_emit_message in both", f.Functions, f.DangerousFunctions)
+	}
+
+	f = Analyze(`SELECT * FROM U&"public".U&"!0070ayro!006c!006c" UESCAPE '!'`, Options{DefaultSchema: "public"})
+	if !sliceHas(f.Tables, "public.payroll") {
+		t.Fatalf("Tables = %v, want public.payroll", f.Tables)
+	}
+
+	f = Analyze(`SELECT * FROM U&"\zzz".orders`, Options{DefaultSchema: "public"})
+	if !f.Ambiguous || f.Category != CatUnknown {
+		t.Fatalf("malformed UnicodeIdent: ambiguous=%v category=%s, want ambiguous unknown", f.Ambiguous, f.Category)
+	}
+}
+
+func sliceHas(xs []string, want string) bool {
+	for _, x := range xs {
+		if x == want {
+			return true
+		}
+	}
+	return false
+}

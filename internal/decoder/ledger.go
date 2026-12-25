@@ -2,6 +2,7 @@ package decoder
 
 import (
 	"fmt"
+	"math"
 	"regexp"
 	"strconv"
 
@@ -90,7 +91,7 @@ func (r LedgerRow) XIDLow32() (uint32, bool) {
 	if err != nil {
 		return 0, false
 	}
-	return uint32(v), true
+	return uint32(v & math.MaxUint32), true
 }
 
 func validID[K ids.Kind](s string) bool {
