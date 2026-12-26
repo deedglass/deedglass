@@ -23,6 +23,7 @@ import (
 
 	"github.com/deedglass/deedglass/internal/deed"
 	"github.com/deedglass/deedglass/internal/gate"
+	"github.com/deedglass/deedglass/internal/httpx"
 	"github.com/deedglass/deedglass/internal/identity"
 	"github.com/deedglass/deedglass/internal/ledger"
 	"github.com/deedglass/deedglass/internal/mcp/gateclient"
@@ -290,7 +291,7 @@ func loopbackHost(h string) bool {
 // refuse answers a refused request: a JSON-RPC error without an id for POST /, plain text
 // otherwise. It never echoes the request, and the proxy logs only the reason.
 func (p *Proxy) refuse(w http.ResponseWriter, r *http.Request, status int, reason, msg string) {
-	p.log.Warn("a2a: request refused", "reason", reason, "method", r.Method, "path", clip(r.URL.Path, 64))
+	p.log.Warn("a2a: request refused", "reason", httpx.LogSafe(reason), "method", httpx.LogSafe(r.Method), "path", httpx.LogSafe(clip(r.URL.Path, 64)))
 	if r.Method == http.MethodPost && r.URL.Path == "/" {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
@@ -569,7 +570,7 @@ func (p *Proxy) act(w http.ResponseWriter, r *http.Request, req rpcRequest) {
 		case gateclient.Authorized:
 			actionID = d.Action.ID
 		case gateclient.Denied:
-			p.log.Info("a2a: denied", "method", req.Method, "action", d.Action.ID)
+			p.log.Info("a2a: denied", "method", httpx.LogSafe(req.Method), "action", httpx.LogSafe(d.Action.ID))
 			writeRPCError(w, req.ID, CodeDenied, d.Message, deniedInfo(d.Action))
 			return
 		case gateclient.Pending:
@@ -593,7 +594,7 @@ func (p *Proxy) act(w http.ResponseWriter, r *http.Request, req rpcRequest) {
 			writeRPCError(w, req.ID, CodeUnavailable, d.Message, &errorInfo{Reason: "DEEDGLASS_REJECTED", Metadata: map[string]string{"code": d.Code}})
 			return
 		default:
-			p.log.Warn("a2a: the Gate is unreachable; nothing was forwarded", "method", req.Method, "err", d.Err)
+			p.log.Warn("a2a: the Gate is unreachable; nothing was forwarded", "method", httpx.LogSafe(req.Method), "err", httpx.LogSafeErr(d.Err))
 			writeRPCError(w, req.ID, CodeUnavailable, gate.UnreachableMessage(p.gate.Server()), &errorInfo{Reason: "DEEDGLASS_UNAVAILABLE"})
 			return
 		}

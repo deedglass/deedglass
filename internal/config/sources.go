@@ -354,9 +354,9 @@ func (l *loader) newDevSecrets(path string) (devSecretsFile, error) {
 		return devSecretsFile{}, err
 	}
 	if _, err := out.Write(append(b, '\n')); err != nil {
-		out.Close()
-		os.Remove(path)
-		return devSecretsFile{}, err
+		cerr := out.Close()
+		_ = os.Remove(path)
+		return devSecretsFile{}, errors.Join(err, cerr)
 	}
 	if err := out.Close(); err != nil {
 		os.Remove(path)

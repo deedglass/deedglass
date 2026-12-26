@@ -72,8 +72,7 @@ func WriteKeyFile(dir string, kf KeyFile) (string, error) {
 		return "", fmt.Errorf("deed: creating %s: %w", path, err)
 	}
 	if _, err := f.Write(append(b, '\n')); err != nil {
-		f.Close()
-		return "", fmt.Errorf("deed: writing %s: %w", path, err)
+		return "", fmt.Errorf("deed: writing %s: %w", path, errors.Join(err, f.Close()))
 	}
 	if err := f.Close(); err != nil {
 		return "", fmt.Errorf("deed: writing %s: %w", path, err)

@@ -2,7 +2,7 @@
 // check-external.mjs (S33 §3.6): every external link in dist/ answers 2xx or 3xx (HEAD, then GET
 // when HEAD is refused), 10 s each, 4 at a time. Results are cached in .cache/links.json for 24 h.
 // A failing link must be on external-allow.txt with a reason. --offline skips the network.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pages } from './check-dist-lib.mjs';
 import { site } from './lib-pages.mjs';
@@ -12,7 +12,12 @@ if (process.argv.includes('--offline')) {
   process.exit(0);
 }
 const cacheFile = join(site, '.cache', 'links.json');
-const cache = existsSync(cacheFile) ? JSON.parse(readFileSync(cacheFile, 'utf8')) : {};
+let cache = {};
+try {
+  cache = JSON.parse(readFileSync(cacheFile, 'utf8'));
+} catch (e) {
+  if (e?.code !== 'ENOENT') throw e;
+}
 const allow = new Map(readFileSync(join(site, 'external-allow.txt'), 'utf8').split('\n').filter((l) => l && !l.startsWith('#')).map((l) => { const [u, ...r] = l.split(/\s+/); return [u, r.join(' ')]; }));
 const urls = new Set();
 for (const [, , s] of pages) for (const m of s.matchAll(/\shref="(https?:\/\/[^"#]+)/g)) {

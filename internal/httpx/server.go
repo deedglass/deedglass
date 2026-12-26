@@ -699,21 +699,21 @@ func (s *Server) finish(r *http.Request, rw *respWriter, ri *reqInfo, d time.Dur
 		ua = ua[:128]
 	}
 	s.log.LogAttrs(ctx, slog.LevelInfo, "request",
-		slog.String("request_id", ri.requestID),
-		slog.String("method", r.Method),
-		slog.String("route", ri.route),
-		slog.String("path", clip(r.URL.Path, 200)),
+		slog.String("request_id", LogSafe(ri.requestID)),
+		slog.String("method", LogSafe(r.Method)),
+		slog.String("route", LogSafe(ri.route)),
+		slog.String("path", LogSafe(clip(r.URL.Path, 200))),
 		slog.Int("status", status),
 		slog.Int64("bytes", rw.bytes),
 		slog.Float64("duration_ms", float64(d.Microseconds())/1000),
-		slog.String("ip", ri.ip),
-		slog.String("org_id", ri.orgID),
-		slog.String("agent_id", ri.agentID),
-		slog.String("action_id", ri.actionID),
-		slog.String("api_version", ri.apiVersion),
+		slog.String("ip", LogSafe(ri.ip)),
+		slog.String("org_id", LogSafe(ri.orgID)),
+		slog.String("agent_id", LogSafe(ri.agentID)),
+		slog.String("action_id", LogSafe(ri.actionID)),
+		slog.String("api_version", LogSafe(ri.apiVersion)),
 		slog.Bool("idempotent_replay", ri.replayed),
-		slog.String("client_request_id", ri.clientRequestID),
-		slog.String("user_agent", ua),
+		slog.String("client_request_id", LogSafe(ri.clientRequestID)),
+		slog.String("user_agent", LogSafe(ua)),
 	)
 }
 

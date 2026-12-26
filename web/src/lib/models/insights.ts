@@ -284,7 +284,6 @@ export const percent = pct;
 
 export interface EvidenceRow { key: string; label: string; value: string; mono?: boolean; num?: boolean; ids?: string[] }
 
-const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 const num = (v: unknown): number | null => {
   if (typeof v === 'number' && Number.isFinite(v)) return v;
   if (typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v))) return Number(v);

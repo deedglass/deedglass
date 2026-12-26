@@ -244,8 +244,14 @@ function llms() {
   const report = [];
   for (const [name, keep] of files) {
     const p = join(dist, name);
-    if (!existsSync(p)) throw new Error(`dist/${name} is missing`);
-    const r = filterLlms(readFileSync(p, 'utf8'), heads, keep);
+    let raw;
+    try {
+      raw = readFileSync(p, 'utf8');
+    } catch (e) {
+      if (e?.code === 'ENOENT') throw new Error(`dist/${name} is missing`);
+      throw e;
+    }
+    const r = filterLlms(raw, heads, keep);
     const text = dropSourceNotes(tidyLlms(r.text));
     writeFileSync(p, text.endsWith('\n') ? text : text + '\n');
     report.push(`${name} ${r.kept} pages`);

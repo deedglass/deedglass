@@ -6,7 +6,7 @@
 //   js         no page loads more than 150 KB of JS; a content page loads at most 60 KB
 //   drafts     none of the draft pages is in dist
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
+import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { walk } from './postbuild.mjs';
 import { ids, pages, resolvePath } from './check-dist-lib.mjs';

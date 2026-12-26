@@ -321,14 +321,16 @@ async def test_tool_decorator_raise(kind: str) -> None:
     if kind == "sync":
 
         @c.tool("postgres.execute")
-        def f(sql: str) -> None: ...
+        def f(sql: str) -> None:
+            pass
 
         with pytest.raises(PolicyDeniedError):
             f("DROP TABLE x")
     else:
 
         @c.tool("postgres.execute")
-        async def g(sql: str) -> None: ...
+        async def g(sql: str) -> None:
+            pass
 
         with pytest.raises(PolicyDeniedError):
             await g("DROP TABLE x")

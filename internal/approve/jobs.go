@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/deedglass/deedglass/internal/httpx"
 	"github.com/deedglass/deedglass/internal/ids"
 	"github.com/deedglass/deedglass/internal/notify"
 )
@@ -151,7 +152,7 @@ func (s *Service) resolved(ctx context.Context, org ids.OrgID, apr ids.ApprovalI
 		}
 		for _, nt := range s.o.Notifiers {
 			if err := nt.ApprovalResolved(ctx, n); err != nil {
-				s.log.Warn("approve: a notifier failed", "notifier", nt.Name(), "org_id", org.String(), "approval_id", apr.String(), "err", err)
+				s.log.Warn("approve: a notifier failed", "notifier", httpx.LogSafe(nt.Name()), "org_id", httpx.LogSafe(org.String()), "approval_id", httpx.LogSafe(apr.String()), "err", httpx.LogSafeErr(err))
 			}
 		}
 	}()
@@ -169,7 +170,7 @@ func (s *Service) changed(ctx context.Context, org ids.OrgID, apr ids.ApprovalID
 			ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 			defer cancel()
 			if err := u.ApprovalChanged(ctx, org, apr.String(), action); err != nil {
-				s.log.Warn("approve: a notifier failed", "notifier", nt.Name(), "org_id", org.String(), "approval_id", apr.String(), "err", err)
+				s.log.Warn("approve: a notifier failed", "notifier", httpx.LogSafe(nt.Name()), "org_id", httpx.LogSafe(org.String()), "approval_id", httpx.LogSafe(apr.String()), "err", httpx.LogSafeErr(err))
 			}
 		}()
 	}

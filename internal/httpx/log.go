@@ -19,7 +19,19 @@ var redactedKeys = map[string]bool{
 var (
 	apiKeyRE   = regexp.MustCompile(`dg_(live|test)_[0-9A-Za-z_]+`)
 	userinfoRE = regexp.MustCompile(`://[^/@\s]+@`)
+	logLF      = strings.NewReplacer("\r", " ", "\n", " ")
 )
+
+// LogSafe strips CR and LF characters from a string before logging it.
+func LogSafe(s string) string { return logLF.Replace(s) }
+
+// LogSafeErr formats err safely for single-line structured logs.
+func LogSafeErr(err error) string {
+	if err == nil {
+		return ""
+	}
+	return LogSafe(err.Error())
+}
 
 // Scrub removes API keys and URL passwords from a string.
 func Scrub(s string) string {

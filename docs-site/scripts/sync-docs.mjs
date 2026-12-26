@@ -11,10 +11,12 @@
 //
 // Run by `npm run build` and `npm run dev`. --list prints the inventory and writes nothing.
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, normalize, posix, relative } from 'node:path';
+import { dirname, join, posix, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import yaml from 'js-yaml';
 import { gitDates, walkFiles } from './seo.mjs';
+
+const mdCell = (v) => String(v).replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
 
 const site = join(dirname(fileURLToPath(import.meta.url)), '..');
 const repo = join(site, '..');
@@ -409,7 +411,7 @@ function errorPages() {
   for (const t of Object.keys(typeNames)) {
     const list = byType[t] ?? [];
     idx += `## ${typeNames[t]} (\`${t}\`)\n\n| Code | HTTP | Default message |\n|---|---|---|\n`;
-    idx += list.map((e) => `| [\`${e.code}\`](/errors/${e.code}/) | ${e.status} | ${e.default_message.replace(/\|/g, '\\|')} |`).join('\n') + '\n\n';
+    idx += list.map((e) => `| [\`${e.code}\`](/errors/${e.code}/) | ${e.status} | ${mdCell(e.default_message)} |`).join('\n') + '\n\n';
   }
   // the CLI's own codes (doc_url in `deedglass … --json` errors), generated from cmd/deedglass
   const cliErrs = data('cli-errors.json');
@@ -449,7 +451,7 @@ function policyErrorPages() {
   }
   let idx = frontmatter({ title: 'Policy diagnostics', description: `All ${rows.length} codes the policy compiler reports, each with an example and the fix.`, sidebar: { hidden: true } });
   idx += `Every diagnostic from \`deedglass policy lint\` and the policy routes has a stable \`code\` and a \`doc_url\` that opens its page here. An \`error\` means the policy is not accepted; a \`warning\` means it is accepted and you should look at that line.\n\n| Code | Severity | What it means |\n|---|---|---|\n`;
-  idx += rows.map((r) => `| [\`${r.code}\`](/policies/errors/${r.code}/) | ${r.sev} | ${describe(r.first, 140).replace(/\|/g, '\\|')} |`).join('\n') + '\n';
+  idx += rows.map((r) => `| [\`${r.code}\`](/policies/errors/${r.code}/) | ${r.sev} | ${mdCell(describe(r.first, 140))} |`).join('\n') + '\n';
   write('policies/errors/index.md', idx);
   return rows.length;
 }
@@ -475,7 +477,7 @@ function cliPages() {
       if (flags.length) {
         page += `| Flag | Type | Default | What it does |\n|---|---|---|---|\n`;
         page += flags
-          .map((f) => `| \`--${f.name}\` | ${f.type} | ${f.default && f.default !== 'false' ? `\`${f.default}\`` : ''} | ${codeUrls(f.usage).replace(/\|/g, '\\|')}${f.values ? ` (${f.values.map((v) => `\`${v}\``).join(', ')})` : ''} |`)
+          .map((f) => `| \`--${f.name}\` | ${f.type} | ${f.default && f.default !== 'false' ? `\`${f.default}\`` : ''} | ${mdCell(codeUrls(f.usage))}${f.values ? ` (${f.values.map((v) => `\`${v}\``).join(', ')})` : ''} |`)
           .join('\n') + '\n\n';
       }
       page += `Add \`--json\` for machine-readable output.\n\n`;
@@ -499,7 +501,7 @@ function configPage() {
       .map((r) => {
         const def = r.secret ? 'none; never logged or printed' : r.default ? `\`${r.default}\`` : '';
         const vals = r.values ? ` Values: ${r.values.map((v) => `\`${v}\``).join(', ')}.` : '';
-        return `| \`${r.env}\` | ${r.client ? '' : `\`${r.yaml}\``} | ${r.type}${r.secret ? ', secret' : ''} | ${def} | ${r.doc.replace(/\|/g, '\\|')}${vals} Used by: ${r.commands}. |`;
+        return `| \`${r.env}\` | ${r.client ? '' : `\`${r.yaml}\``} | ${r.type}${r.secret ? ', secret' : ''} | ${def} | ${mdCell(r.doc)}${vals} Used by: ${r.commands}. |`;
       })
       .join('\n') + '\n';
   let page = frontmatter({ title: 'Configuration and environment variables', description: `All ${rows.length} DEEDGLASS_ settings, generated from internal/config: type, default, who reads it, and which are secret.` });
@@ -526,7 +528,7 @@ function attackPage() {
   page += `After every case the deed chains of both orgs were **${a.chains}**, the target database was unchanged wherever nothing should have run, every action was sealed, and the planted credential was seen **${a.secrets_seen}** times across the server's logs, every HTTP response and every stored record.\n\n`;
   for (const l of a.layers) {
     page += `## ${l.title}\n\n${sessionRefs(l.intro)}\n\n| Case | Attack | Expected | Actual | Status |\n|---|---|---|---|---|\n`;
-    page += l.cases.map((c) => `| ${c.id} | ${c.title.replace(/\|/g, '\\|')} | ${c.expected.replace(/\|/g, '\\|')} | ${c.actual.replace(/\|/g, '\\|')} | ${sym[c.status]} |`).join('\n') + '\n\n';
+    page += l.cases.map((c) => `| ${c.id} | ${mdCell(c.title)} | ${mdCell(c.expected)} | ${mdCell(c.actual)} | ${sym[c.status]} |`).join('\n') + '\n\n';
   }
   page += `## What this suite doesn't cover\n\n${a.not_covered.map((l) => '- ' + sessionRefs(l).replace(/`docs\/WITNESS\.md`/, '[the Witness notes](/reference/engineering/witness/)')).join('\n')}\n`;
   write('security/attack-suite.md', page);
@@ -594,7 +596,7 @@ function endpointsPage() {
   for (const [tag, t] of byTag) {
     if (!t.ops.length) continue;
     page += `## ${tag}\n\n${t.desc ? sessionRefs(String(t.desc)).trim() + '\n\n' : ''}| Method | Path | What it does |\n|---|---|---|\n`;
-    page += t.ops.map((o) => `| ${o.m} | [\`${o.path}\`](/reference/api/operations/${o.id.toLowerCase()}/) | ${o.summary.replace(/\|/g, '\\|')} |`).join('\n') + '\n\n';
+    page += t.ops.map((o) => `| ${o.m} | [\`${o.path}\`](/reference/api/operations/${o.id.toLowerCase()}/) | ${mdCell(o.summary)} |`).join('\n') + '\n\n';
   }
   write('reference/http/endpoints.md', page);
   return n;
@@ -607,7 +609,7 @@ function engineeringIndex() {
   for (const [src, slug] of rows) {
     const md = readFileSync(join(repo, src), 'utf8');
     const t = /^# (.+)$/m.exec(md)?.[1] ?? slug;
-    page += `| [${stripMd(t).replace(/\|/g, '\\|')}](/${slug}/) | \`${src}\` |\n`;
+    page += `| [${mdCell(stripMd(t))}](/${slug}/) | \`${src}\` |\n`;
   }
   write('reference/engineering/index.md', page);
 }

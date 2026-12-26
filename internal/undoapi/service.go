@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/deedglass/deedglass/internal/connector"
+	"github.com/deedglass/deedglass/internal/httpx"
 	"github.com/deedglass/deedglass/internal/ids"
 	"github.com/deedglass/deedglass/internal/store"
 	"github.com/deedglass/deedglass/internal/witness/l2"
@@ -241,7 +242,7 @@ func (p *Planner) build(ctx context.Context, org ids.OrgID, action string) (*bui
 		out.cat, out.catErr = out.run.UndoCatalog(cctx, out.b.Instance(), relids)
 		cancel()
 		if out.catErr != nil {
-			p.log.Warn("undo: the catalog couldn't be read", "org_id", org.String(), "action_id", action, "err", out.catErr)
+			p.log.Warn("undo: the catalog couldn't be read", "org_id", org.String(), "action_id", httpx.LogSafe(action), "err", httpx.LogSafeErr(out.catErr))
 		}
 	}
 	if out.cat != nil {

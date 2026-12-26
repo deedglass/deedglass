@@ -150,7 +150,7 @@ func stripeKeyRefusal(name, key string) error {
 	case strings.HasPrefix(strings.TrimSpace(key), "whsec_"):
 		what = "this is a webhook secret"
 	}
-	detail := msg
+	var detail string
 	if code == connector.CodeStripeLiveKeyRefused {
 		detail = "Deedglass connects to Stripe sandboxes only. Create a restricted key that starts with rk_test_ in your sandbox:"
 	} else {

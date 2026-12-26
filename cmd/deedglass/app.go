@@ -252,7 +252,12 @@ func appStart(ctx context.Context, e *Env, dir string, v appOpts) error {
 		stopStore()
 		return err
 	}
-	defer logf.Close()
+	closeLog := func() {
+		if cerr := logf.Close(); cerr != nil && !errors.Is(cerr, os.ErrClosed) {
+			fmt.Fprintln(e.Stderr, cerr)
+		}
+	}
+	defer closeLog()
 	sctx, cancelServe := context.WithCancel(ctx)
 	defer cancelServe()
 	done := make(chan error, 1)
@@ -326,6 +331,7 @@ func appStart(ctx context.Context, e *Env, dir string, v appOpts) error {
 	}
 	removeAppState(dir, os.Getpid())
 	stopStore()
+	closeLog()
 	if !e.Globals.JSON {
 		fmt.Fprintln(e.Stdout, "Stopped. Your data is kept in "+dir+".")
 	}

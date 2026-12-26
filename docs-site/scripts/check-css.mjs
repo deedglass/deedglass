@@ -19,7 +19,6 @@ for (const f of walk(join(site, 'src'))) {
     if (hexes.length && !hexOk.has(rel)) fails.push(`${rel}: hard-coded colours ${[...new Set(hexes)].join(' ')}; use a token`);
   }
 }
-const glows = [...walk(join(site, 'src'))].filter((f) => /\.(mdx|astro)$/.test(f)).filter((f) => /\bglow\b/.test(readFileSync(f, 'utf8')) && /SealedMark/.test(readFileSync(f, 'utf8')));
 if (fails.length) {
   for (const f of fails) console.error('✕ ' + f);
   process.exit(1);

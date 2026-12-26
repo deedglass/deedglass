@@ -265,7 +265,7 @@ func (a *API) off(w http.ResponseWriter, r *http.Request) error {
 	if _, err := a.Source.SetEmail(ctx, org, user, false); err != nil {
 		return err
 	}
-	a.log().InfoContext(ctx, "weekly email turned off from the email link", "org_id", org.String(), "request_id", httpx.RequestID(ctx))
+	a.log().InfoContext(ctx, "weekly email turned off from the email link", "org_id", httpx.LogSafe(org.String()), "request_id", httpx.LogSafe(httpx.RequestID(ctx)))
 	return a.page(w, http.StatusOK, pageView{Title: "Done", Body: "You won't get the weekly email for " + a.orgName(ctx, org) +
 		" any more. Turn it back on in the Console: Settings, then Weekly email."})
 }

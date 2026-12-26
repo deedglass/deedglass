@@ -5,7 +5,7 @@ import starlightLinksValidator from 'starlight-links-validator';
 import starlightOpenAPI from 'starlight-openapi';
 import starlightLlmsTxt from 'starlight-llms-txt';
 import { readFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { sidebar } from './sidebar.mjs';
 import { PAGE_MARK, POSTGRES_SET, description, inSmall, inlineSmallCode, llmsDetails, walkFiles } from './scripts/seo.mjs';
