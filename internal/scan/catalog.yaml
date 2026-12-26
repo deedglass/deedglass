@@ -66,6 +66,51 @@ entries:
       - {name: read_text_file, side_effect: read}
     source: https://github.com/modelcontextprotocol/servers/tree/main/src/filesystem
     checked: "2026-10-05"
+  - id: mcp.github
+    kind: mcp_server
+    match: [docker:ghcr.io/github/github-mcp-server, cmd:github-mcp-server]
+    tools:
+      - {name: create_or_update_file, side_effect: write}
+      - {name: push_files, side_effect: write}
+      - {name: create_branch, side_effect: write}
+      - {name: create_repository, side_effect: write}
+      - {name: fork_repository, side_effect: write}
+      - {name: create_pull_request, side_effect: write}
+      - {name: update_pull_request, side_effect: write}
+      - {name: update_pull_request_branch, side_effect: write}
+      - {name: pull_request_review_write, side_effect: write}
+      - {name: add_comment_to_pending_review, side_effect: write}
+      - {name: add_reply_to_pull_request_comment, side_effect: write}
+      - {name: issue_write, side_effect: write}
+      - {name: update_issue_status, side_effect: write}
+      - {name: add_issue_comment, side_effect: write}
+      - {name: update_issue_comment, side_effect: write}
+      - {name: sub_issue_write, side_effect: write}
+      - {name: label_write, side_effect: write}
+      - {name: projects_write, side_effect: write}
+      - {name: create_gist, side_effect: write}
+      - {name: update_gist, side_effect: write}
+      - {name: actions_run_trigger, side_effect: write}
+      - {name: star_repository, side_effect: write}
+      - {name: merge_pull_request, side_effect: destructive}
+      - {name: delete_file, side_effect: destructive}
+      - {name: delete_repository, side_effect: destructive}
+      - {name: get_me, side_effect: read}
+      - {name: get_file_contents, side_effect: read}
+      - {name: get_repository_tree, side_effect: read}
+      - {name: search_code, side_effect: read}
+      - {name: search_repositories, side_effect: read}
+      - {name: list_commits, side_effect: read}
+      - {name: list_branches, side_effect: read}
+      - {name: list_issues, side_effect: read}
+      - {name: issue_read, side_effect: read}
+      - {name: list_pull_requests, side_effect: read}
+      - {name: pull_request_read, side_effect: read}
+      - {name: actions_list, side_effect: read}
+      - {name: actions_get, side_effect: read}
+    note: The Docker image and the github-mcp-server binary. Write tools act on repositories the token can reach; --read-only removes them. Tool names were taken from the README's toolset list; re-check against the server's tools list when a release changes them.
+    source: https://github.com/github/github-mcp-server
+    checked: "2026-12-26"
   - id: mcp.deedglass
     kind: mcp_server
     governed: true
