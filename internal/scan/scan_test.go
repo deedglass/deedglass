@@ -725,3 +725,34 @@ func TestPlayLine(t *testing.T) {
 		t.Fatalf("the play line is missing or below the footer:\n%s", text)
 	}
 }
+
+// TestGitHubMCPEntry pins the GitHub MCP server entry: a client config that runs the
+// docker image or the binary is matched to it, and its write and delete tools are named.
+func TestGitHubMCPEntry(t *testing.T) {
+	e := entryByID("mcp.github")
+	if e == nil {
+		t.Fatal("the catalog lacks mcp.github")
+	}
+	if got := matchEntry("docker", "ghcr.io/github/github-mcp-server", ""); got == nil || got.ID != "mcp.github" {
+		t.Fatalf("the docker image does not match mcp.github (got %+v)", got)
+	}
+	if got := matchEntry("", "", "github-mcp-server"); got == nil || got.ID != "mcp.github" {
+		t.Fatalf("the github-mcp-server command does not match mcp.github (got %+v)", got)
+	}
+	side := map[string]string{}
+	for _, tl := range e.Tools {
+		side[tl.Name] = tl.SideEffect
+	}
+	for name, se := range map[string]string{
+		"create_or_update_file": "write",
+		"push_files":            "write",
+		"create_pull_request":   "write",
+		"merge_pull_request":    "destructive",
+		"delete_file":           "destructive",
+		"get_file_contents":     "read",
+	} {
+		if side[name] != se {
+			t.Fatalf("mcp.github tool %s: side effect %q, want %q", name, side[name], se)
+		}
+	}
+}
