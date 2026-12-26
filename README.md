@@ -23,6 +23,7 @@ Apache-2.0 open-source core · Self-hosted · Fair Source enterprise control pla
   <a href="docs/ATTACK_SUITE.md"><img alt="Attack suite" src="https://cdn.jsdelivr.net/gh/deedglass/deedglass@main/docs/assets/badges/attack-suite.svg"></a>
   <a href="https://scorecard.dev/viewer/?uri=github.com/deedglass/deedglass"><img alt="OpenSSF Scorecard" src="https://cdn.jsdelivr.net/gh/deedglass/deedglass@main/docs/assets/badges/scorecard.svg"></a>
   <a href="https://github.com/deedglass/deedglass/discussions"><img alt="Discussions" src="https://cdn.jsdelivr.net/gh/deedglass/deedglass@main/docs/assets/badges/discussions.svg"></a>
+  <a href="https://www.tensorblock.co/mcp/servers/github-deedglass-deedglass-2f97c84a"><img alt="Indexed on TensorBlock MCP Index" src="https://mcp-index.tensorblock.co/v1/servers/github-deedglass-deedglass-2f97c84a/badge.svg"></a>
 </p>
 
 <p align="center">
@@ -45,9 +46,9 @@ Apache-2.0 open-source core · Self-hosted · Fair Source enterprise control pla
 ## Start in 30 seconds
 
 ```sh
-npx -y deedglass            # local browser Console + embedded Postgres (no Docker needed)
-npx -y deedglass start      # run the 301-row trigger catch demo (live Docker or offline replay)
-npx -y deedglass protect    # guard Claude Code, Cursor, Codex, and Windsurf tool calls
+npx -y deedglass          # local Console + Postgres (no Docker)
+npx -y deedglass start    # 301-row trigger demo (Docker or replay)
+npx -y deedglass protect  # guard Claude Code, Cursor, Codex, Windsurf
 ```
 
 Try the web console without installing at [deedglass.com/play](https://deedglass.com/play), or inspect exported deeds offline at [deedglass.com/check](https://deedglass.com/check).
