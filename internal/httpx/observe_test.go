@@ -81,6 +81,15 @@ func TestScrub(t *testing.T) {
 	}
 }
 
+func TestLogSafe(t *testing.T) {
+	if got := LogSafe("a\nb\rc\r\nd"); got != "a b c  d" {
+		t.Fatalf("LogSafe = %q", got)
+	}
+	if got := LogSafeErr(nil); got != "" {
+		t.Fatalf("LogSafeErr(nil) = %q", got)
+	}
+}
+
 func TestTextLoggerInDev(t *testing.T) {
 	var b logBuf
 	NewLogger(&b, false, slog.LevelInfo).Info("hello", "password", "x")

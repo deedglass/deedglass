@@ -54,7 +54,6 @@ export function model(scan) {
   const tables = pg?.tables ?? [];
   const score = scan.score ?? null;
   const unrouted = new Set((score?.deductions ?? []).filter((d) => d.id === 'unchecked_write_path').map((d) => d.subject));
-  const unroutedTables = [...unrouted].filter((x) => (scan.postgres?.tables ?? []).some((t) => `${t.schema}.${t.table}` === x));
   const sum = scan.summary ?? {};
   const truncatable = tables.filter((t) => (t.can ?? []).includes('TRUNCATE'));
   const notUndoable = tables.filter((t) => !t.undo_ready);

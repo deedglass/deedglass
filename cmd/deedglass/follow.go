@@ -119,7 +119,7 @@ func writeFollowLine(w io.Writer, st ui.Style, a ledger.Action) {
 		deed = *a.Deed
 	}
 	var sym, word, middle, ref string
-	color := st.Dim
+	var color func(string) string
 	switch {
 	case a.Status == ledger.StatusPendingApproval:
 		sym, word, middle, color = ui.Pending, "waiting", rule, st.Violet

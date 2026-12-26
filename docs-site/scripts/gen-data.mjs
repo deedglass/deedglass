@@ -158,7 +158,12 @@ function main() {
   const stale = [];
   for (const [rel, content] of Object.entries(files)) {
     const p = join(site, rel);
-    const cur = existsSync(p) ? readFileSync(p, 'utf8') : null;
+    let cur = null;
+    try {
+      cur = readFileSync(p, 'utf8');
+    } catch (e) {
+      if (e?.code !== 'ENOENT') throw e;
+    }
     if (cur === content) continue;
     if (check) {
       stale.push(rel);

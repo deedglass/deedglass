@@ -920,8 +920,7 @@ func writeKeyFile(p, key string) error {
 		return err
 	}
 	if _, err := f.WriteString(key + "\n"); err != nil {
-		f.Close()
-		return err
+		return errors.Join(err, f.Close())
 	}
 	return f.Close()
 }

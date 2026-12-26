@@ -96,7 +96,7 @@ func (s *Service) loginJob(email, ip, ua, rid string, only ids.OrgID) mailer.Job
 			return nil
 		}
 		if u.TokensLastHour >= TokensPerUser {
-			s.log.InfoContext(ctx, "login.capped", "user_id", u.ID.String(), "request_id", rid)
+			s.log.InfoContext(ctx, "login.capped", "user_id", u.ID.String(), "request_id", httpx.LogSafe(rid))
 			return nil
 		}
 		org, ok := landingOrg(u.Memberships)

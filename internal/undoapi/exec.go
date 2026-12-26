@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/deedglass/deedglass/internal/connector"
+	"github.com/deedglass/deedglass/internal/httpx"
 	"github.com/deedglass/deedglass/internal/ids"
 	"github.com/deedglass/deedglass/internal/store"
 	"github.com/deedglass/deedglass/internal/witness/undo"
@@ -130,7 +131,7 @@ func (e *Executor) Execute(ctx context.Context, call connector.Call) (connector.
 	if err != nil {
 		var ce *connector.Error
 		if errors.As(err, &ce) && ce.Code == "undo_conflict" {
-			e.log.Info("undo: the undo rolled back", "org_id", call.OrgID.String(), "action_id", call.ActionID.String(), "undoes", a.Undoes)
+			e.log.Info("undo: the undo rolled back", "org_id", call.OrgID.String(), "action_id", call.ActionID.String(), "undoes", httpx.LogSafe(a.Undoes))
 		}
 		return connector.Result{}, err
 	}

@@ -206,7 +206,8 @@ def provenance(e, rid):
 
 def main():
     src, name, outdir = sys.argv[1], sys.argv[2], sys.argv[3]
-    e = json.load(open(src, encoding="utf-8"))
+    with open(src, encoding="utf-8") as sf:
+        e = json.load(sf)
     for kind, res in (("AuditEvent", auditevent(e, name)), ("Provenance", provenance(e, name))):
         if res is None:
             continue

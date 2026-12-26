@@ -283,7 +283,9 @@ jobs:
           name: npm-packages
           path: ${{ runner.temp }}/npm
       - name: npm 11.5.1 or later (trusted publishing over OIDC; no token)
-        run: npm install -g npm@11.21.0
+        run: |
+          v="$(npm --version)"
+          node -e "import('./scripts/npm-publish.mjs').then(m => { if (!m.versionAtLeast(process.argv[1], m.MIN_NPM)) process.exit(1); console.log('✓ npm ' + process.argv[1]); })" "$v"
       - name: publish in order, skipping what npm has (a prerelease goes to the next tag, never latest)
         env:
           PROVENANCE: ${{ needs.release.outputs.private == 'false' }}

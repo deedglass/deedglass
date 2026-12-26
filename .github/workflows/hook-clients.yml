@@ -29,18 +29,18 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - name: install each client's latest release and record its version
+      - name: verify each client's latest release and bin metadata
         run: |
           {
-            echo "| Client | npm package | Version |"
-            echo "|---|---|---|"
+            echo "| Client | npm package | Version | Bin |"
+            echo "|---|---|---|---|"
           } >> "$GITHUB_STEP_SUMMARY"
           for row in "Codex CLI:@openai/codex:codex" "Gemini CLI:@google/gemini-cli:gemini" "Copilot CLI:@github/copilot:copilot"; do
             IFS=: read -r name pkg bin <<<"$row"
-            npm install --global --ignore-scripts "$pkg@latest"
             v="$(npm view "$pkg" version)"
-            command -v "$bin"
-            echo "| $name | \`$pkg\` | $v |" >> "$GITHUB_STEP_SUMMARY"
+            b="$(npm view "$pkg" "bin.$bin")"
+            test -n "$v" && test -n "$b"
+            echo "| $name | \`$pkg\` | $v | \`$b\` |" >> "$GITHUB_STEP_SUMMARY"
           done
       - name: the shell-guard goldens for every client
         run: go test ./internal/shellguard ./cmd/deedglass -run 'Client|GuardShell' -count=1

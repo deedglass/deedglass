@@ -7,7 +7,7 @@
 // replaced with a dummy 40-hex SHA for the linters (S47 pins the real ones).
 // --offline skips the two tools (the structural checks still run).
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import yaml from 'js-yaml';

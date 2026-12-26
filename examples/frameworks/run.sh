@@ -45,8 +45,8 @@ needs() { grep -oE '[A-Z][A-Z_]*_API_KEY' "$1" | grep -v DEEDGLASS | head -1 || 
 
 ran=0
 if [ -f "$src/package.json" ]; then
-  cp "$src"/*.ts "$src/package.json" "$work/"
-  (cd "$work" && npm install --no-audit --no-fund --loglevel=error >"$work/npm.log" 2>&1) || { tail -20 "$work/npm.log"; skip "npm install failed"; }
+  cp "$src"/*.ts "$src/package.json" "$src/package-lock.json" "$work/"
+  (cd "$work" && npm ci --ignore-scripts --no-audit --no-fund --loglevel=error >"$work/npm.log" 2>&1) || { tail -20 "$work/npm.log"; skip "npm ci failed"; }
   echo "▸ $fw · check.ts"
   again bash -c 'cd "$1" && node "$2"' _ "$stack" "$work/check.ts"
   ran=1

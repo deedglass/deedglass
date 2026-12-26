@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/deedglass/deedglass/internal/connector/egress"
+	"github.com/deedglass/deedglass/internal/httpx"
 )
 
 // Resend defaults and limits.
@@ -175,8 +176,8 @@ func (r *Resend) Send(ctx context.Context, m Message) error {
 		switch {
 		case last.err == nil && last.status >= 200 && last.status < 300:
 			r.log.LogAttrs(ctx, slog.LevelInfo, "mail.sent",
-				slog.String("kind", m.Kind), slog.String("user_id", m.UserID), slog.String("request_id", m.RequestID),
-				slog.Int("status", last.status), slog.String("resend_id", last.id), slog.Int("attempts", n))
+				slog.String("kind", httpx.LogSafe(m.Kind)), slog.String("user_id", httpx.LogSafe(m.UserID)), slog.String("request_id", httpx.LogSafe(m.RequestID)),
+				slog.Int("status", last.status), slog.String("resend_id", httpx.LogSafe(last.id)), slog.Int("attempts", n))
 			return nil
 		case last.err != nil && ctx.Err() != nil:
 			r.failed(ctx, m, last, n, "canceled")
@@ -214,7 +215,7 @@ func (r *Resend) failed(ctx context.Context, m Message, a attempt, n int, reason
 		slog.Int("status", a.status), slog.Int("attempts", n), slog.String("reason", reason),
 	}
 	if a.name != "" {
-		attrs = append(attrs, slog.String("resend_error", a.name))
+		attrs = append(attrs, slog.String("resend_error", httpx.LogSafe(a.name)))
 	}
 	r.log.LogAttrs(ctx, slog.LevelWarn, "mail.failed", attrs...)
 }

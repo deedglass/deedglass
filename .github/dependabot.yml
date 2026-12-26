@@ -8,7 +8,7 @@ updates:
     open-pull-requests-limit: 3
     groups: { go: { patterns: ["*"] } }
   - package-ecosystem: npm
-    directories: [/web, /docs-site, /sdk/typescript, /web/verify]
+    directories: [/web, /docs-site, /sdk/typescript, /web/verify, /deploy/mcpb]
     schedule: { interval: weekly }
     open-pull-requests-limit: 3
     groups: { npm: { patterns: ["*"] } }

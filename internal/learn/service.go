@@ -361,7 +361,7 @@ func (s *Service) computeStats(ctx context.Context, org ids.OrgID, q StatsQuery,
 	var enforced *policy.Compiled
 	if enforcedSrc != nil {
 		if enforced, err = s.compile(enforcedSrc); err != nil {
-			s.log().Warn("learn: the enforced version doesn't compile for stats; budgets left out", "org_id", org.String(), "err", err)
+			s.log().Warn("learn: the enforced version doesn't compile for stats; budgets left out", "org_id", org.String(), "err", httpx.LogSafeErr(err))
 		}
 	}
 	obj.Budgets = BudgetUses(counters, agents, enforced, loc)

@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/deedglass/deedglass/internal/httpx"
 	"github.com/deedglass/deedglass/internal/ids"
 )
 
@@ -122,7 +123,7 @@ func (s *Scheduler) TickOrg(ctx context.Context, org ids.OrgID, now time.Time) {
 			if err != nil {
 				_ = s.Store.FinishRun(context.WithoutCancel(ctx), org, "suggest", period, false, nil, err.Error(), s.now())
 				if ctx.Err() == nil {
-					s.log().Warn("learn: the daily suggest pass failed", "org_id", org.String(), "err", err)
+					s.log().Warn("learn: the daily suggest pass failed", "org_id", org.String(), "err", httpx.LogSafeErr(err))
 				}
 			} else {
 				_ = s.Store.FinishRun(ctx, org, "suggest", period, true, runStats(run), "", s.now())

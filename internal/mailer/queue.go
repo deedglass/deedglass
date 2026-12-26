@@ -8,6 +8,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/deedglass/deedglass/internal/httpx"
 )
 
 // Queue defaults.
@@ -180,8 +182,8 @@ func (q *Queue) Mailer() Mailer { return q.m }
 func (q *Queue) drop(kind, userID, requestID, reason string) {
 	q.dropped.Add(1)
 	q.log.LogAttrs(context.Background(), slog.LevelWarn, "mail.dropped",
-		slog.String("kind", kind), slog.String("user_id", userID), slog.String("request_id", requestID),
-		slog.String("reason", reason))
+		slog.String("kind", httpx.LogSafe(kind)), slog.String("user_id", httpx.LogSafe(userID)), slog.String("request_id", httpx.LogSafe(requestID)),
+		slog.String("reason", httpx.LogSafe(reason)))
 }
 
 // work runs jobs until the channel is closed and drained.

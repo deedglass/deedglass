@@ -406,10 +406,10 @@ func (d *doc) setKey(it *item, key, value string) error {
 	i := v.Line - 1
 	l := d.lines[i]
 	start := v.Column - 1
-	if start > len(l) {
+	if start < 0 || start >= len(l) {
 		return patchErr("%s of %q has no position", key, it.id)
 	}
-	end := start
+	var end int
 	switch {
 	case v.Style&yaml.DoubleQuotedStyle != 0 || v.Style&yaml.SingleQuotedStyle != 0:
 		q := l[start]

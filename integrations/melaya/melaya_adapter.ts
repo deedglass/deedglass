@@ -3,7 +3,6 @@
  * Provides pre-call policy checks, credential isolation, and WAL audit deeds.
  */
 
-import { Deedglass } from '@deedglass/sdk';
 import { governCall, deedglassName, type GovernOptions } from '@deedglass/sdk/adapters';
 
 export interface MelayaToolDefinition {

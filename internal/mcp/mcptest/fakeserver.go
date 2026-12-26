@@ -30,8 +30,12 @@ func FakeServer(mode string) {
 		if p := os.Getenv("FAKE_MCP_LOG"); p != "" {
 			f, err := os.OpenFile(p, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 			if err == nil {
-				f.WriteString(s + "\n")
-				f.Close()
+				if _, werr := f.WriteString(s + "\n"); werr != nil {
+					fmt.Fprintln(os.Stderr, werr)
+				}
+				if cerr := f.Close(); cerr != nil {
+					fmt.Fprintln(os.Stderr, cerr)
+				}
 			}
 		}
 	}

@@ -7,12 +7,12 @@ import { api, ApiError } from '../lib/api.ts';
 import { relTime } from '../lib/chips.ts';
 import { copy, fill } from '../lib/copy.ts';
 import { policiesCopy as c } from '../lib/copy-policies.ts';
-import { h, icon, maybe, replace, type Child } from '../lib/dom.ts';
+import { h, icon, maybe, replace } from '../lib/dom.ts';
 import { dateTime, number } from '../lib/format.ts';
 import { diffLines } from '../lib/linediff.ts';
 import {
-  authorName, dirty, setPeople, dryRunInput, enforceTitle, hasDefaultAllow, headerLine, shadowEvidence, shortVersionHash, sourceBytes, statusLabel, statusOf,
-  MAX_SOURCE_BYTES, type ActiveSet, type Policy, type PolicyDecision, type PolicyStatus, type PolicyVersion, type TestResult,
+  authorName, dirty, setPeople, dryRunInput, hasDefaultAllow, headerLine, shadowEvidence, shortVersionHash, sourceBytes, statusLabel, statusOf,
+  MAX_SOURCE_BYTES, type Policy, type PolicyDecision, type PolicyStatus, type PolicyVersion, type TestResult,
 } from '../lib/models/policy.ts';
 import { atLeast, get } from '../lib/state.ts';
 import { stream } from '../lib/stream.ts';
@@ -22,7 +22,7 @@ import { segmented } from './components.ts';
 import { lineDiffView } from './linediffview.ts';
 import { mountReplay, type ReplayTab } from './replay.ts';
 import { announce } from './shell.ts';
-import { openSheet, type Overlay } from './overlay.ts';
+import { openSheet } from './overlay.ts';
 import { mountLintedEditor, type LintedEditor } from './policyeditor.ts';
 import { emptyState, errorState, notFound, skeleton } from './screens.ts';
 import { wireTable } from './table.ts';

@@ -4,6 +4,7 @@ package setup
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -94,18 +95,17 @@ func (p *ProcRunner) StartServe(_ context.Context, extra map[string]string, logP
 	if err != nil {
 		return 0, err
 	}
-	defer f.Close()
 	cmd := exec.Command(exe, "serve")
 	cmd.Dir = p.Dir
 	cmd.Env = baseEnv(extra)
 	cmd.Stdout, cmd.Stderr = f, f
 	cmd.SysProcAttr = detachAttr()
 	if err := cmd.Start(); err != nil {
-		return 0, err
+		return 0, errors.Join(err, f.Close())
 	}
 	pid := cmd.Process.Pid
 	_ = cmd.Process.Release()
-	return pid, nil
+	return pid, f.Close()
 }
 
 func (p *ProcRunner) Alive(pid int) bool {

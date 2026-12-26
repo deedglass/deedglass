@@ -35,16 +35,6 @@ const LIVE_ROWS = 20;
 const POLL_MS = 5_000;
 const SETTLE_MS = 3_000; // a refetch this long after activity (the server caches 10 s)
 
-function tilesSkeleton(): HTMLElement {
-  const t = () => h('div', { class: 'tile', 'aria-hidden': 'true' }, h('span', { class: 'skel skel-line w-16' }), h('span', { class: 'skel skel-metric' }), h('span', { class: 'skel skel-line w-32' }));
-  return h('div', { class: 'tiles' }, t(), t(), t(), t());
-}
-
-function skeleton(): HTMLElement {
-  const block = (rows: number) => h('div', { class: 'card card-pad', 'aria-hidden': 'true' }, ...Array.from({ length: rows }, () => h('span', { class: 'skel skel-line skel-gap' })));
-  return h('div', { class: 'ov' }, tilesSkeleton(), h('div', { class: 'ov-grid' }, h('div', { class: 'ov-main' }, block(4)), h('div', { class: 'ov-side' }, block(4))));
-}
-
 function windowFromURL(): Window {
   return new URLSearchParams(location.search).get('window') === '7d' ? '7d' : '24h';
 }

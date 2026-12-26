@@ -92,9 +92,9 @@ func writePrivate(path string, b []byte) error {
 		return err
 	}
 	if _, err := f.Write(b); err != nil {
-		f.Close()
-		os.Remove(tmp)
-		return err
+		cerr := f.Close()
+		_ = os.Remove(tmp)
+		return errors.Join(err, cerr)
 	}
 	if err := f.Close(); err != nil {
 		os.Remove(tmp)

@@ -25,7 +25,13 @@ export function bidiSafe(v: string): string {
 export function append(parent: Node, children: readonly Child[]): void {
   for (const c of children) {
     if (c === null || c === undefined || c === false) continue;
-    parent.appendChild(typeof c === 'string' || typeof c === 'number' ? document.createTextNode(bidiSafe(String(c))) : c);
+    if (typeof c === 'string' || typeof c === 'number') {
+      parent.appendChild(document.createTextNode(bidiSafe(String(c))));
+      continue;
+    }
+    if (typeof c === 'object' && c instanceof Node) {
+      parent.appendChild(c);
+    }
   }
 }
 

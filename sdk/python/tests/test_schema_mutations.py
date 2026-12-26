@@ -166,7 +166,8 @@ def test_key_set_refusals() -> None:
     assert refused(lambda d: d["keys"][0]["jwk"].update(use="enc")) == "seal_key_rejected"
     assert refused(lambda d: d["keys"][0].update(status="retired")) == "seal_key_rejected"
     assert refused(lambda d: d["keys"][0].update(activated_at="x")) == "schema_invalid"
-    assert refused(lambda d: d["keys"].append(copy.deepcopy(d["keys"][0]))) == "seal_key_rejected"
+    append_code = refused(lambda d: d["keys"].append(copy.deepcopy(d["keys"][0])))
+    assert append_code == "seal_key_rejected"
     assert refused(lambda d: d["keys"][0].update(id="sk_x")) == "schema_invalid"
     assert refused(lambda d: d["keys"][0].update(jwk=None)) == "schema_invalid"
     with pytest.raises(VerifyError):

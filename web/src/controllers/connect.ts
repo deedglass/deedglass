@@ -421,7 +421,6 @@ export function mountConnect(): void {
       },
     });
     m.open = { id: t.id, ov, pill, note };
-    pill = m.open.pill;
   };
 
   void load(true);

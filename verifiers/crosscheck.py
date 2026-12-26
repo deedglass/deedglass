@@ -145,13 +145,15 @@ def make_cases(repo: str, tmp: str) -> list[Case]:
             (f"v{v} (bundle's own keys)", bundle, None, False, False),
             (f"v{v} (bundle's own keys) --strict", bundle, None, True, False),
         ]
-        raw = open(bundle, "rb").read()
+        with open(bundle, "rb") as bf:
+            raw = bf.read()
         for label, data in (
             ("gzip-byte-flipped", raw[:200] + bytes([raw[200] ^ 0x01]) + raw[201:]),
             ("gzip-truncated", raw[: len(raw) // 2]),
         ):
             p = os.path.join(tmp, f"{v}-{label}.tar.gz")
-            open(p, "wb").write(data)
+            with open(p, "wb") as tf:
+                tf.write(data)
             cases.append((f"v{v} {label}", p, keys, True, True))
         es, mtime = read_entries(bundle)
         for label, fn in TAMPER.items():
@@ -159,10 +161,12 @@ def make_cases(repo: str, tmp: str) -> list[Case]:
             write_bundle(fn(es), mtime, p)
             cases.append((f"v{v} {label}", p, keys, True, False))
         # A key set without the key that seals deeds 11 and 12 and the manifest.
-        ks = json.loads(open(keys, "rb").read())
+        with open(keys, "rb") as kf:
+            ks = json.loads(kf.read())
         ks["keys"] = [k for k in ks["keys"] if k["status"] != "active"]
         p = os.path.join(tmp, f"{v}-keys-without-b.json")
-        open(p, "w").write(json.dumps(ks))
+        with open(p, "w") as pf:
+            pf.write(json.dumps(ks))
         cases.append((f"v{v} keys without the active key", bundle, p, True, False))
     cases += stamped_cases(repo, tmp)
     return cases
@@ -205,7 +209,8 @@ def vector_cases(repo: str) -> list[Case]:
     cases: list[Case] = []
     for sub, default in (("", "keys/test-keys.json"), ("v2", "keys.json")):
         d = os.path.join(root, sub)
-        exp = json.load(open(os.path.join(d, "expected.json")))
+        with open(os.path.join(d, "expected.json")) as ef:
+            exp = json.load(ef)
         for rel, e in sorted(exp.items()):
             local = rel[len(sub) + 1:] if sub and rel.startswith(sub + "/") else rel
             if local.endswith(".cose"):
