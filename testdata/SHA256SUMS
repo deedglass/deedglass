@@ -364,3 +364,6 @@ a3fe6a589b73fea424c13680e193df41e48de7e61504e1598c06d7c6d6cca58e  release-bundle
 6fc40cf883c980cb2ee7f4a09721abeca85f1b1cdb8fe32287ee8dc6a0f2a2fb  release-bundles/0.15.0/bundle.tar.gz
 90f02c543bdb458f05edcd0f71abf6e12527c9586d03cd733d252f701c9a31a5  release-bundles/0.15.0/keys.json
 8bbe49d819e6e215dccab9b835cc211f4220d9c57ec9e4abe2960818831faf8f  release-bundles/0.15.0/origin.json
+6a9c879a6fb707cd8049479f5cd86f9554f0df3bbad1450db5f6174f487bc523  release-bundles/0.16.0/bundle.tar.gz
+90f02c543bdb458f05edcd0f71abf6e12527c9586d03cd733d252f701c9a31a5  release-bundles/0.16.0/keys.json
+1a96befb42d9f041e341699e72d071cac49210b8435ff7e50f79479d4b6ce705  release-bundles/0.16.0/origin.json
