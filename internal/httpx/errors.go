@@ -155,7 +155,7 @@ type CatalogEntry struct {
 }
 
 var catalog = []CatalogEntry{
-	{CodeInvalidAPIKey, 401, TypeAuthentication, "The API key isn't valid. Check that you copied all of it (it starts with dg_live_ or dg_test_), or create a new one in Console › Agents.", "", "contract"},
+	{CodeInvalidAPIKey, 401, TypeAuthentication, "The API key isn't valid. Check that you copied all of it (it starts with dg_live_ or dg_test_), or create a new one in Console › Agents (or Settings › API keys for org admin keys).", "", "contract"},
 	{CodeAPIKeyRevoked, 401, TypeAuthentication, "The API key has been revoked. Create a new key in Console › Agents.", "", "contract"},
 	{CodeAPIKeyExpired, 401, TypeAuthentication, "The API key expired after it was rolled. Use the new key, or create one in Console › Agents.",
 		"The API key expired at {time} UTC after it was rolled. Use the new key, or create one in Console › Agents.", "contract"},
