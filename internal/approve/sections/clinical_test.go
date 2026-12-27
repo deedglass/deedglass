@@ -187,6 +187,43 @@ func TestBuildClinicalBreakGlass(t *testing.T) {
 	}
 }
 
+func TestBuildClinicalEHRDeepLinkEscaping(t *testing.T) {
+	// CH-05: Ensure patient and resource IDs are path-escaped in EHRDeepLink.
+	args := `{
+		"resource_type": "MedicationRequest",
+		"resource": {
+			"resourceType": "MedicationRequest",
+			"id": "rx/101?debug=1",
+			"subject": {"reference": "Patient/kmc 42#frag"}
+		}
+	}`
+	in := gate.ApprovalInput{
+		Subject: gate.Subject{
+			Tool:          "fhir.create",
+			ConnectorType: "fhir",
+		},
+		Args: json.RawMessage(args),
+		Request: policy.RequestFacts{
+			FHIR: policy.FHIRFacts{
+				ResourceType: "MedicationRequest",
+				Interaction:  "create",
+			},
+		},
+	}
+	raw, err := BuildClinical(in)
+	if err != nil {
+		t.Fatalf("BuildClinical error: %v", err)
+	}
+	var p ClinicalPreview
+	if err := json.Unmarshal(raw, &p); err != nil {
+		t.Fatalf("Unmarshal error: %v", err)
+	}
+	want := "/ehr/patient/kmc%2042%23frag/MedicationRequest/rx%2F101%3Fdebug=1"
+	if p.EHRDeepLink != want {
+		t.Errorf("EHRDeepLink = %q; want %q", p.EHRDeepLink, want)
+	}
+}
+
 func TestBuildClinicalObservationAndClaim(t *testing.T) {
 	obsArgs := `{
 		"resource_type": "Observation",
