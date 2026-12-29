@@ -130,3 +130,30 @@ func TestBreakGlassQueue(t *testing.T) {
 		t.Fatal("digest missing reviewer notes")
 	}
 }
+
+func TestBreakGlassQueueNormalization(t *testing.T) {
+	q := NewBreakGlassQueue()
+	item := &BreakGlassReview{
+		ActionID:        "act_norm_1",
+		EmergencyReason: "   \t\n  ",
+	}
+	if err := q.Enqueue(item); err != nil {
+		t.Fatalf("enqueue failed: %v", err)
+	}
+	if item.EmergencyReason != "Emergency clinical override" {
+		t.Fatalf("expected default emergency reason for whitespace-only input, got %q", item.EmergencyReason)
+	}
+
+	closed, err := q.CloseReview(CloseReviewInput{
+		ReviewID:        item.ID,
+		Reviewer:        "dr.rao@kmc.edu",
+		Reason:          "Verified emergency override",
+		ReviewLatencyMs: -250,
+	})
+	if err != nil {
+		t.Fatalf("close failed: %v", err)
+	}
+	if closed.ReviewLatencyMs != 0 {
+		t.Fatalf("expected negative latency clamped to 0, got %d", closed.ReviewLatencyMs)
+	}
+}

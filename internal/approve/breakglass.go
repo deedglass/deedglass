@@ -68,6 +68,7 @@ func (q *BreakGlassQueue) Enqueue(item *BreakGlassReview) error {
 	if item.RuleID == "" {
 		item.RuleID = "break-glass"
 	}
+	item.EmergencyReason = strings.TrimSpace(item.EmergencyReason)
 	if item.EmergencyReason == "" {
 		item.EmergencyReason = "Emergency clinical override"
 	}
@@ -116,6 +117,9 @@ func (q *BreakGlassQueue) CloseReview(in CloseReviewInput) (*BreakGlassReview, e
 		return nil, fmt.Errorf("breakglass: review %q is already closed", in.ReviewID)
 	}
 
+	if in.ReviewLatencyMs < 0 {
+		in.ReviewLatencyMs = 0
+	}
 	now := time.Now().UTC()
 	item.ClosedAt = &now
 	item.ReviewedBy = reviewer
