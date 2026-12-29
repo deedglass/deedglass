@@ -157,3 +157,17 @@ func TestBreakGlassQueueNormalization(t *testing.T) {
 		t.Fatalf("expected negative latency clamped to 0, got %d", closed.ReviewLatencyMs)
 	}
 }
+
+func TestFormatWeeklyDigestUTC(t *testing.T) {
+	ist := time.FixedZone("IST", 5*3600+30*60)
+	start := time.Date(2026, 12, 29, 10, 0, 0, 0, ist) // 04:30 UTC
+	end := time.Date(2026, 12, 29, 18, 0, 0, 0, ist)   // 12:30 UTC
+
+	report := FormatWeeklyDigest(WeeklyDigest{
+		WindowStart: start,
+		WindowEnd:   end,
+	})
+	if !strings.Contains(report, "**Window:** 2026-12-29 04:30 to 2026-12-29 12:30 (UTC)") {
+		t.Fatalf("expected UTC-normalized window in digest, got:\n%s", report)
+	}
+}

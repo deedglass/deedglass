@@ -233,7 +233,7 @@ func (q *BreakGlassQueue) GenerateWeeklyDigest(org ids.OrgID, windowStart, windo
 func FormatWeeklyDigest(d WeeklyDigest) string {
 	var b strings.Builder
 	b.WriteString("# Emergency Break-Glass Weekly Clinical Audit Digest (CH-07)\n\n")
-	b.WriteString(fmt.Sprintf("**Window:** %s to %s (UTC)\n", d.WindowStart.Format("2006-01-02 15:04"), d.WindowEnd.Format("2006-01-02 15:04")))
+	b.WriteString(fmt.Sprintf("**Window:** %s to %s (UTC)\n", d.WindowStart.UTC().Format("2006-01-02 15:04"), d.WindowEnd.UTC().Format("2006-01-02 15:04")))
 	b.WriteString(fmt.Sprintf("**Total Emergency Overrides:** %d\n", d.TotalBreakGlass))
 	b.WriteString(fmt.Sprintf("**Pending Post-Hoc Reviews:** %d\n", d.PendingReviews))
 	b.WriteString(fmt.Sprintf("**Closed Reviews:** %d\n", d.ClosedReviews))
