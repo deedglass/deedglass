@@ -229,8 +229,15 @@ func verifyClaimDetails(claim map[string]any, result *VerifyResult) {
 
 			// Item net amount.
 			if net, ok := item["net"].(map[string]any); ok {
+				if itemCur, _ := net["currency"].(string); itemCur != "" && !strings.EqualFold(itemCur, "INR") {
+					result.Errors = append(result.Errors, fmt.Sprintf("item[%d] invalid net currency %q; NHCX requires INR", i, itemCur))
+				}
 				if itemAmt, ok := parseMinorAmount(net["value"]); ok {
-					computedTotal += itemAmt
+					if itemAmt < 0 {
+						result.Errors = append(result.Errors, fmt.Sprintf("item[%d] has negative net amount", i))
+					} else {
+						computedTotal += itemAmt
+					}
 				}
 			} else if unitPrice, ok := item["unitPrice"].(map[string]any); ok {
 				qtyVal := 1.0
