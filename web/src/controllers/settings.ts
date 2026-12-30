@@ -8,7 +8,7 @@ import { api, ApiError, API_VERSION, list } from '../lib/api.ts';
 import { hashChip, idChip, relTime } from '../lib/chips.ts';
 import { copy, fill } from '../lib/copy.ts';
 import { settingsCopy } from '../lib/copy-settings.ts';
-import { h, icon, maybe, replace, type Child } from '../lib/dom.ts';
+import { h, icon, maybe, replace, text, type Child } from '../lib/dom.ts';
 import { date } from '../lib/format.ts';
 import { SETTINGS_SECTIONS } from '../lib/nav.ts';
 import {
@@ -110,7 +110,13 @@ function showError(root: ParentNode, id: string, msg: string | null): void {
   const i = root.querySelector<HTMLElement>(`#${id}`);
   if (e) {
     e.hidden = !msg;
-    replace(e, ...(msg ? [icon('circle-alert', 16), h('span', null, msg)] : []));
+    if (msg) {
+      const msgEl = h('span');
+      replace(e, icon('circle-alert', 16), msgEl);
+      text(msgEl, msg);
+    } else {
+      replace(e);
+    }
   }
   if (i) {
     i.setAttribute('aria-invalid', msg ? 'true' : 'false');

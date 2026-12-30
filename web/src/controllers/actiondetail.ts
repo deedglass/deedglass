@@ -12,7 +12,7 @@ import { diffModel, keyText, MASK, type DiffModel, type DiffRow } from '../lib/d
 import { liveCopy as lc } from '../lib/copy-live.ts';
 import { verifyCommand } from '../lib/live.ts';
 import { phiOn } from '../lib/phi.ts';
-import { bidiSafe, h, icon, maybe, type Child } from '../lib/dom.ts';
+import { bidiSafe, h, icon, maybe, text, type Child } from '../lib/dom.ts';
 import { decisionOf } from '../lib/filters.ts';
 import { date, dateTime, duration, number, plural, shortId, time } from '../lib/format.ts';
 import { actionSentence, countersignedCount, minutesUntil } from '../lib/sentences.ts';
@@ -265,7 +265,9 @@ function openUndo(a: ActionDetail): void {
       p = await api<UndoPreview>('POST', `/v1/actions/${a.id}/undo/preview`);
     } catch (e) {
       const err = e as ApiError & { checks?: unknown };
-      busy.replaceWith(h('p', { class: 'error' }, icon('circle-alert', 16), err.message));
+      const msgEl = h('span');
+      busy.replaceWith(h('p', { class: 'error' }, icon('circle-alert', 16), msgEl));
+      text(msgEl, err.message);
       return;
     }
     const checks = h('ul', { class: 'reasons' }, ...p.checks.map((c) => {

@@ -211,8 +211,12 @@ func (r *Resend) Send(ctx context.Context, m Message) error {
 // failed logs "mail.failed" with ids and the status only.
 func (r *Resend) failed(ctx context.Context, m Message, a attempt, n int, reason string) {
 	attrs := []slog.Attr{
-		slog.String("kind", m.Kind), slog.String("user_id", m.UserID), slog.String("request_id", m.RequestID),
-		slog.Int("status", a.status), slog.Int("attempts", n), slog.String("reason", reason),
+		slog.String("kind", httpx.LogSafe(m.Kind)),
+		slog.String("user_id", httpx.LogSafe(m.UserID)),
+		slog.String("request_id", httpx.LogSafe(m.RequestID)),
+		slog.Int("status", a.status),
+		slog.Int("attempts", n),
+		slog.String("reason", httpx.LogSafe(reason)),
 	}
 	if a.name != "" {
 		attrs = append(attrs, slog.String("resend_error", httpx.LogSafe(a.name)))

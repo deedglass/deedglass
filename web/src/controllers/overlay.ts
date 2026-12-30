@@ -4,7 +4,7 @@
 // page is inert. Positioning is computed in JS for every engine.
 
 import { copy, fill } from '../lib/copy.ts';
-import { h, icon, type Child } from '../lib/dom.ts';
+import { h, icon, text, type Child } from '../lib/dom.ts';
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
@@ -155,7 +155,9 @@ export function confirmTyped(o: ConfirmOptions): Overlay {
       await o.onConfirm(reason?.value.trim() ?? '');
       ov.close();
     } catch (e) {
-      err.replaceChildren(icon('circle-alert', 16), h('span', null, e instanceof Error ? e.message : String(e)));
+      const msgEl = h('span');
+      err.replaceChildren(icon('circle-alert', 16), msgEl);
+      text(msgEl, e instanceof Error ? e.message : String(e));
       err.hidden = false;
       go.removeAttribute('aria-busy');
       ready();

@@ -8,7 +8,7 @@ import { api, ApiError } from '../lib/api.ts';
 import { relTime } from '../lib/chips.ts';
 import { fill } from '../lib/copy.ts';
 import { policiesCopy } from '../lib/copy-policies.ts';
-import { h, icon, replace, type Child } from '../lib/dom.ts';
+import { h, icon, replace, text, type Child } from '../lib/dom.ts';
 import { duration, number, shortId } from '../lib/format.ts';
 import {
   baselineLabel, cancelledText, clampPercent, driftLine, humanOutcomeLine, isActive, POLL_MS, progressText, requestBody, ruleChangesSorted, rulesOf,
@@ -113,11 +113,19 @@ export function mountReplay(panel: HTMLElement, ctx: ReplayContext): ReplayTab {
       fieldError(e.message);
       return;
     }
-    replace(out, h('div', { class: 'banner rp-alert', role: 'alert' }, icon('circle-alert', 16), h('div', { class: 'body' }, h('p', null, e instanceof Error ? e.message : String(e)))));
+    const msgEl = h('p');
+    replace(out, h('div', { class: 'banner rp-alert', role: 'alert' }, icon('circle-alert', 16), h('div', { class: 'body' }, msgEl)));
+    text(msgEl, e instanceof Error ? e.message : String(e));
   };
   const fieldError = (msg: string | null) => {
     customErr.hidden = !msg;
-    replace(customErr, ...(msg ? [icon('circle-alert', 16), msg] : []));
+    if (msg) {
+      const msgEl = h('span');
+      replace(customErr, icon('circle-alert', 16), msgEl);
+      text(msgEl, msg);
+    } else {
+      replace(customErr);
+    }
     for (const el of [from, to]) {
       if (msg) { el.setAttribute('aria-invalid', 'true'); el.setAttribute('aria-describedby', 'rp-custom-e rp-custom-help'); }
       else { el.removeAttribute('aria-invalid'); el.setAttribute('aria-describedby', 'rp-custom-help'); }

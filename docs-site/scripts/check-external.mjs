@@ -27,14 +27,23 @@ for (const [, , s] of pages) for (const m of s.matchAll(/\shref="(https?:\/\/[^"
   urls.add(u);
 }
 const now = Date.now();
+const safeStatus = (raw) => {
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 100 && n <= 599 ? Math.trunc(n) : 0;
+};
+const safeAt = (raw) => {
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? Math.trunc(n) : 0;
+};
+
 async function probe(u) {
   const c = cache[u];
-  if (c && now - c.at < 24 * 3600e3) return c.status;
+  if (c && now - safeAt(c.at) < 24 * 3600e3) return safeStatus(c.status);
   let status = 0;
   for (const method of ['HEAD', 'GET']) {
     try {
       const r = await fetch(u, { method, redirect: 'follow', signal: AbortSignal.timeout(10_000), headers: { 'User-Agent': 'deedglass-docs-linkcheck/1.0' } });
-      status = r.status;
+      status = safeStatus(r.status);
       if (r.ok) break;
     } catch {
       status = 0;
@@ -53,8 +62,14 @@ await Promise.all(Array.from({ length: 4 }, async () => {
     if (!(st >= 200 && st < 400) && !allow.has(u)) fails.push(`${u} → ${st || 'no answer'}`);
   }
 }));
+const sanitizedCache = {};
+for (const [k, v] of Object.entries(cache)) {
+  if (/^https?:\/\//.test(k) && v && typeof v === 'object') {
+    sanitizedCache[k] = { status: safeStatus(v.status), at: safeAt(v.at) };
+  }
+}
 mkdirSync(join(site, '.cache'), { recursive: true });
-writeFileSync(cacheFile, JSON.stringify(cache, null, 1));
+writeFileSync(cacheFile, JSON.stringify(sanitizedCache, null, 1));
 if (fails.length) {
   for (const f of fails) console.error('✕ ' + f);
   console.error('  Next: fix the link, or add it to external-allow.txt with a reason.');

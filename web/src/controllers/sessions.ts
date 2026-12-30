@@ -7,7 +7,7 @@ import { api, ApiError } from '../lib/api.ts';
 import { idChip, relTime } from '../lib/chips.ts';
 import { fill } from '../lib/copy.ts';
 import { sessionsCopy as c } from '../lib/copy-sessions.ts';
-import { h, icon, maybe, replace, type Child } from '../lib/dom.ts';
+import { h, icon, maybe, replace, text, type Child } from '../lib/dom.ts';
 import { number, time } from '../lib/format.ts';
 import { atLeast, get } from '../lib/state.ts';
 import { openSheet } from './overlay.ts';
@@ -123,7 +123,9 @@ function undoSheet(s: Session, pv: Preview): void {
       location.reload();
     } catch (e) {
       err.hidden = false;
-      replace(err, icon('circle-alert', 16), (e as Error).message);
+      const msgEl = h('span');
+      replace(err, icon('circle-alert', 16), msgEl);
+      text(msgEl, (e as Error).message);
       go.disabled = false;
     }
   });
@@ -195,7 +197,9 @@ function startSheet(onDone: (id: string) => void): void {
       onDone(s.id);
     } catch (e) {
       err.hidden = false;
-      replace(err, icon('circle-alert', 16), (e as Error).message);
+      const msgEl = h('span');
+      replace(err, icon('circle-alert', 16), msgEl);
+      text(msgEl, (e as Error).message);
       go.disabled = false;
     }
   });

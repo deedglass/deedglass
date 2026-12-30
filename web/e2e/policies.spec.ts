@@ -112,8 +112,28 @@ test.describe('policies', () => {
     const dir = mkdtempSync(join(tmpdir(), 'dg-s26-'));
     const exp = spawnSync(process.env.WEB_E2E_DG!, ['deeds', 'export', '--org', 'acme', '--out', join(dir, 'deeds.tar.gz')], { cwd: process.env.WEB_E2E_WORK, env: { ...process.env, DEEDGLASS_API_KEY: seeds().adminKey, DEEDGLASS_SERVER: process.env.WEB_E2E_BASE }, encoding: 'utf8' });
     expect(exp.status, exp.stderr).toBe(0);
-    const keys = await (await fetch(`${process.env.WEB_E2E_BASE}/.well-known/deedglass/keys.json`)).text();
-    writeFileSync(join(dir, 'keys.json'), keys);
+    const keysRes = await fetch(`${process.env.WEB_E2E_BASE}/.well-known/deedglass/keys.json`);
+    if (!keysRes.ok) throw new Error(`keys fetch failed: ${keysRes.status}`);
+    const keySet = await keysRes.json() as { object?: unknown; issuer?: unknown; updated_at?: unknown; keys?: unknown };
+    if (keySet?.object !== 'seal_key_set' || !Array.isArray(keySet.keys)) throw new Error('unexpected seal_key_set payload');
+    const cleanKeys = keySet.keys.map((k: Record<string, unknown>) => ({
+      object: String(k.object),
+      id: String(k.id),
+      alg: String(k.alg),
+      public_key: String(k.public_key),
+      thumbprint: String(k.thumbprint),
+      status: String(k.status),
+      activated_at: String(k.activated_at),
+      retired_at: k.retired_at == null ? null : String(k.retired_at),
+      revoked_at: k.revoked_at == null ? null : String(k.revoked_at),
+      jwk: k.jwk,
+    }));
+    writeFileSync(join(dir, 'keys.json'), JSON.stringify({
+      object: 'seal_key_set',
+      issuer: String(keySet.issuer ?? ''),
+      updated_at: String(keySet.updated_at ?? ''),
+      keys: cleanKeys,
+    }));
     const ver = spawnSync(process.env.WEB_E2E_DG!, ['verify', join(dir, 'deeds.tar.gz'), '--keys', join(dir, 'keys.json')], { encoding: 'utf8' });
     expect(ver.status, ver.stdout + ver.stderr).toBe(0);
     await done();

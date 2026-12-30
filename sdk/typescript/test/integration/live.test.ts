@@ -108,9 +108,15 @@ live('@deedglass/sdk against a real Deedglass', () => {
     const files = readdirSync(repo('testdata/intents/valid'));
     for (const f of files) {
       const v = JSON.parse(readText('testdata/intents/valid/' + f)) as { sign: { tool: string; args: string; on_behalf_of?: string; session?: string } };
+      if (typeof v.sign?.tool !== 'string' || /[\r\n]/.test(v.sign.tool)) throw new Error(`invalid fixture tool in ${f}`);
+      const obo = v.sign.on_behalf_of;
+      const ses = v.sign.session;
+      if (obo !== undefined && /[\r\n]/.test(obo)) throw new Error(`invalid fixture on_behalf_of in ${f}`);
+      if (ses !== undefined && /[\r\n]/.test(ses)) throw new Error(`invalid fixture session in ${f}`);
+      const verifyUrl = new URL('/v1/intents/verify', server!);
       const args = JSON.parse(v.sign.args);
-      const s = await signIntent({ key: { privateKeyPem: pem }, org: w.org.id, agent: w.agent!.id, tool: v.sign.tool, args, ...(v.sign.on_behalf_of ? { onBehalfOf: v.sign.on_behalf_of } : {}), ...(v.sign.session ? { session: v.sign.session } : {}) });
-      const r = await fetch(server + '/v1/intents/verify', {
+      const s = await signIntent({ key: { privateKeyPem: pem }, org: w.org.id, agent: w.agent!.id, tool: v.sign.tool, args, ...(obo ? { onBehalfOf: obo } : {}), ...(ses ? { session: ses } : {}) });
+      const r = await fetch(verifyUrl, {
         method: 'POST',
         headers: {
           Authorization: 'Bearer ' + process.env.DEEDGLASS_API_KEY,
@@ -118,8 +124,8 @@ live('@deedglass/sdk against a real Deedglass', () => {
           'Deedglass-Version': '2026-10-01',
           'Deedglass-Intent': s.header,
           'Idempotency-Key': crypto.randomUUID(),
-          ...(v.sign.on_behalf_of ? { 'Deedglass-On-Behalf-Of': v.sign.on_behalf_of } : {}),
-          ...(v.sign.session ? { 'Deedglass-Session': v.sign.session } : {}),
+          ...(obo ? { 'Deedglass-On-Behalf-Of': obo } : {}),
+          ...(ses ? { 'Deedglass-Session': ses } : {}),
         },
         body: JSON.stringify({ tool: v.sign.tool, args }),
       });

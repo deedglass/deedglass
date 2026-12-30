@@ -7,7 +7,7 @@ import { api, ApiError, API_VERSION } from '../lib/api.ts';
 import { hashChip, idChip, relTime } from '../lib/chips.ts';
 import { copy, fill } from '../lib/copy.ts';
 import { deedSummary } from '../lib/deedview.ts';
-import { h, icon, maybe, replace } from '../lib/dom.ts';
+import { h, icon, maybe, replace, text } from '../lib/dom.ts';
 import { number } from '../lib/format.ts';
 import { get } from '../lib/state.ts';
 import { stream } from '../lib/stream.ts';
@@ -35,7 +35,9 @@ export function chainBanner(): { el: HTMLElement; load: () => Promise<void> } {
       const c = await api<LedgerCheck>('GET', '/v1/ledger/check', { query: { 'issued_at[gte]': new Date(Date.now() - 86_400_000).toISOString() } });
       replace(body, ...chainView(c));
     } catch (e) {
-      replace(body, h('p', { class: 't-2' }, fill(copy.overview.chainError, { message: (e as Error).message })));
+      const msgEl = h('p', { class: 't-2' });
+      replace(body, msgEl);
+      text(msgEl, fill(copy.overview.chainError, { message: (e as Error).message }));
     }
   };
   return { el, load };
@@ -93,7 +95,9 @@ export function exportSheet(preset?: { from?: string; to?: string } | Event): vo
       showCmd(name);
     } catch (e) {
       err.hidden = false;
-      replace(err, icon('circle-alert', 16), (e as Error).message);
+      const msgEl = h('span');
+      replace(err, icon('circle-alert', 16), msgEl);
+      text(msgEl, (e as Error).message);
     } finally {
       go.disabled = false;
       go.removeAttribute('aria-busy');

@@ -154,7 +154,7 @@ func (d DB) Enqueue(ctx context.Context, org ids.OrgID, action string, runAfter 
 		return err
 	}
 	return d.DB.OrgTx(ctx, org, func(ctx context.Context, tx pgx.Tx) error {
-		return store.EnqueueJob(ctx, tx, org, aid, JobKind, runAfter, maxAttempts)
+		return store.EnqueueLatestJob(ctx, tx, org, aid, JobKind, runAfter, maxAttempts)
 	})
 }
 
@@ -169,6 +169,6 @@ func (d DB) EnqueueIfCard(ctx context.Context, org ids.OrgID, action string, run
 		if err != nil || !ok {
 			return err
 		}
-		return store.EnqueueJob(ctx, tx, org, aid, JobKind, runAfter, maxAttempts)
+		return store.EnqueueLatestJob(ctx, tx, org, aid, JobKind, runAfter, maxAttempts)
 	})
 }

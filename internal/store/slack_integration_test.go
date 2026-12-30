@@ -172,4 +172,62 @@ func TestSlackApprovalsStore(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+
+	// Leased notify_update + concurrent EnqueueLatestJob (e.g. EventDeedSealed while UpdateJob runs):
+	// the rerun marker survives instead of being dropped by ON CONFLICT DO NOTHING.
+	due := time.Now().UTC().Add(-time.Second)
+	if err := e.DB.OrgTx(ctx, a.ID, func(ctx context.Context, tx pgx.Tx) error {
+		return store.EnqueueLatestJob(ctx, tx, a.ID, a.Action, "notify_update", due, 4)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	claimed, err := e.DB.ClaimWitnessJobs(ctx, "test-worker", 10, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var jobID int64
+	for _, j := range claimed {
+		if j.ActionID == a.Action && j.Kind == "notify_update" {
+			jobID = j.ID
+		}
+	}
+	if jobID == 0 {
+		t.Fatal("notify_update job was not claimed")
+	}
+	// Concurrent event arrives before CompleteJob runs.
+	rerunAt := time.Now().UTC().Add(-100 * time.Millisecond)
+	if err := e.DB.OrgTx(ctx, a.ID, func(ctx context.Context, tx pgx.Tx) error {
+		return store.EnqueueLatestJob(ctx, tx, a.ID, a.Action, "notify_update", rerunAt, 4)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.DB.OrgTx(ctx, a.ID, func(ctx context.Context, tx pgx.Tx) error {
+		row, err := store.GetJob(ctx, tx, a.ID, jobID)
+		if err != nil {
+			return err
+		}
+		rr, ok := row.Rerun()
+		if !ok {
+			t.Fatalf("expected rerun flag on leased job, got payload %s", string(row.Payload))
+		}
+		return store.RerunJob(ctx, tx, a.ID, jobID, rr.RunAfter, rr.MaxAttempts)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	reclaimed, err := e.DB.ClaimWitnessJobs(ctx, "test-worker-2", 10, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, j := range reclaimed {
+		if j.ID == jobID {
+			found = true
+			if j.Attempts != 1 {
+				t.Fatalf("reclaimed attempts = %d, want 1", j.Attempts)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("rescheduled notify_update job was not re-claimed")
+	}
 }

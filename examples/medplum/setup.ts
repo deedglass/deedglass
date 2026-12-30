@@ -105,10 +105,18 @@ const agent = await call(server, 'POST', '/v1/agents', { name: 'charting-agent' 
 const key = await call(server, 'POST', `/v1/agents/${agent.id}/keys`, {}, adminKey);
 console.log(`✓ Deedglass · connector medplum (${connector.id}) · ${witnessDSN ? 'Proven on' : 'Checked only'} · agent charting-agent (${agent.id})`);
 
+function safeEnvToken(label: string, raw: unknown): string {
+  const val = typeof raw === 'string' ? raw.trim() : '';
+  if (!/^[A-Za-z0-9._-]+$/.test(val)) {
+    throw new Error(`unexpected characters in ${label}`);
+  }
+  return val;
+}
+
 const here = dirname(fileURLToPath(import.meta.url));
 writeFileSync(join(here, '.env.keys'), [
-  `DEEDGLASS_AGENT_KEY=${key.secret}`,
-  `MEDPLUM_PATIENT_ID=${patient.id}`,
-  `MEDPLUM_CLIENT_ID=${client.id}`,
+  `DEEDGLASS_AGENT_KEY=${safeEnvToken('DEEDGLASS_AGENT_KEY', key.secret)}`,
+  `MEDPLUM_PATIENT_ID=${safeEnvToken('MEDPLUM_PATIENT_ID', patient.id)}`,
+  `MEDPLUM_CLIENT_ID=${safeEnvToken('MEDPLUM_CLIENT_ID', client.id)}`,
   '',
 ].join('\n'), { mode: 0o600 });

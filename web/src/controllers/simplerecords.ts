@@ -7,7 +7,7 @@
 import { api, ApiError } from '../lib/api.ts';
 import { fill } from '../lib/copy.ts';
 import { simpleCopy as sc } from '../lib/copy-simple.ts';
-import { h, icon } from '../lib/dom.ts';
+import { h, icon, text } from '../lib/dom.ts';
 import { dateTime, number, shortId, when } from '../lib/format.ts';
 import { plainRecord, resultOf, ICON, TONE, type Result } from '../lib/models/simple.ts';
 import { get } from '../lib/state.ts';
@@ -87,8 +87,12 @@ export function mountRecords(host: HTMLElement, deedToOpen: string | null): Reco
         title = fill(c.error, { message: e instanceof Error ? e.message : String(e) });
       }
       const ic = state === 'valid' ? 'check' : state === 'invalid' ? 'circle-alert' : 'circle-dashed';
+      const titleEl = h('strong');
+      const bodyEl = body ? h('p') : null;
       result.setAttribute('data-state', state);
-      result.replaceChildren(icon(ic), h('div', null, h('strong', null, title), body ? h('p', null, body) : null));
+      result.replaceChildren(icon(ic), h('div', null, titleEl, bodyEl));
+      text(titleEl, title);
+      if (bodyEl) text(bodyEl, body);
       result.hidden = false;
       announce(title);
       checkBtn.removeAttribute('aria-busy');

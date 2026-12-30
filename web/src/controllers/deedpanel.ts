@@ -10,7 +10,7 @@ import { mountMirror, type ConsoleMirrorState } from '@verify/ui/mirror.ts';
 import { API_VERSION } from '../lib/api.ts';
 import { copy, fill } from '../lib/copy.ts';
 import { copyChip } from '../lib/chips.ts';
-import { h, icon } from '../lib/dom.ts';
+import { h, icon, text } from '../lib/dom.ts';
 import { number, shortHash, shortId } from '../lib/format.ts';
 import { SealGovernor } from '../lib/seal.ts';
 import { toast } from './toast.ts';
@@ -145,7 +145,9 @@ export function deedPanel(o: DeedPanelOptions): DeedPanel {
       if (r.state === 'valid' && o.mirror === 'sealed' && gov.mayPlay(`check:${o.deed}`, true)) void mirror.set('sealed', { animate: true });
     } catch (e) {
       status.className = 'deed-check is-error';
-      status.replaceChildren(icon('circle-alert', 16), (e as Error).message);
+      const msgEl = h('span');
+      status.replaceChildren(icon('circle-alert', 16), msgEl);
+      text(msgEl, (e as Error).message);
     } finally {
       checkBtn.disabled = false;
       checkBtn.removeAttribute('aria-busy');

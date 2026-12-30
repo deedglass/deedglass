@@ -7,7 +7,7 @@ import { api, ApiError } from '../lib/api.ts';
 import { idChip, relTime } from '../lib/chips.ts';
 import { copy, fill } from '../lib/copy.ts';
 import { connectorsCopy as c } from '../lib/copy-connectors.ts';
-import { h, icon, maybe, replace, type Child } from '../lib/dom.ts';
+import { h, icon, maybe, replace, text, type Child } from '../lib/dom.ts';
 import { dateTime, number } from '../lib/format.ts';
 import {
   credentialLine, healthLabel, healthOf, levelsOf, sideEffectClass, typeIcon, witnessLine, witnessState, bytes,
@@ -130,7 +130,17 @@ function plainField(id: string, label: string): SecretField {
     clear: () => { input.value = ''; },
     hide: () => {},
     focus: () => input.focus(),
-    setError: (m) => { err.hidden = !m; replace(err, ...(m ? [icon('circle-alert', 16), m] : [])); input.setAttribute('aria-invalid', m ? 'true' : 'false'); },
+    setError: (m) => {
+      err.hidden = !m;
+      if (m) {
+        const msgEl = h('span');
+        replace(err, icon('circle-alert', 16), msgEl);
+        text(msgEl, m);
+      } else {
+        replace(err);
+      }
+      input.setAttribute('aria-invalid', m ? 'true' : 'false');
+    },
   };
 }
 
@@ -202,7 +212,13 @@ export function mountConnectorNew(): void {
     const create = h('button', { type: 'button', class: 'btn btn-primary' }, c.create);
     const showName = (m: string | null) => {
       nameErr.hidden = !m;
-      replace(nameErr, ...(m ? [icon('circle-alert', 16), m] : []));
+      if (m) {
+        const msgEl = h('span');
+        replace(nameErr, icon('circle-alert', 16), msgEl);
+        text(msgEl, m);
+      } else {
+        replace(nameErr);
+      }
       name.setAttribute('aria-invalid', m ? 'true' : 'false');
     };
     create.addEventListener('click', async () => {
@@ -298,7 +314,11 @@ function witnessCard(d: DecoderView | null, err: ApiError | null): HTMLElement {
   const body: Child[] = [line];
   if (st === 'lagging') body.push(h('p', { class: 'wit-note' }, c.witness.lagging));
   if (st === 'invalidated') body.push(h('p', { class: 'wit-note wit-bad-note' }, c.witness.invalidated));
-  if (!d && err && err.code === 'witness_not_configured') body.push(h('p', { class: 't-2' }, err.message));
+  let witnessErrEl: HTMLElement | null = null;
+  if (!d && err && err.code === 'witness_not_configured') {
+    witnessErrEl = h('p', { class: 't-2' });
+    body.push(witnessErrEl);
+  }
   if (d) {
     body.push(kv([
       [c.witness.slot, h('span', { class: 'mono', translate: 'no' }, d.slot)],
@@ -308,7 +328,9 @@ function witnessCard(d: DecoderView | null, err: ApiError | null): HTMLElement {
       ...(d.reason ? [[c.witness.reason, d.reason] as [string, Child]] : []),
     ]));
   }
-  return h('section', { class: 'card card-pad grid gap-3', 'aria-labelledby': 'wit-t' }, h('h2', { class: 't-headline', id: 'wit-t' }, c.witness.title), ...body);
+  const card = h('section', { class: 'card card-pad grid gap-3', 'aria-labelledby': 'wit-t' }, h('h2', { class: 't-headline', id: 'wit-t' }, c.witness.title), ...body);
+  if (witnessErrEl && err) text(witnessErrEl, err.message);
+  return card;
 }
 
 function toolsTable(x: Connector, enforced: { policy: string } | null): HTMLElement {

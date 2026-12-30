@@ -55,6 +55,32 @@ export const PLATFORMS = [
   ext: p.os === 'win32' ? 'zip' : 'tar.gz',
 }));
 const INSTALL_SCRIPTS = ['preinstall', 'install', 'postinstall'];
+const ALLOWED_PACKAGE_PATHS = new Map([
+  ...PLATFORMS.map((p) => [p.name, p.name.replaceAll('/', '%2f')]),
+  ['deedglass', 'deedglass'],
+  ['@deedglass/sdk', '@deedglass%2fsdk'],
+]);
+
+function safePackagePath(name) {
+  const pkgPath = ALLOWED_PACKAGE_PATHS.get(name);
+  if (!pkgPath) throw new Error(`unexpected package name: ${name}`);
+  return pkgPath;
+}
+
+function safeSemver(version) {
+  const m = /^(\d+)\.(\d+)\.(\d+)(?:-rc\.(\d+))?$/.exec(String(version).trim());
+  if (!m) throw new Error(`invalid package version: ${version}`);
+  const base = `${Number.parseInt(m[1], 10)}.${Number.parseInt(m[2], 10)}.${Number.parseInt(m[3], 10)}`;
+  return m[4] === undefined ? base : `${base}-rc.${Number.parseInt(m[4], 10)}`;
+}
+
+function safeRegistryBase(registry) {
+  const u = new URL(registry);
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') {
+    throw new Error(`unsupported registry protocol: ${u.protocol}`);
+  }
+  return `${u.protocol}//${u.host}${u.pathname.replace(/\/+$/, '')}`;
+}
 // Each platform package holds its binary and both licences: the binary includes the Pro code in ee/
 // (FSL-1.1-ALv2), so its licence is the combined one (docs/description_test.go checks the same).
 export const PLATFORM_LICENSE = 'Apache-2.0 AND FSL-1.1-ALv2';
@@ -301,7 +327,7 @@ async function fetchTries(url, what, tries, accept) {
 
 // The registry's document for name@version, or null when npm doesn't have it; throws on anything else.
 export async function registryVersion(registry, name, version, tries = 3) {
-  const url = `${registry}/${name.replaceAll('/', '%2f')}/${encodeURIComponent(version)}`;
+  const url = `${safeRegistryBase(registry)}/${safePackagePath(name)}/${safeSemver(version)}`;
   const r = await fetchTries(url, `${name}@${version}`, tries, 'application/json');
   return r && r.json();
 }
@@ -319,14 +345,20 @@ export async function checkPublished(p, have, { registry, tries }) {
     return `✓ ${id} is already on npm\n::warning::${id} on npm isn't this run's tarball (npm versions can't be replaced; it stays as it is)`;
   }
   const url = have?.dist?.tarball;
-  let ok = false;
+  let resolvedTarball = null;
   try {
-    ok = Boolean(url) && new URL(url).origin === new URL(registry).origin;
+    if (typeof url === 'string' && url) {
+      const regOrigin = new URL(registry).origin;
+      const u = new URL(url);
+      if ((u.protocol === 'https:' || u.protocol === 'http:') && u.origin === regOrigin) {
+        resolvedTarball = u;
+      }
+    }
   } catch {
-    ok = false;
+    resolvedTarball = null;
   }
-  if (!ok) throw new Error(`npm's document for ${id} names its tarball at ${url || 'nowhere'}, not on ${registry}; can't check its binary`);
-  const r = await fetchTries(url, `${id}'s tarball`, tries, 'application/octet-stream');
+  if (!resolvedTarball) throw new Error(`npm's document for ${id} names its tarball at ${url || 'nowhere'}, not on ${registry}; can't check its binary`);
+  const r = await fetchTries(resolvedTarball.href, `${id}'s tarball`, tries, 'application/octet-stream');
   if (!r) throw new Error(`npm lists ${id} but its tarball ${url} is missing; can't check its binary`);
   const buf = Buffer.from(await r.arrayBuffer());
   if (integrity?.startsWith('sha512-') && sha512Of(buf) !== integrity) {

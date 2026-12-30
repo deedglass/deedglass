@@ -6,7 +6,7 @@
 import { api, ApiError } from '../lib/api.ts';
 import { fill } from '../lib/copy.ts';
 import { simpleCopy as sc } from '../lib/copy-simple.ts';
-import { h, icon, replace, type Child } from '../lib/dom.ts';
+import { h, icon, replace, text, type Child } from '../lib/dom.ts';
 import { dateTime, number, when } from '../lib/format.ts';
 import { ICON, TONE, matchesFilter, placeOf, plainAction, type Filter, type Plain, type Result } from '../lib/models/simple.ts';
 import { get } from '../lib/state.ts';
@@ -33,8 +33,11 @@ export function emptyBlock(text: string, ic: string, action?: { label: string; h
 
 /** errorBlock: what went wrong, with the server's own next step, and Try again. */
 export function errorBlock(message: string, retryLabel: string, retry: () => void): HTMLElement {
-  return h('div', { class: 'state state-error', role: 'alert' }, h('span', { class: 'well' }, icon('circle-alert', 20)), h('p', null, message),
+  const msgEl = h('p');
+  const el = h('div', { class: 'state state-error', role: 'alert' }, h('span', { class: 'well' }, icon('circle-alert', 20)), msgEl,
     h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn btn-secondary', onclick: retry }, icon('refresh-cw', 16), retryLabel)));
+  text(msgEl, message);
+  return el;
 }
 
 interface Extra { request: unknown; summary: string }

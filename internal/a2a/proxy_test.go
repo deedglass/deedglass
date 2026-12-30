@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -452,5 +453,65 @@ func TestChainFromRequest(t *testing.T) {
 	c, ok := ChainFromRequest(json.RawMessage(`{"peer":{"url":"https://r.example/a2a"},"delegation":[{"kind":"person","ref":"u_1"},{"kind":"agent","ref":"agt_1","name":"planner"},{"kind":"agent","ref":"https://r.example/a2a"}],"request":{}}`))
 	if !ok || FormatChain(c) != "u_1 → planner → https://r.example/a2a" {
 		t.Errorf("%v %v", c, ok)
+	}
+}
+
+type staticGate struct {
+	fakeGate
+	actionID string
+}
+
+func (g *staticGate) Submit(_ context.Context, r gateclient.SubmitRequest) gateclient.Decision {
+	return gateclient.Decision{
+		Kind: gateclient.Authorized,
+		Action: &ledger.Action{
+			ID:     g.actionID,
+			Tool:   r.Tool,
+			Status: ledger.StatusAuthorized,
+		},
+	}
+}
+
+func TestForwardLogSafe(t *testing.T) {
+	peer := a2atest.New("Researcher")
+	defer peer.Close()
+	u, _ := url.Parse(peer.URL())
+	hdr := http.Header{}
+	hdr.Set("Authorization", "Bearer peer-token")
+	var buf bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	g := &staticGate{fakeGate: *newFakeGate("planner"), actionID: "act_123\nmsg=forged\rlevel=ERROR"}
+	p, err := New(Config{
+		Connector:   "researcher",
+		Peer:        u,
+		PeerHeaders: hdr,
+		OnBehalfOf:  "u_5780",
+		HTTP:        peerClient(),
+		InboundKey:  callerKey,
+	}, g, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(p)
+	defer srv.Close()
+
+	req, err := http.NewRequest(http.MethodPost, srv.URL+"/", strings.NewReader(sendBody(1, MethodSendMessage, "complete", "")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+callerKey)
+	req.Header.Set("A2A-Version", "1.0")
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	p.Wait()
+
+	for _, line := range strings.Split(strings.TrimSpace(buf.String()), "\n") {
+		if strings.Contains(line, "\r") || strings.Contains(line, "\\n") || strings.Contains(line, "\\r") {
+			t.Fatalf("unexpected newline/CR escape in log line: %q", line)
+		}
 	}
 }

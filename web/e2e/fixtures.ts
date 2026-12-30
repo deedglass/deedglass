@@ -59,13 +59,28 @@ export function seeds(): Seeds {
   return JSON.parse(readFileSync(`${process.env.WEB_E2E_WORK}/fixtures.json`, 'utf8'));
 }
 
-const apiBase = () => process.env.WEB_E2E_BASE ?? 'http://127.0.0.1:18241';
+const apiBase = () => {
+  const u = new URL(process.env.WEB_E2E_BASE ?? 'http://127.0.0.1:18241');
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error(`invalid WEB_E2E_BASE: ${u.protocol}`);
+  return u;
+};
+
+const API_METHODS = new Map([['GET', 'GET'], ['POST', 'POST'], ['PUT', 'PUT'], ['PATCH', 'PATCH'], ['DELETE', 'DELETE']]);
+
+function assertCleanToken(label: string, val: string): string {
+  if (!/^[A-Za-z0-9._-]+$/.test(val)) throw new Error(`invalid ${label}`);
+  return val;
+}
 
 /** apiAs calls the API with a bearer key (Node fetch, outside the browser). */
 export async function apiAs<T = Record<string, unknown>>(key: string, method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<{ status: number; body: T }> {
-  const r = await fetch(apiBase() + path, {
-    method,
-    headers: { Authorization: `Bearer ${key}`, 'Deedglass-Version': '2026-10-01', ...(body ? { 'Content-Type': 'application/json' } : {}), ...(method === 'POST' ? { 'Idempotency-Key': crypto.randomUUID() } : {}), ...headers },
+  const m = API_METHODS.get(method.toUpperCase());
+  if (!m) throw new Error(`unsupported HTTP method: ${method}`);
+  if (!path.startsWith('/v1/') || /[\r\n]/.test(path)) throw new Error(`invalid API path: ${path}`);
+  const target = new URL(path, apiBase());
+  const r = await fetch(target, {
+    method: m,
+    headers: { Authorization: `Bearer ${assertCleanToken('key', key)}`, 'Deedglass-Version': '2026-10-01', ...(body ? { 'Content-Type': 'application/json' } : {}), ...(m === 'POST' ? { 'Idempotency-Key': crypto.randomUUID() } : {}), ...headers },
     body: body ? JSON.stringify(body) : undefined,
   });
   return { status: r.status, body: (await r.json().catch(() => ({}))) as T };

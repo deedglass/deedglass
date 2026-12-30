@@ -599,7 +599,10 @@ func (p *Proxy) act(w http.ResponseWriter, r *http.Request, req rpcRequest) {
 			return
 		}
 	}
-	p.log.Info("a2a: authorized; forwarding", "method", req.Method, "action", actionID, "chain", FormatChain(chain))
+	p.log.Info("a2a: authorized; forwarding",
+		"method", httpx.LogSafe(req.Method),
+		"action", httpx.LogSafe(actionID),
+		"chain", httpx.LogSafe(FormatChain(chain)))
 	p.forward(w, r, req, fwd, &call{actionID: actionID, method: req.Method, started: p.cfg.Now()})
 }
 

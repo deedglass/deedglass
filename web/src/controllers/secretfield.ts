@@ -5,7 +5,7 @@
 
 import { formsCopy } from '../lib/copy-forms.ts';
 import { fill } from '../lib/copy.ts';
-import { h, icon, replace } from '../lib/dom.ts';
+import { h, icon, replace, text } from '../lib/dom.ts';
 
 const C = formsCopy.secret;
 
@@ -93,7 +93,13 @@ export function secretField(o: SecretFieldOptions): SecretField {
       const e = el.querySelector<HTMLElement>('.error');
       if (e) {
         e.hidden = !message;
-        replace(e, ...(message ? [icon('circle-alert', 16), message] : []));
+        if (message) {
+          const msgEl = h('span');
+          replace(e, icon('circle-alert', 16), msgEl);
+          text(msgEl, message);
+        } else {
+          replace(e);
+        }
       }
       input.setAttribute('aria-invalid', invalid ? 'true' : 'false');
     },

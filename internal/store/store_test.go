@@ -1,6 +1,7 @@
 package store
 
 import (
+	"encoding/json"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -8,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 )
 
 // goFiles returns every non-test Go file under the repo's internal/ and cmd/ trees.
@@ -100,5 +102,24 @@ func TestRoleReport(t *testing.T) {
 	}
 	if !(SystemReason("org_create")).valid() || SystemReason("x").valid() {
 		t.Error("reasons")
+	}
+}
+
+func TestJobRowRerun(t *testing.T) {
+	if _, ok := (JobRow{}).Rerun(); ok {
+		t.Fatal("empty job row requested rerun")
+	}
+	if _, ok := (JobRow{Payload: json.RawMessage(`{"kind":"other"}`)}).Rerun(); ok {
+		t.Fatal("unrelated payload requested rerun")
+	}
+	wantAt := time.Date(2026, 12, 30, 6, 0, 1, 250000000, time.UTC)
+	rr, ok := (JobRow{Payload: json.RawMessage(`{"rerun":true,"rerun_at":"2026-12-30T06:00:01.25Z","max_attempts":4}`)}).Rerun()
+	if !ok || !rr.RunAfter.Equal(wantAt) || rr.MaxAttempts != 4 {
+		t.Fatalf("got (%+v, %v), want (%v, 4, true)", rr, ok, wantAt)
+	}
+	// Malformed timestamp falls back cleanly to a non-zero time while keeping rerun=true.
+	rr, ok = (JobRow{Payload: json.RawMessage(`{"rerun":true,"rerun_at":"not-a-time","max_attempts":2}`)}).Rerun()
+	if !ok || rr.RunAfter.IsZero() || rr.MaxAttempts != 2 {
+		t.Fatalf("fallback got (%+v, %v)", rr, ok)
 	}
 }

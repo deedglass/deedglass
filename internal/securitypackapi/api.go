@@ -227,7 +227,10 @@ func (a *API) build(w http.ResponseWriter, r *http.Request) error {
 		if tw.started {
 			// The stream already began: the CLI sees a short tar and its verify fails, which is the
 			// honest outcome. Log why.
-			a.log().ErrorContext(ctx, "security pack: stream broke", "org_id", org.String(), "request_id", httpx.RequestID(ctx), "error", err)
+			a.log().ErrorContext(ctx, "security pack: stream broke",
+				"org_id", httpx.LogSafe(org.String()),
+				"request_id", httpx.LogSafe(httpx.RequestID(ctx)),
+				"error", httpx.LogSafeErr(err))
 			return nil
 		}
 		return err
