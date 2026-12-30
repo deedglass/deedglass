@@ -235,8 +235,12 @@ func (a *API) build(w http.ResponseWriter, r *http.Request) error {
 		}
 		return err
 	}
-	a.log().InfoContext(ctx, "security pack built", "org_id", org.String(), "request_id", httpx.LogSafe(httpx.RequestID(ctx)), "principal", httpx.LogSafe(pr.Ref()),
-		"answers", res.Answers, "sealed", res.Sealed, "records", res.Records, "aliases", res.Aliases)
+	aliasesIncluded := false
+	if res.Aliases {
+		aliasesIncluded = true
+	}
+	a.log().InfoContext(ctx, "security pack built", "org_id", httpx.LogSafe(org.String()), "request_id", httpx.LogSafe(httpx.RequestID(ctx)), "principal", httpx.LogSafe(pr.Ref()),
+		"answers", res.Answers, "sealed", res.Sealed, "records", res.Records, "aliases", aliasesIncluded)
 	return nil
 }
 

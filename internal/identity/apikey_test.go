@@ -497,3 +497,49 @@ func TestAuthWarmFromCache(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestApplyIdentityMsgEvictsWarmCache(t *testing.T) {
+	k, _ := NewKeyAuth(KeyAuthOptions{Pepper: make([]byte, 32)})
+	full, p, _ := NewAPIKey(ModeTest)
+	org := OrgEntry{ID: ids.New[ids.OrgKind](), Name: "Acme"}
+	ag := AgentEntry{ID: ids.New[ids.AgentKind](), OrgID: org.ID, Name: "support-bot", Status: AgentActive}
+	ke := KeyEntry{KeyID: ids.New[ids.APIKeyKind](), OrgID: org.ID, AgentID: ag.ID, Mode: ModeTest, Scopes: httpx.DefaultAgentScopes,
+		SecretHash: HashSecret(k.pepper, p.Secret)}
+	k.cache.SetBypass(false)
+	seed := func() {
+		k.cache.PutIfCurrent(k.cache.Epoch(), Loaded{Prefix: p.Prefix, Key: &ke, Agent: &ag, Org: &org})
+	}
+	assertEvicted := func(name string, m identityMsg, check func() bool) {
+		t.Helper()
+		seed()
+		k.applyIdentityMsg(m)
+		if check() {
+			t.Fatalf("%s: entry remained in warm cache after applyIdentityMsg", name)
+		}
+	}
+	assertEvicted("agent", identityMsg{T: "agent", Org: org.ID.String(), ID: ag.ID.String(), S: "stopped"}, func() bool {
+		_, ok := k.cache.Agent(ag.ID)
+		return ok
+	})
+	assertEvicted("key", identityMsg{T: "key", Org: org.ID.String(), P: p.Prefix, S: "revoked"}, func() bool {
+		_, ok := k.cache.Key(p.Prefix)
+		return ok
+	})
+	assertEvicted("org", identityMsg{T: "org", Org: org.ID.String(), ID: org.ID.String(), S: "stopped"}, func() bool {
+		_, ok := k.cache.Org(org.ID)
+		return ok
+	})
+	assertEvicted("unknown", identityMsg{T: "bogus"}, func() bool {
+		_, ok1 := k.cache.Key(p.Prefix)
+		_, ok2 := k.cache.Agent(ag.ID)
+		_, ok3 := k.cache.Org(org.ID)
+		return ok1 || ok2 || ok3
+	})
+	seed()
+	ep := k.cache.Epoch()
+	k.applyIdentityMsg(identityMsg{T: "member"})
+	if k.cache.Epoch() == ep {
+		t.Fatal("member: epoch did not bump")
+	}
+	_ = full
+}

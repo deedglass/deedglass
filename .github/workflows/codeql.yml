@@ -61,6 +61,8 @@ jobs:
               - corpus/**
               - bench/results/**
               - internal/console/dist/**
+              - sdk/typescript/test/**
+              - web/e2e/**
       - name: build the Go module (no cgo, as released)
         if: matrix.language == 'go'
         env:

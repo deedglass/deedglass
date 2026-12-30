@@ -3,7 +3,7 @@
 // role="status", errors role="alert" (DESIGN.md toast).
 
 import { copy, fill } from '../lib/copy.ts';
-import { h, icon, type Child } from '../lib/dom.ts';
+import { h, icon, text, type Child } from '../lib/dom.ts';
 
 export type ToastKind = 'neutral' | 'success' | 'error';
 const ICONS: Record<ToastKind, string> = { neutral: 'info', success: 'check', error: 'circle-alert' };
@@ -34,11 +34,15 @@ export function toast(message: string, o: ToastOptions = {}): () => void {
     meta.push(o.action.href ? h('a', { href: o.action.href }, o.action.label) : h('button', { type: 'button', class: 'btn btn-quiet btn-sm', onclick: () => o.action?.run?.() }, o.action.label));
   }
   if (o.requestId) {
-    meta.push(h('button', { type: 'button', class: 'idchip', 'data-copy': o.requestId, 'aria-label': copy.toast.copyRequestId, translate: 'no' },
-      fill(copy.toast.requestId, { req: o.requestId }), icon('copy', 16)));
+    const reqBtn = h('button', { type: 'button', class: 'idchip', 'data-copy': o.requestId, 'aria-label': copy.toast.copyRequestId, translate: 'no' });
+    text(reqBtn, fill(copy.toast.requestId, { req: o.requestId }));
+    reqBtn.append(icon('copy', 16));
+    meta.push(reqBtn);
   }
+  const msgEl = h('p');
+  text(msgEl, typeof message === 'string' ? message : String(message));
   const el = h('div', { class: `toast glass toast-${kind}`, role: kind === 'error' ? 'alert' : 'status' },
-    icon(ICONS[kind], 20), h('div', null, h('p', null, message), meta.length ? h('div', { class: 'meta' }, ...meta) : null), dismiss);
+    icon(ICONS[kind], 20), h('div', null, msgEl, meta.length ? h('div', { class: 'meta' }, ...meta) : null), dismiss);
   let timer = 0;
   const close = () => {
     clearTimeout(timer);
@@ -60,6 +64,8 @@ export function toast(message: string, o: ToastOptions = {}): () => void {
 
 /** apiErrorToast shows the server's message verbatim (it already ends with a next step) and the request id. */
 export function apiErrorToast(err: unknown): void {
-  const e = err as { message?: string; requestId?: string };
-  toast(e?.message ?? copy.toast.networkError, { kind: 'error', requestId: e?.requestId || undefined });
+  const e = err as { message?: unknown; requestId?: unknown };
+  const message = typeof e?.message === 'string' && e.message ? e.message : copy.toast.networkError;
+  const requestId = typeof e?.requestId === 'string' && e.requestId ? e.requestId : undefined;
+  toast(message, { kind: 'error', requestId });
 }

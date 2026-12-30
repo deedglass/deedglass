@@ -123,7 +123,7 @@ func errPublicKey(err error, agent string) *httpx.Error {
 func (s *Service) AddIntentKey(ctx context.Context, a Actor, org ids.OrgID, agentID, publicKey string) (IntentKeyObject, error) {
 	pub, kid, perr := ParseIntentPublicKey(publicKey)
 	var out IntentKeyObject
-	err := s.db.OrgTx(ctx, org, func(ctx context.Context, tx pgx.Tx) error {
+	err := s.orgTxNotify(ctx, org, func(ctx context.Context, tx pgx.Tx) error {
 		name, _, ks, err := lockAgentIntent(ctx, tx, org, agentID)
 		if err != nil {
 			return err
@@ -165,7 +165,7 @@ func (s *Service) AddIntentKey(ctx context.Context, a Actor, org ids.OrgID, agen
 // of an agent that requires signed intents is 409: every call would be refused.
 func (s *Service) RemoveIntentKey(ctx context.Context, a Actor, org ids.OrgID, agentID, kid string) (IntentKeyDeleted, error) {
 	var out IntentKeyDeleted
-	err := s.db.OrgTx(ctx, org, func(ctx context.Context, tx pgx.Tx) error {
+	err := s.orgTxNotify(ctx, org, func(ctx context.Context, tx pgx.Tx) error {
 		name, mode, ks, err := lockAgentIntent(ctx, tx, org, agentID)
 		if err != nil {
 			return err

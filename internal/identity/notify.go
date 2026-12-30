@@ -50,6 +50,24 @@ func decodeIdentityMsg(payload string) (identityMsg, bool) {
 	return m, true
 }
 
+type notifySinkKey struct{}
+
+// orgTxNotify runs fn in an org transaction and, once committed, applies any recorded identity
+// messages to the local KeyAuth cache immediately without waiting for async NOTIFY delivery.
+func (s *Service) orgTxNotify(ctx context.Context, org ids.OrgID, fn func(context.Context, pgx.Tx) error) error {
+	var pending []identityMsg
+	txCtx := context.WithValue(ctx, notifySinkKey{}, &pending)
+	if err := s.db.OrgTx(txCtx, org, fn); err != nil {
+		return err
+	}
+	if s.keys != nil {
+		for _, m := range pending {
+			s.keys.applyIdentityMsg(m)
+		}
+	}
+	return nil
+}
+
 // notify sends m on deedglass_identity inside tx: delivered only if tx commits, and a failure
 // rolls the whole change back.
 func (s *Service) notify(ctx context.Context, tx pgx.Tx, m identityMsg) error {
@@ -62,7 +80,30 @@ func (s *Service) notify(ctx context.Context, tx pgx.Tx, m identityMsg) error {
 	if err != nil {
 		return err
 	}
-	return s.db.NotifyIdentity(ctx, tx, p)
+	if err := s.db.NotifyIdentity(ctx, tx, p); err != nil {
+		return err
+	}
+	if pending, ok := ctx.Value(notifySinkKey{}).(*[]identityMsg); ok {
+		*pending = append(*pending, m)
+	}
+	return nil
+}
+
+func (k *KeyAuth) applyIdentityMsg(m identityMsg) {
+	switch m.T {
+	case "agent":
+		k.cache.InvalidateAgent(parseAgent(m.ID))
+		k.watch.recheck(m.Org, m.ID)
+	case "key":
+		k.cache.InvalidateKey(m.P)
+	case "org":
+		k.cache.InvalidateOrg(parseOrg(m.Org))
+		k.watch.recheck(m.Org, "")
+	case "member":
+		k.cache.Bump()
+	default:
+		k.cache.Flush()
+	}
 }
 
 func parseAgent(s string) ids.AgentID {
