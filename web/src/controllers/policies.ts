@@ -7,7 +7,7 @@ import { api, ApiError } from '../lib/api.ts';
 import { relTime } from '../lib/chips.ts';
 import { copy, fill } from '../lib/copy.ts';
 import { policiesCopy as c } from '../lib/copy-policies.ts';
-import { h, icon, maybe, replace } from '../lib/dom.ts';
+import { h, icon, maybe, replace, text } from '../lib/dom.ts';
 import { dateTime, number } from '../lib/format.ts';
 import { diffLines } from '../lib/linediff.ts';
 import {
@@ -111,7 +111,9 @@ function openStarterPicker(): void {
     } catch (e) {
       go.disabled = false;
       err.hidden = false;
-      replace(err, icon('circle-alert', 16), e instanceof Error ? e.message : String(e));
+      const msgEl = h('span');
+      replace(err, icon('circle-alert', 16), msgEl);
+      text(msgEl, e instanceof Error ? e.message : String(e));
       if (picked !== 'blank') { blankBox.hidden = false; name.hidden = true; }
     }
   });
@@ -178,7 +180,9 @@ function openStopShadow(p: Policy, v: number, onDone: () => void): void {
       toast(c.shadow.stopToast, { kind: 'success' });
       onDone();
     } catch (e) {
-      replace(err, icon('circle-alert', 16), e instanceof Error ? e.message : String(e));
+      const msgEl = h('span');
+      replace(err, icon('circle-alert', 16), msgEl);
+      text(msgEl, e instanceof Error ? e.message : String(e));
       err.hidden = false;
       go.disabled = false;
     }
@@ -357,7 +361,9 @@ export function mountPolicy(): void {
         const d = await api<PolicyDecision>('POST', '/v1/policies/evaluate', { body: { policy, input: parsed.input, explain: true } });
         replace(result, traceView(d as never, { onReveal: (line: number) => reveal(line) }));
       } catch (e) {
-        replace(result, h('p', { class: 'error', role: 'alert' }, icon('circle-alert', 16), e instanceof Error ? e.message : String(e)));
+        const msgEl = h('span');
+        replace(result, h('p', { class: 'error', role: 'alert' }, icon('circle-alert', 16), msgEl));
+        text(msgEl, e instanceof Error ? e.message : String(e));
       } finally {
         run.disabled = false;
       }
@@ -402,7 +408,9 @@ export function mountPolicy(): void {
         const r = await api<TestResult>('POST', '/v1/policies/test', { body: { source: buffer, cases: cases.value } });
         replace(out, testResultView(r as never));
       } catch (e) {
-        replace(err, icon('circle-alert', 16), e instanceof Error ? e.message : String(e));
+        const msgEl = h('span');
+        replace(err, icon('circle-alert', 16), msgEl);
+        text(msgEl, e instanceof Error ? e.message : String(e));
         err.hidden = false;
       } finally {
         run.disabled = false;

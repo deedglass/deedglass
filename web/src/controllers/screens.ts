@@ -6,7 +6,7 @@
 import { api, ApiError } from '../lib/api.ts';
 import { decisionChip, idChip, relTime, stateChip, statusChip, verdictChip, type Decision } from '../lib/chips.ts';
 import { copy, fill } from '../lib/copy.ts';
-import { h, icon, maybe, type Child } from '../lib/dom.ts';
+import { h, icon, maybe, text, type Child } from '../lib/dom.ts';
 import { number } from '../lib/format.ts';
 import { get } from '../lib/state.ts';
 import { stream } from '../lib/stream.ts';
@@ -166,13 +166,18 @@ export function emptyState(text: string, ic: string, action?: Child, docs?: stri
 export function errorState(err: unknown, retry: () => void): HTMLElement {
   const e = err as ApiError;
   const req = e?.requestId || 'unknown';
-  return h('div', { class: 'state state-error', role: 'alert' },
+  const msgEl = h('p');
+  const reqEl = h('span');
+  const el = h('div', { class: 'state state-error', role: 'alert' },
     h('span', { class: 'well' }, icon('circle-alert', 20)),
     h('p', { class: 't-headline' }, copy.states.errorTitle),
-    h('p', null, e?.message ?? copy.toast.networkError),
+    msgEl,
     h('p', { class: 't-footnote' }, copy.states.errorBody),
-    h('button', { type: 'button', class: 'idchip', 'data-copy': req, translate: 'no', 'aria-label': `Copy ${req}` }, req, icon('copy', 16)),
+    h('button', { type: 'button', class: 'idchip', 'data-copy': req, translate: 'no', 'aria-label': `Copy ${req}` }, reqEl, icon('copy', 16)),
     h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn btn-secondary', onclick: retry }, icon('refresh-cw', 16), copy.states.retry)));
+  text(msgEl, e?.message ?? copy.toast.networkError);
+  text(reqEl, req);
+  return el;
 }
 
 export function permissionState(role: string): HTMLElement {
@@ -185,11 +190,14 @@ export function permissionState(role: string): HTMLElement {
 
 /** notFound: the Console 404, identical for a missing id and another org's id (S24). */
 export function notFound(message: string): HTMLElement {
-  return h('div', { class: 'state', role: 'status' },
+  const msgEl = h('p');
+  const el = h('div', { class: 'state', role: 'status' },
     h('span', { class: 'well' }, icon('search', 20)),
     h('p', { class: 't-headline' }, copy.pages.notFound.title),
-    h('p', null, message),
+    msgEl,
     h('div', { class: 'actions' }, h('a', { class: 'btn btn-secondary', href: '/app' }, copy.pages.notFound.action)));
+  text(msgEl, message);
+  return el;
 }
 
 // ---------- the list ----------

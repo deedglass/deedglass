@@ -91,6 +91,39 @@ func EnqueueJobPayload(ctx context.Context, tx pgx.Tx, org ids.OrgID, action ids
 	return NotifyJobs(ctx, tx, org.String())
 }
 
+// JobRerun describes a follow-up execution requested while a job was in flight.
+type JobRerun struct {
+	RunAfter    time.Time
+	MaxAttempts int
+}
+
+// EnqueueLatestJob adds a state-sync job (such as notify_update) or flags an actively leased job
+// to run once more on completion so concurrent state transitions are never dropped.
+func EnqueueLatestJob(ctx context.Context, tx pgx.Tx, org ids.OrgID, action ids.ActionID, kind string, runAfter time.Time, maxAttempts int) error {
+	if maxAttempts < 1 {
+		maxAttempts = 8
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO deedglass.witness_jobs (org_id, action_id, kind, run_after, max_attempts, payload)
+	    VALUES ($1, $2, $3, $4, $5, NULL)
+	    ON CONFLICT (action_id, kind) DO UPDATE
+	      SET run_after = CASE
+	            WHEN witness_jobs.locked_by IS NOT NULL AND witness_jobs.locked_until >= pg_catalog.now() THEN witness_jobs.run_after
+	            ELSE LEAST(witness_jobs.run_after, EXCLUDED.run_after)
+	          END,
+	          max_attempts = GREATEST(witness_jobs.max_attempts, EXCLUDED.max_attempts),
+	          payload = CASE
+	            WHEN witness_jobs.locked_by IS NOT NULL AND witness_jobs.locked_until >= pg_catalog.now() THEN jsonb_build_object(
+	              'rerun', true,
+	              'rerun_at', to_char(EXCLUDED.run_after AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
+	              'max_attempts', EXCLUDED.max_attempts
+	            )
+	            ELSE witness_jobs.payload
+	          END`, org, action, kind, runAfter, maxAttempts); err != nil {
+		return err
+	}
+	return NotifyJobs(ctx, tx, org.String())
+}
+
 // DeleteActionJob removes an action's job of one kind (S19: B2 finished the read-back inline).
 func DeleteActionJob(ctx context.Context, tx pgx.Tx, org ids.OrgID, action ids.ActionID, kind string) error {
 	_, err := tx.Exec(ctx, `DELETE FROM deedglass.witness_jobs WHERE org_id = $1 AND action_id = $2 AND kind = $3`, org, action, kind)
@@ -128,10 +161,44 @@ func PeekJob(ctx context.Context, tx pgx.Tx, org ids.OrgID, id int64) (JobRow, e
 	return j, notFound(err)
 }
 
+// Rerun reports whether a newer event arrived while this job was leased and asked for one more run.
+func (j JobRow) Rerun() (JobRerun, bool) {
+	if len(j.Payload) == 0 {
+		return JobRerun{}, false
+	}
+	var p struct {
+		Rerun       bool   `json:"rerun"`
+		RerunAt     string `json:"rerun_at"`
+		MaxAttempts int    `json:"max_attempts"`
+	}
+	if err := json.Unmarshal(j.Payload, &p); err != nil || !p.Rerun {
+		return JobRerun{}, false
+	}
+	t, err := time.Parse(time.RFC3339Nano, p.RerunAt)
+	if err != nil {
+		t = time.Now().UTC()
+	}
+	return JobRerun{RunAfter: t, MaxAttempts: p.MaxAttempts}, true
+}
+
 // CompleteJob deletes a finished job.
 func CompleteJob(ctx context.Context, tx pgx.Tx, org ids.OrgID, id int64) error {
 	_, err := tx.Exec(ctx, `DELETE FROM deedglass.witness_jobs WHERE org_id = $1 AND id = $2`, org, id)
 	return err
+}
+
+// RerunJob returns a finished job to the queue once more and wakes workers when tx commits.
+func RerunJob(ctx context.Context, tx pgx.Tx, org ids.OrgID, id int64, runAfter time.Time, maxAttempts int) error {
+	if maxAttempts < 1 {
+		maxAttempts = 8
+	}
+	if _, err := tx.Exec(ctx, `UPDATE deedglass.witness_jobs
+	    SET run_after = $3, attempts = 0, max_attempts = GREATEST(max_attempts, $4),
+	        locked_by = NULL, locked_until = NULL, last_error = NULL, payload = NULL
+	    WHERE org_id = $1 AND id = $2`, org, id, runAfter, maxAttempts); err != nil {
+		return err
+	}
+	return NotifyJobs(ctx, tx, org.String())
 }
 
 // RetryJob schedules a failed job for runAfter with its last error (redacted by the caller, at
@@ -140,7 +207,9 @@ func RetryJob(ctx context.Context, tx pgx.Tx, org ids.OrgID, id int64, runAfter 
 	if len(lastErr) > 2000 {
 		lastErr = lastErr[:2000]
 	}
-	_, err := tx.Exec(ctx, `UPDATE deedglass.witness_jobs SET run_after = $3, last_error = $4, locked_by = NULL, locked_until = NULL
+	_, err := tx.Exec(ctx, `UPDATE deedglass.witness_jobs
+	    SET run_after = $3, last_error = $4, locked_by = NULL, locked_until = NULL,
+	        payload = CASE WHEN payload ? 'rerun' THEN NULL ELSE payload END
 	    WHERE org_id = $1 AND id = $2`, org, id, runAfter, lastErr)
 	return err
 }

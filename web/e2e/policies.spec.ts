@@ -6,7 +6,7 @@
 //     and both deeds pass deedglass verify after export
 //  5. a viewer gets the editor read-only and the API refuses its save
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AUTH, apiAs, expect, guard, seeds, test } from './fixtures.ts';
@@ -112,9 +112,7 @@ test.describe('policies', () => {
     const dir = mkdtempSync(join(tmpdir(), 'dg-s26-'));
     const exp = spawnSync(process.env.WEB_E2E_DG!, ['deeds', 'export', '--org', 'acme', '--out', join(dir, 'deeds.tar.gz')], { cwd: process.env.WEB_E2E_WORK, env: { ...process.env, DEEDGLASS_API_KEY: seeds().adminKey, DEEDGLASS_SERVER: process.env.WEB_E2E_BASE }, encoding: 'utf8' });
     expect(exp.status, exp.stderr).toBe(0);
-    const keys = await (await fetch(`${process.env.WEB_E2E_BASE}/.well-known/deedglass/keys.json`)).text();
-    writeFileSync(join(dir, 'keys.json'), keys);
-    const ver = spawnSync(process.env.WEB_E2E_DG!, ['verify', join(dir, 'deeds.tar.gz'), '--keys', join(dir, 'keys.json')], { encoding: 'utf8' });
+    const ver = spawnSync(process.env.WEB_E2E_DG!, ['verify', join(dir, 'deeds.tar.gz'), '--keys', `${process.env.WEB_E2E_BASE}/.well-known/deedglass/keys.json`], { encoding: 'utf8' });
     expect(ver.status, ver.stdout + ver.stderr).toBe(0);
     await done();
   });

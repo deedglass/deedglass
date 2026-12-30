@@ -6,7 +6,7 @@
 import { api, ApiError } from '../lib/api.ts';
 import { fill } from '../lib/copy.ts';
 import { approvalsCopy as c } from '../lib/copy-approvals.ts';
-import { h, icon } from '../lib/dom.ts';
+import { h, icon, text } from '../lib/dom.ts';
 import { validDenyReason, type ApprovalFull } from '../lib/models/approval.ts';
 import { openSheet, type Overlay } from './overlay.ts';
 
@@ -83,7 +83,9 @@ export function openDecisionSheet(o: DecisionOptions): Overlay {
   cancel.addEventListener('click', close);
   reason.addEventListener('input', ready);
   const showError = (msg: string, reload = false) => {
-    err.replaceChildren(icon('circle-alert', 16), h('span', null, msg));
+    const msgEl = h('span');
+    err.replaceChildren(icon('circle-alert', 16), msgEl);
+    text(msgEl, msg);
     if (reload) {
       const reloadBtn = h('button', { type: 'button', class: 'btn btn-secondary btn-sm', onclick: () => { close(); o.onReload(); } }, icon('refresh-cw', 16), c.reload);
       err.append(reloadBtn);

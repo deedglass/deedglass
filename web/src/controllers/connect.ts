@@ -15,7 +15,7 @@ import {
   COMMANDS, CLAUDE_DESKTOP_GUIDE, LINKS, SAMPLE_FHIR, SERVER_JSON, desktopConfig, hasSecret, mcpAddress, serverText, orderedTiles, stateOf,
   type AgentLite, type ConnectItem, type ConnectorLite, type Evidence, type Install, type Status, type TileDef, type TileId, type TileState,
 } from '../lib/connect.ts';
-import { h, icon, maybe, replace, s, type Child } from '../lib/dom.ts';
+import { h, icon, maybe, replace, s, text, type Child } from '../lib/dom.ts';
 import { relative } from '../lib/format.ts';
 import { encodeQR, qrPath } from '../lib/qr.ts';
 import { getConnect, installConnect, startConnect, undoConnect } from '../lib/simple-api.ts';
@@ -116,7 +116,9 @@ export function mountConnect(): void {
 
   const showError = (e: unknown) => {
     const retry = h('button', { type: 'button', class: 'btn btn-secondary', onclick: () => void load(true) }, icon('refresh-cw', 16), c.retry);
-    body.replaceChildren(h('div', { class: 'state state-error', role: 'alert' }, h('span', { class: 'well' }, icon('circle-alert', 20)), h('p', null, fill(c.loadFailed, { message: errorText(e) })), h('div', { class: 'actions' }, retry)));
+    const msgEl = h('p');
+    body.replaceChildren(h('div', { class: 'state state-error', role: 'alert' }, h('span', { class: 'well' }, icon('circle-alert', 20)), msgEl, h('div', { class: 'actions' }, retry)));
+    text(msgEl, fill(c.loadFailed, { message: errorText(e) }));
   };
 
   const render = () => {
@@ -247,7 +249,11 @@ export function mountConnect(): void {
             kids.push(connectBtn());
             kids.push(fallback(c.whatAdded, codeBlock('json', cur.entry, c.whatAdded), detailed));
           }
-          if (err) kids.push(h('p', { class: 'error', role: 'alert' }, icon('circle-alert', 16), err));
+          if (err) {
+            const errTextEl = h('span');
+            text(errTextEl, err);
+            kids.push(h('p', { class: 'error', role: 'alert' }, icon('circle-alert', 16), errTextEl));
+          }
           if (cur.status !== 'present' || err) kids.push(fallback(pasteLabel, pasteBlock, !!err));
         }
         replace(box, ...kids);

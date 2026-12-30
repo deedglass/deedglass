@@ -330,7 +330,14 @@ func (w *Worker) handleOther(ctx context.Context, j store.ClaimedJob, h JobHandl
 			return err
 		}
 		if herr != nil && job.Attempts < job.MaxAttempts {
-			return store.RetryJob(ctx, tx, j.OrgID, j.ID, p.now().Add(backoff(job.Attempts)), redact(herr))
+			next := p.now().Add(backoff(job.Attempts))
+			if rr, ok := job.Rerun(); ok && rr.RunAfter.Before(next) {
+				next = rr.RunAfter
+			}
+			return store.RetryJob(ctx, tx, j.OrgID, j.ID, next, redact(herr))
+		}
+		if rr, ok := job.Rerun(); ok {
+			return store.RerunJob(ctx, tx, j.OrgID, j.ID, rr.RunAfter, rr.MaxAttempts)
 		}
 		return store.CompleteJob(ctx, tx, j.OrgID, j.ID)
 	})

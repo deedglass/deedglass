@@ -4,7 +4,7 @@
 
 import { formsCopy } from '../lib/copy-forms.ts';
 import { fill } from '../lib/copy.ts';
-import { h, icon, replace } from '../lib/dom.ts';
+import { h, icon, replace, text } from '../lib/dom.ts';
 import { TABLE_RE, collect, fieldsOf, keyOf, pathOf, rawOf, walk, type Field, type FieldError, type JSONSchema, type RawValue, type RawValues } from '../lib/schema.ts';
 
 const C = formsCopy.schema;
@@ -236,7 +236,13 @@ export function schemaForm(schema: JSONSchema | null | undefined, o: SchemaFormO
     const e = el.querySelector<HTMLElement>(`#${CSS.escape(id)}-e`);
     if (!c || !e) return;
     e.hidden = !msg;
-    replace(e, ...(msg ? [icon('circle-alert', 16), msg] : []));
+    if (msg) {
+      const msgEl = h('span');
+      replace(e, icon('circle-alert', 16), msgEl);
+      text(msgEl, msg);
+    } else {
+      replace(e);
+    }
     c.focus.setAttribute('aria-invalid', msg ? 'true' : 'false');
   }
 
@@ -260,7 +266,9 @@ export function schemaForm(schema: JSONSchema | null | undefined, o: SchemaFormO
     }
     if (loose.length) {
       formErr.hidden = false;
-      replace(formErr, icon('circle-alert', 16), h('div', null, h('p', { class: 'sf-formerror-title' }, C.formError), ...loose.map((m) => h('p', null, m))));
+      const items = loose.map((m) => [h('p'), m] as const);
+      replace(formErr, icon('circle-alert', 16), h('div', null, h('p', { class: 'sf-formerror-title' }, C.formError), ...items.map(([p]) => p)));
+      for (const [p, m] of items) text(p, m);
     }
     const first = el.querySelector<HTMLElement>('[aria-invalid="true"]');
     if (o.focus === false) return;

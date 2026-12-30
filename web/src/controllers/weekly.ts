@@ -7,7 +7,7 @@ import { api, ApiError } from '../lib/api.ts';
 import { relTime } from '../lib/chips.ts';
 import { fill } from '../lib/copy.ts';
 import { clientsCopy as c, weekCopy as w } from '../lib/copy-clients.ts';
-import { h, icon, maybe, replace, type Child } from '../lib/dom.ts';
+import { h, icon, maybe, replace, text, type Child } from '../lib/dom.ts';
 import { number } from '../lib/format.ts';
 import { get } from '../lib/state.ts';
 import { cardSection } from './components.ts';
@@ -78,7 +78,9 @@ export async function mountThisWeek(host: HTMLElement): Promise<void> {
     const v = await api<WeeklyView>('GET', '/v1/weekly');
     renderWeek(body, v);
   } catch (e) {
-    body.replaceChildren(h('p', { class: 't-2' }, fill(w.error, { message: (e as Error).message })));
+    const msgEl = h('p', { class: 't-2' });
+    body.replaceChildren(msgEl);
+    text(msgEl, fill(w.error, { message: (e as Error).message }));
   }
 }
 

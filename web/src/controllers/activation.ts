@@ -6,7 +6,7 @@
 import { api } from '../lib/api.ts';
 import { copy, fill } from '../lib/copy.ts';
 import { policiesCopy as c } from '../lib/copy-policies.ts';
-import { h, icon, replace, type Child } from '../lib/dom.ts';
+import { h, icon, replace, text, type Child } from '../lib/dom.ts';
 import { enforceTitle, headerLine, type Policy, type PolicyVersion } from '../lib/models/policy.ts';
 import { get } from '../lib/state.ts';
 import { openSheet, type Overlay } from './overlay.ts';
@@ -64,7 +64,9 @@ export function openActivate(o: ActivateOptions): Overlay {
       o.onDone();
     } catch (e) {
       go.removeAttribute('aria-busy');
-      replace(err, icon('circle-alert', 16), e instanceof Error ? e.message : String(e));
+      const msgEl = h('span');
+      replace(err, icon('circle-alert', 16), msgEl);
+      text(msgEl, e instanceof Error ? e.message : String(e));
       err.hidden = false;
       ready();
     }

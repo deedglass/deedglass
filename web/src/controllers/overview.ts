@@ -9,7 +9,7 @@
 import { api, ApiError } from '../lib/api.ts';
 import { relTime, statusChip } from '../lib/chips.ts';
 import { copy, fill } from '../lib/copy.ts';
-import { h, icon, maybe, replace, type Child } from '../lib/dom.ts';
+import { h, icon, maybe, replace, text, type Child } from '../lib/dom.ts';
 import { number, time } from '../lib/format.ts';
 import { applyLive, attentionLine, segments, usageLine, windowWords, type Window } from '../lib/overview.ts';
 import { liveCopy as lc } from '../lib/copy-live.ts';
@@ -113,7 +113,9 @@ export function mountOverview(): void {
       const c = await api<LedgerCheck>('GET', '/v1/ledger/check', { query: { 'issued_at[gte]': since } });
       replace(chainBody, ...chainView(c));
     } catch (e) {
-      chainBody.replaceChildren(h('p', { class: 't-2' }, fill(copy.overview.chainError, { message: (e as Error).message })));
+      const msgEl = h('p', { class: 't-2' });
+      chainBody.replaceChildren(msgEl);
+      text(msgEl, fill(copy.overview.chainError, { message: (e as Error).message }));
     }
   };
 

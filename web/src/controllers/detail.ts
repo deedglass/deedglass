@@ -2,7 +2,7 @@
 // same REST object S25 renders in full. Strings render as text only.
 import { api, ApiError } from '../lib/api.ts';
 import { idChip, relTime } from '../lib/chips.ts';
-import { h, maybe, type Child } from '../lib/dom.ts';
+import { h, maybe, text, type Child } from '../lib/dom.ts';
 import { get } from '../lib/state.ts';
 import { errorState, permissionState } from './screens.ts';
 
@@ -41,7 +41,11 @@ export function mountDetail(screen: string): void {
       body.replaceChildren(h('dl', { class: 'kv' }, ...rows));
     } catch (e) {
       if (e instanceof ApiError && e.status === 403) body.replaceChildren(permissionState('Admin'));
-      else if (e instanceof ApiError && e.status === 404) body.replaceChildren(h('p', { class: 't-2 m-0' }, e.message));
+      else if (e instanceof ApiError && e.status === 404) {
+        const msgEl = h('p', { class: 't-2 m-0' });
+        body.replaceChildren(msgEl);
+        text(msgEl, e.message);
+      }
       else if (!(e instanceof ApiError && e.status === 401)) body.replaceChildren(errorState(e, () => void load()));
     } finally {
       body.setAttribute('aria-busy', 'false');

@@ -8,7 +8,7 @@ import { ApiError } from '../lib/api.ts';
 import { decisionChip, idChip, relTime, type Decision } from '../lib/chips.ts';
 import { copy, fill } from '../lib/copy.ts';
 import { insightsCopy } from '../lib/copy-insights.ts';
-import { h, icon, maybe, replace, type Child } from '../lib/dom.ts';
+import { h, icon, maybe, replace, text, type Child } from '../lib/dom.ts';
 import { date, dateTime, number, shortId, time } from '../lib/format.ts';
 import { policiesCopy } from '../lib/copy-policies.ts';
 import {
@@ -45,8 +45,11 @@ function errLine(): HTMLElement {
 }
 function showErr(el: HTMLElement, e: unknown): void {
   const msg = e instanceof Error ? e.message : String(e);
-  const req = e instanceof ApiError && e.requestId ? h('span', { class: 'mono t-2', translate: 'no' }, ` ${e.requestId}`) : null;
-  replace(el, icon('circle-alert', 16), h('span', null, msg, req));
+  const msgEl = h('span');
+  const reqEl = e instanceof ApiError && e.requestId ? h('span', { class: 'mono t-2', translate: 'no' }) : null;
+  replace(el, icon('circle-alert', 16), h('span', null, msgEl, reqEl));
+  text(msgEl, msg);
+  if (reqEl && e instanceof ApiError && e.requestId) text(reqEl, ` ${e.requestId}`);
   el.hidden = false;
 }
 
@@ -582,7 +585,9 @@ export function mountInsights(): void {
       const host = maybe('rail-settings');
       if (host) {
         host.setAttribute('aria-busy', 'false');
-        replace(host, h('dt', null, c.rail.settings), h('dd', { class: 't-2' }, e instanceof Error ? e.message : String(e)));
+        const msgEl = h('dd', { class: 't-2' });
+        replace(host, h('dt', null, c.rail.settings), msgEl);
+        text(msgEl, e instanceof Error ? e.message : String(e));
       }
     }
   };

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
 import { bidiSafe, h, safeHref, text } from '../src/lib/dom.ts';
+import { errorState, notFound } from '../src/controllers/screens.ts';
 
 describe('dom', () => {
   it('renders agent strings as text, never markup', () => {
@@ -44,5 +45,18 @@ describe('dom', () => {
       'https://user@docs.deedglass.com/', 'http://docs.deedglass.com/', '/app/../v1/me', '/apps', '/etc/passwd', ' /app', '/app\n', '']) {
       expect(safeHref(bad), bad).toBeNull();
     }
+  });
+  it('renders thrown exception strings safely via textContent without HTML parsing', () => {
+    const xss = '<img src=x onerror=alert(1)>';
+    const err = Object.assign(new Error(xss), { requestId: 'req_<svg onload=alert(1)>' });
+    const st = errorState(err, () => {});
+    expect(st.querySelector('img')).toBeNull();
+    expect(st.querySelector('svg[onload]')).toBeNull();
+    expect([...st.querySelectorAll('svg')].every((el) => el.firstElementChild?.tagName.toLowerCase() === 'use')).toBe(true);
+    expect(st.textContent).toContain(xss);
+    expect(st.textContent).toContain('req_<svg onload=alert(1)>');
+    const nf = notFound(xss);
+    expect(nf.querySelector('img')).toBeNull();
+    expect(nf.textContent).toContain(xss);
   });
 });

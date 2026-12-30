@@ -462,3 +462,22 @@ func TestSleepCtx(t *testing.T) {
 		t.Fatalf("sleepCtx on a cancelled context: %v", err)
 	}
 }
+
+func TestResendFailedLogSafe(t *testing.T) {
+	var buf lockedBuffer
+	log := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	r := newTestResend(t, newFake(t, reply{status: 200, body: okBody}).URL, &sleeps{}, log, nil)
+	m := testMessage()
+	m.Kind = "login\nforged=1"
+	m.UserID = "usr_1\rlevel=ERROR"
+	m.RequestID = "req_1\n\rmsg=bad"
+	r.failed(context.Background(), m, attempt{status: 500, name: "err"}, 3, "unavailable\nforged=true")
+
+	out := strings.TrimSpace(buf.String())
+	if strings.Contains(out, "\n") || strings.Contains(out, "\r") {
+		t.Fatalf("log line contains unescaped CR/LF:\n%s", out)
+	}
+	if strings.Contains(out, "\\n") || strings.Contains(out, "\\r") {
+		t.Fatalf("expected CR/LF to be scrubbed to spaces, got:\n%s", out)
+	}
+}

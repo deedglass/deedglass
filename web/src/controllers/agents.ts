@@ -6,7 +6,7 @@
 import { api, ApiError } from '../lib/api.ts';
 import { idChip, relTime, statusChip } from '../lib/chips.ts';
 import { copy, fill } from '../lib/copy.ts';
-import { h, icon, maybe, replace, type Child } from '../lib/dom.ts';
+import { h, icon, maybe, replace, text, type Child } from '../lib/dom.ts';
 import { money, number, plural, shortId } from '../lib/format.ts';
 import { atLeast, get } from '../lib/state.ts';
 import { stream } from '../lib/stream.ts';
@@ -93,7 +93,13 @@ function showError(root: HTMLElement, id: string, msg: string | null): void {
   const i = root.querySelector<HTMLElement>(`#${id}`);
   if (!e || !i) return;
   e.hidden = !msg;
-  replace(e, ...(msg ? [icon('circle-alert', 16), msg] : []));
+  if (msg) {
+    const msgEl = h('span');
+    replace(e, icon('circle-alert', 16), msgEl);
+    text(msgEl, msg);
+  } else {
+    replace(e);
+  }
   i.setAttribute('aria-invalid', msg ? 'true' : 'false');
 }
 
