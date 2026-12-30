@@ -450,7 +450,7 @@ func (s *Service) CreateAgent(ctx context.Context, a Actor, org ids.OrgID, in Cr
 	budgets, _ := json.Marshal(in.Budgets)
 	id := ids.New[ids.AgentKind]()
 	var res AgentResult
-	err = s.db.OrgTx(ctx, org, func(ctx context.Context, tx pgx.Tx) error {
+	err = s.orgTxNotify(ctx, org, func(ctx context.Context, tx pgx.Tx) error {
 		if owner != nil {
 			if err := checkOwner(ctx, tx, org, *owner); err != nil {
 				return err
@@ -540,7 +540,7 @@ func (s *Service) PatchAgent(ctx context.Context, a Actor, org ids.OrgID, id str
 		return AgentResult{}, ErrNameImmutable()
 	}
 	var res AgentResult
-	err := s.db.OrgTx(ctx, org, func(ctx context.Context, tx pgx.Tx) error {
+	err := s.orgTxNotify(ctx, org, func(ctx context.Context, tx pgx.Tx) error {
 		name, _, err := lockAgent(ctx, tx, org, id)
 		if err != nil {
 			return err
@@ -717,7 +717,7 @@ func (s *Service) SetAgentStatus(ctx context.Context, a Actor, org ids.OrgID, id
 		return AgentResult{}, err
 	}
 	var res AgentResult
-	err = s.db.OrgTx(ctx, org, func(ctx context.Context, tx pgx.Tx) error {
+	err = s.orgTxNotify(ctx, org, func(ctx context.Context, tx pgx.Tx) error {
 		name, from, err := lockAgent(ctx, tx, org, id)
 		if err != nil {
 			return err
@@ -803,7 +803,7 @@ func (s *Service) StartAll(ctx context.Context, a Actor, org ids.OrgID, reason s
 
 func (s *Service) setOrgStop(ctx context.Context, a Actor, org ids.OrgID, stop bool, reason string) (OrgStop, error) {
 	var out OrgStop
-	err := s.db.OrgTx(ctx, org, func(ctx context.Context, tx pgx.Tx) error {
+	err := s.orgTxNotify(ctx, org, func(ctx context.Context, tx pgx.Tx) error {
 		var (
 			stoppedAt          *time.Time
 			stoppedBy, stopWhy *string

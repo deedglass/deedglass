@@ -73,11 +73,16 @@ type Service struct {
 	loginIP    *httpx.Limiter
 	loginEmail *httpx.Limiter
 	failIP     *httpx.Limiter
+	keys       *KeyAuth
 
 	// failNotify, when set (tests), fails deedglass_identity notifications: the change must roll
 	// back with no deed and no admin event.
 	failNotify func() error
 }
+
+// AttachKeys binds the local instance's KeyAuth so committed identity changes invalidate its
+// principal cache immediately without waiting for the Postgres LISTEN round-trip.
+func (s *Service) AttachKeys(k *KeyAuth) { s.keys = k }
 
 // New checks the options and returns a Service.
 func New(o Options) (*Service, error) {

@@ -331,6 +331,7 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
+	people.AttachKeys(keys)
 	// 5b. Policies (S12): the registry rides the same LISTEN connection as Stop (deedglass_policy
 	// next to deedglass_identity), so it subscribes before the listener starts.
 	pol := newPolicies(db, led, keys, log)

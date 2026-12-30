@@ -167,6 +167,7 @@ func newWorld(t testing.TB, mods ...func(*identity.Options)) *world {
 	if w.keys, err = identity.NewKeyAuth(identity.KeyAuthOptions{DB: e.DB, Pepper: o.Pepper, Logger: log, Now: w.clock.Now}); err != nil {
 		t.Fatal(err)
 	}
+	w.svc.AttachKeys(w.keys)
 	kctx, stopKeys := context.WithCancel(ctx)
 	keysDone := make(chan struct{})
 	go func() { defer close(keysDone); w.keys.Run(kctx) }()

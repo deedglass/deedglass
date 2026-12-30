@@ -115,7 +115,7 @@ async function saveCredentials(id: string, kind: string, fields: Record<string, 
   return withSecrets(fields, async (values) => {
     const secret: Record<string, string> = {};
     for (const [k, v] of Object.entries(values)) if (v) secret[k] = v;
-    return api<Connector>('PUT', `/v1/connectors/${id}/credentials`, { body: { kind, secret } });
+    return api<Connector>('PUT', `/v1/connectors/${encodeURIComponent(id)}/credentials`, { body: { kind, secret } });
   });
 }
 
@@ -254,10 +254,11 @@ export function mountConnectorNew(): void {
     if (matchMedia('(pointer: fine)').matches) name.focus(); // no keyboard popping up on a phone
   };
   const renderCredentials = async (id: string) => {
+    const encodedID = encodeURIComponent(id);
     host.replaceChildren(skeleton(3));
     let x: Connector;
     try {
-      x = await api<Connector>('GET', `/v1/connectors/${id}`);
+      x = await api<Connector>('GET', `/v1/connectors/${encodedID}`);
     } catch (e) {
       host.replaceChildren(errorState(e, () => void render()));
       return;
@@ -273,9 +274,9 @@ export function mountConnectorNew(): void {
         await saveCredentials(id, cf.kind(), cf.fields());
         toast(fill(c.credentials.saved, { name: x.name }), { kind: 'success' });
         replace(result, h('p', { class: 't-2' }, c.test.running));
-        const test = await api<ConnectorTest>('POST', `/v1/connectors/${id}/test`, { body: {} });
+        const test = await api<ConnectorTest>('POST', `/v1/connectors/${encodedID}/test`, { body: {} });
         replace(result, h('p', { class: `cl-summary cl-summary-${test.status}` }, testSummary(test)), checkList(test, { idPrefix: 'new-cl' }),
-          h('a', { class: 'btn btn-primary justify-self-start', href: `/app/connectors/${id}` }, fill('Open {name}', { name: x.name })));
+          h('a', { class: 'btn btn-primary justify-self-start', href: `/app/connectors/${encodedID}` }, fill('Open {name}', { name: x.name })));
       } catch (e) {
         save.disabled = false;
         save.textContent = c.credentials.save;
@@ -290,7 +291,7 @@ export function mountConnectorNew(): void {
     host.replaceChildren(h('div', { class: 'card card-pad grid gap-4 cn-form' },
       h('p', { class: 'con-type' }, icon(typeIcon(x.type), 16), h('span', { class: 'mono', translate: 'no' }, x.name)),
       cf.el,
-      h('div', { class: 'flex gap-2 justify-end flex-wrap' }, h('a', { class: 'btn btn-secondary', href: `/app/connectors/${id}` }, c.skipCredentials), save),
+      h('div', { class: 'flex gap-2 justify-end flex-wrap' }, h('a', { class: 'btn btn-secondary', href: `/app/connectors/${encodedID}` }, c.skipCredentials), save),
       result));
   };
   addEventListener('popstate', () => void render());

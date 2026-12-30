@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { bidiSafe, h, safeHref, text } from '../src/lib/dom.ts';
 import { errorState, notFound } from '../src/controllers/screens.ts';
+import { apiErrorToast } from '../src/controllers/toast.ts';
 
 describe('dom', () => {
   it('renders agent strings as text, never markup', () => {
@@ -58,5 +59,11 @@ describe('dom', () => {
     const nf = notFound(xss);
     expect(nf.querySelector('img')).toBeNull();
     expect(nf.textContent).toContain(xss);
+    apiErrorToast(err);
+    const toasts = document.getElementById('toasts');
+    expect(toasts).not.toBeNull();
+    expect(toasts!.querySelector('img')).toBeNull();
+    expect(toasts!.textContent).toContain(xss);
+    toasts!.remove();
   });
 });

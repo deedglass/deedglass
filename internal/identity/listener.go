@@ -235,18 +235,8 @@ func (l *Listener) handle(payload string) {
 				l.k.watch.recheckAll()
 			}
 		}
-	case "agent":
-		l.k.cache.InvalidateAgent(parseAgent(m.ID))
-		l.k.watch.recheck(m.Org, m.ID)
-	case "key":
-		l.k.cache.InvalidateKey(m.P)
-	case "org":
-		l.k.cache.InvalidateOrg(parseOrg(m.Org))
-		l.k.watch.recheck(m.Org, "")
-	case "member":
-		l.k.cache.Bump()
 	default:
-		l.k.cache.Flush()
+		l.k.applyIdentityMsg(m)
 	}
 	if l.onEvent != nil {
 		l.onEvent(m.T)

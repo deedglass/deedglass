@@ -173,7 +173,7 @@ func (s *Service) CreateAgentKey(ctx context.Context, a Actor, org ids.OrgID, ag
 		return KeyResult{}, err
 	}
 	var res KeyResult
-	err := s.db.OrgTx(ctx, org, func(ctx context.Context, tx pgx.Tx) error {
+	err := s.orgTxNotify(ctx, org, func(ctx context.Context, tx pgx.Tx) error {
 		name, _, err := lockAgent(ctx, tx, org, agentID) // serializes the count below
 		if err != nil {
 			return err
@@ -217,7 +217,7 @@ func (s *Service) CreateAdminKey(ctx context.Context, a Actor, org ids.OrgID, in
 		return KeyResult{}, err
 	}
 	var res KeyResult
-	err := s.db.OrgTx(ctx, org, func(ctx context.Context, tx pgx.Tx) error {
+	err := s.orgTxNotify(ctx, org, func(ctx context.Context, tx pgx.Tx) error {
 		k, full, err := s.insertKey(ctx, tx, org, nil, in, nil, a.By)
 		if err != nil {
 			return err
@@ -313,7 +313,7 @@ func (s *Service) RollKey(ctx context.Context, a Actor, org ids.OrgID, id string
 		return KeyResult{}, httpx.ErrValidation("expires_in", "expires_in is the overlap in seconds, from 0 to 604800 (7 days). The default is 86400.")
 	}
 	var res KeyResult
-	err := s.db.OrgTx(ctx, org, func(ctx context.Context, tx pgx.Tx) error {
+	err := s.orgTxNotify(ctx, org, func(ctx context.Context, tx pgx.Tx) error {
 		old, err := getKey(ctx, tx, org, id, false)
 		if err != nil {
 			return err
@@ -374,7 +374,7 @@ func (s *Service) RevokeKey(ctx context.Context, a Actor, org ids.OrgID, id, rea
 		return KeyResult{}, err
 	}
 	var res KeyResult
-	err = s.db.OrgTx(ctx, org, func(ctx context.Context, tx pgx.Tx) error {
+	err = s.orgTxNotify(ctx, org, func(ctx context.Context, tx pgx.Tx) error {
 		k, err := getKey(ctx, tx, org, id, false)
 		if err != nil {
 			return err
