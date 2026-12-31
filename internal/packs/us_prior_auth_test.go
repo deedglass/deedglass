@@ -67,4 +67,28 @@ func TestUSPriorAuthPackBoundary(t *testing.T) {
 			t.Errorf("rule %q decision = %q, want deny", id, r.Decision)
 		}
 	}
+
+	requiredApproval := []string{
+		"payer-side-two-people",
+		"prior-auth-unreadable-two-people",
+		"billing-claims-two-people",
+		"prior-auth-large-two-people",
+		"prior-auth-standard-one-person",
+		"billing-records-two-people",
+		"orders-need-clinician",
+		"allergy-problem-list-review",
+		"dtr-questionnaire-needs-clinician",
+		"final-notes-need-clinician",
+		"other-deletes-need-approval",
+	}
+	for _, id := range requiredApproval {
+		r, exists := rulesByID[id]
+		if !exists {
+			t.Errorf("missing required CMS-0057-F approval rule %q", id)
+			continue
+		}
+		if r.Decision != "require_approval" {
+			t.Errorf("rule %q decision = %q, want require_approval", id, r.Decision)
+		}
+	}
 }
