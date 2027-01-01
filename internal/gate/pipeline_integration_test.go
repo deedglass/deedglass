@@ -158,7 +158,8 @@ func TestStopSuspendAndOrgStopAreRecorded(t *testing.T) {
 }
 
 func TestBudgetExceeded(t *testing.T) {
-	w := newWorld(t, worldOpts{policy: strings.Replace(testPolicy, "max_calls: 100000", "max_calls: 2", 1)})
+	clk := &virtualClock{t: time.Date(2026, 10, 2, 3, 0, 0, 0, time.UTC)}
+	w := newWorld(t, worldOpts{clock: clk.now, policy: strings.Replace(testPolicy, "max_calls: 100000", "max_calls: 2", 1)})
 	for range 2 {
 		w.must(0, req("fake.echo", `{}`))
 	}
@@ -276,7 +277,10 @@ func TestCancelPending(t *testing.T) {
 }
 
 func TestApprovalExpiresAndReleases(t *testing.T) {
-	w := newWorld(t, worldOpts{policy: strings.Replace(testPolicy, "max_calls: 100000", "max_calls: 1", 1)})
+	// Pin to a fixed minute near real DB clock so both claim_stale_actions (DB now()) and
+	// Pipeline.resume (p.now()) see the backdated expiry cleanly without minute-boundary flakes.
+	clk := &virtualClock{t: time.Now().UTC().Truncate(time.Minute)}
+	w := newWorld(t, worldOpts{clock: clk.now, policy: strings.Replace(testPolicy, "max_calls: 100000", "max_calls: 1", 1)})
 	a := w.must(0, req("fake.write", `{"rows":1,"table":"approvals"}`))
 	// The reservation holds the budget while it waits.
 	if _, err := w.submit(0, req("fake.echo", `{}`)); httpx.AsError(err) == nil || httpx.AsError(err).Code != httpx.CodeBudgetExceeded {
@@ -292,7 +296,7 @@ func TestApprovalExpiresAndReleases(t *testing.T) {
 	if _, err := tx.Exec(bg, `SET LOCAL session_replication_role = replica`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tx.Exec(bg, `UPDATE deedglass.approvals SET expires_at = now() - interval '1 second' WHERE id = $1`, a.Approval.ID); err != nil {
+	if _, err := tx.Exec(bg, `UPDATE deedglass.approvals SET expires_at = now() - interval '2 minutes' WHERE id = $1`, a.Approval.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := tx.Commit(bg); err != nil {
