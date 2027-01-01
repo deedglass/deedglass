@@ -29,7 +29,7 @@ func (l *lockedBuffer) String() string {
 
 func testMessage() Message {
 	return Message{
-		To:             "priya@acme.com",
+		To:             "priya@acme.test",
 		Subject:        "Sign in to Deedglass",
 		HTML:           "<p>Sign in</p>",
 		Text:           "Sign in\n",
@@ -65,7 +65,7 @@ func TestLogWritesBlock(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := "──── deedglass mail · login ────\n" +
-		"To: priya@acme.com\n" +
+		"To: priya@acme.test\n" +
 		"Subject: Sign in to Deedglass\n" +
 		"\n" +
 		"Sign in to Acme\n\nhttp://127.0.0.1:8080/auth/confirm#t=abc\n" +

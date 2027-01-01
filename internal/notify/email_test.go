@@ -74,7 +74,7 @@ func TestEmailSkipsReserved(t *testing.T) {
 		t.Fatalf("a reserved address got mail: %d", len(q.sent))
 	}
 	n := notice()
-	n.Recipients[0].Email = "priya@acme.com"
+	n.Recipients[0].Email = "priya@notexample.com"
 	n.TimeZone = "Not/AZone" // falls back to UTC
 	if err := e.ApprovalRequested(context.Background(), n); err != nil || len(q.sent) != 1 || !strings.Contains(q.sent[0].Text, "UTC") {
 		t.Fatalf("%v %d", err, len(q.sent))
@@ -88,7 +88,7 @@ func TestReservedAddress(t *testing.T) {
 	for addr, want := range map[string]bool{
 		"a@example.com": true, "a@EXAMPLE.org": true, "a@example.net.": true, "a@sub.example.com": true,
 		"a@acme.test": true, "a@x.example": true, "a@x.invalid": true, "a@localhost": true, "a@app.localhost": true,
-		"no-at-sign": true, "a@acme.com": false, "a@example.co": false, "a@notexample.com": false, "a@gmail.com": false,
+		"no-at-sign": true, "a@example.co": false, "a@notexample.com": false, "a@gmail.com": false,
 	} {
 		if got := ReservedAddress(addr); got != want {
 			t.Errorf("%s: %v", addr, got)

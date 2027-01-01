@@ -496,7 +496,7 @@ func generated(n int) [][]byte {
 				b.WriteString("    reason: Rule " + itoa(j) + " decides this.\n")
 			}
 			if d == "require_approval" && j%2 == 0 {
-				b.WriteString("    approval:\n      approvers: [\"user:priya@acme.com\", role:admin]\n      expires_in: 2h\n")
+				b.WriteString("    approval:\n      approvers: [\"user:priya@acme.test\", role:admin]\n      expires_in: 2h\n")
 			}
 		}
 		out = append(out, []byte(b.String()))

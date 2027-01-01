@@ -985,7 +985,7 @@
       "Role deedglass_app doesn't exist yet."
     ],
     "next": [
-      "Create the roles first: psql -f deploy/postgres/control-plane-roles.sql (see docs/DATABASE_SETUP.md)."
+      "Create the deedglass_app and deedglass_migrator roles first (see https://docs.deedglass.com/reference/engineering/database-setup/ or run deploy/postgres/control-plane-roles.sql)."
     ]
   },
   {

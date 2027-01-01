@@ -73,7 +73,7 @@ func TestToolsAreClosedAndDeclared(t *testing.T) {
 
 func TestValidateNormalizes(t *testing.T) {
 	raw := `{"team_id":"T0123ABCD","app_id":"A0123ABCD","channels":["#Agent-Updates","C0AGENT01","#agent-updates"],
-	  "approvals":{"enabled":true,"channel":"#Deedglass-Approvals","require_email_domains":["@Acme.COM"," acme.com","example.org"]}}`
+	  "approvals":{"enabled":true,"channel":"#Deedglass-Approvals","require_email_domains":["@Acme.TEST"," acme.test","example.org"]}}`
 	out, errs := New().Validate(context.Background(), connector.Env{Name: "prod"}, json.RawMessage(raw))
 	if len(errs) > 0 {
 		t.Fatal(errs)
@@ -82,7 +82,7 @@ func TestValidateNormalizes(t *testing.T) {
 	_ = json.Unmarshal(out, &cfg)
 	if strings.Join(cfg.Channels, ",") != "#agent-updates,C0AGENT01" || len(cfg.ReadChannels) != 0 || cfg.MaxReadMessages != 20 ||
 		cfg.APIBaseURL != "https://slack.com/api" || cfg.Approvals.Channel != "#deedglass-approvals" ||
-		strings.Join(cfg.Approvals.RequireEmailDomains, ",") != "acme.com,example.org" {
+		strings.Join(cfg.Approvals.RequireEmailDomains, ",") != "acme.test,example.org" {
 		t.Fatalf("normalized = %s", out)
 	}
 	// Normalizing twice changes nothing.

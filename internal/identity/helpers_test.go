@@ -13,7 +13,7 @@ import (
 
 func TestNormalizeEmail(t *testing.T) {
 	for in, want := range map[string]string{
-		"Priya@Acme.com":           "priya@acme.com",
+		"Priya@Acme.test":          "priya@acme.test",
 		"  sam@acme.co.in ":        "sam@acme.co.in",
 		"a.b+tag@sub.example.test": "a.b+tag@sub.example.test",
 		"x@y.io":                   "x@y.io",
@@ -24,7 +24,7 @@ func TestNormalizeEmail(t *testing.T) {
 			t.Errorf("%q → %q, %v", in, got, err)
 		}
 	}
-	for _, in := range []string{"", "priya", "priya@acme", "@acme.com", "priya@", "a@@b.com", "a b@c.com", "a@b..com",
+	for _, in := range []string{"", "priya", "priya@acme", "@acme.test", "priya@", "a@@b.com", "a b@c.com", "a@b..com",
 		"a@-b.com", "a@b-.com", ".a@b.com", "a.@b.com", "a..b@c.com", "<a@b.com>", "a\x00@b.com",
 		strings.Repeat("a", 65) + "@b.com", "a@" + strings.Repeat("b", 250) + ".com"} {
 		if got, err := NormalizeEmail(in); err == nil {
@@ -43,7 +43,7 @@ func TestNormalizeEmail(t *testing.T) {
 }
 
 func FuzzEmailNormalize(f *testing.F) {
-	for _, s := range []string{"Priya@Acme.com", "a@b", "", " x@y.z ", "\xff@x.io", "A@B.C"} {
+	for _, s := range []string{"Priya@Acme.test", "a@b", "", " x@y.z ", "\xff@x.io", "A@B.C"} {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, s string) {

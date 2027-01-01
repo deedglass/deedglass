@@ -212,3 +212,44 @@ func TestConsoleURL(t *testing.T) {
 		}
 	}
 }
+
+func TestServeListensBeforeOpeningDB(t *testing.T) {
+	busy, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busy.Close()
+
+	// Unreachable Postgres + taken Listen port must fail immediately on listen_failed without waiting
+	// for the 10 s Postgres open timeout.
+	start := time.Now()
+	r := cli(t, map[string]string{
+		"NO_COLOR":               "1",
+		"DEEDGLASS_ENV":          "dev",
+		"DEEDGLASS_DATABASE_URL": "postgres://deedglass_app:pw@192.0.2.1:5432/deedglass",
+		"DEEDGLASS_LISTEN":       busy.Addr().String(),
+	}, false, "serve")
+	if r.code != 1 || !strings.Contains(r.stderr, "Can't listen on "+busy.Addr().String()) {
+		t.Fatalf("code=%d elapsed=%s stderr=%q", r.code, time.Since(start), r.stderr)
+	}
+	if time.Since(start) > 2*time.Second {
+		t.Fatalf("serve took %s before reporting taken port; expected fast listen_failed before opening DB", time.Since(start))
+	}
+
+	// MetricsListen collision must also close the API listener cleanly and fail fast.
+	metricsBusy, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer metricsBusy.Close()
+	r2 := cli(t, map[string]string{
+		"NO_COLOR":                 "1",
+		"DEEDGLASS_ENV":            "dev",
+		"DEEDGLASS_DATABASE_URL":   "postgres://deedglass_app:pw@192.0.2.1:5432/deedglass",
+		"DEEDGLASS_LISTEN":         "127.0.0.1:0",
+		"DEEDGLASS_METRICS_LISTEN": metricsBusy.Addr().String(),
+	}, false, "serve")
+	if r2.code != 1 || !strings.Contains(r2.stderr, "Can't listen on "+metricsBusy.Addr().String()+" for metrics") {
+		t.Fatalf("metrics collision: code=%d stderr=%q", r2.code, r2.stderr)
+	}
+}

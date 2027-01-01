@@ -351,7 +351,7 @@ func migrateErr(err error, t Target) error {
 	case errors.Is(err, migrate.ErrMissingRole):
 		return &ExitError{Code: ExitFailure, ErrCode: "role_missing",
 			Err:  errors.New("Role deedglass_app doesn't exist yet"),
-			Next: "Create the roles first: psql -f deploy/postgres/control-plane-roles.sql (see docs/DATABASE_SETUP.md)."}
+			Next: "Create the deedglass_app and deedglass_migrator roles first (see https://docs.deedglass.com/reference/engineering/database-setup/ or run deploy/postgres/control-plane-roles.sql)."}
 	case errors.As(err, &se):
 		return &ExitError{Code: ExitFailure, ErrCode: "server_too_old", Err: errors.New(strings.TrimSuffix(se.Error(), ".")),
 			Next: "Upgrade Postgres, or point at a PostgreSQL 16, 17 or 18 server."}

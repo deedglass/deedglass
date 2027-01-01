@@ -1,5 +1,5 @@
 exit 0
 --- stdout
-✓ postgres-safe   30 cases · 13 of 13 rules
-✓ 30 cases passed · 1 policy · every rule covered · N s
+✓ postgres-safe   34 cases · 13 of 13 rules
+✓ 34 cases passed · 1 policy · every rule covered · N s
 --- stderr

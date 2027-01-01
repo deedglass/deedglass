@@ -58,7 +58,7 @@ func mustAddrs(t *testing.T, xs ...string) []*mail.Address {
 }
 
 func TestMIMEGoldens(t *testing.T) {
-	base := Draft{To: mustAddrs(t, "Priya Raman <Priya@acme.com>"), Subject: "Order 4121", BodyText: "Hi Priya,\nYour refund is on its way.  \n", Date: "Sat, 10 Oct 2026 09:00:00 +0000"}
+	base := Draft{To: mustAddrs(t, "Priya Raman <Priya@acme.test>"), Subject: "Order 4121", BodyText: "Hi Priya,\nYour refund is on its way.  \n", Date: "Sat, 10 Oct 2026 09:00:00 +0000"}
 	plain, err := Build(base)
 	if err != nil {
 		t.Fatal(err)
@@ -79,7 +79,7 @@ func TestMIMEGoldens(t *testing.T) {
 	}
 	golden(t, "non_ascii_subject", b)
 	reply := base
-	reply.Subject, reply.InReplyTo, reply.Cc = "Re: Order 4121", "<CAF1234@mail.gmail.com>", mustAddrs(t, "ops@acme.com")
+	reply.Subject, reply.InReplyTo, reply.Cc = "Re: Order 4121", "<CAF1234@mail.gmail.com>", mustAddrs(t, "ops@acme.test")
 	b, err = Build(reply)
 	if err != nil {
 		t.Fatal(err)
@@ -89,7 +89,7 @@ func TestMIMEGoldens(t *testing.T) {
 	for _, d := range []Draft{base, html, nonASCII, reply} {
 		raw, _ := Build(d)
 		v, err := ParseRaw(raw)
-		if err != nil || v.Subject != d.Subject || BodyDigest(v.BodyText) != BodyDigest(d.BodyText) || v.To[0] != "priya@acme.com" {
+		if err != nil || v.Subject != d.Subject || BodyDigest(v.BodyText) != BodyDigest(d.BodyText) || v.To[0] != "priya@acme.test" {
 			t.Errorf("round trip %q: %+v %v", d.Subject, v, err)
 		}
 	}
@@ -101,9 +101,9 @@ func TestMIMEGoldens(t *testing.T) {
 func TestHeaderInjection(t *testing.T) {
 	r := newRig(t, nil)
 	for _, args := range []string{
-		`{"to":["priya@acme.com"],"subject":"Order 4121\r\nBcc: x@evil.test","body_text":"hi"}`,
-		`{"to":["priya@acme.com\r\nBcc: x@evil.test"],"subject":"Order","body_text":"hi"}`,
-		`{"to":["priya@acme.com"],"subject":"Order","body_text":"hi","in_reply_to":"<a@b>\nBcc: x@evil.test"}`,
+		`{"to":["priya@acme.test"],"subject":"Order 4121\r\nBcc: x@evil.test","body_text":"hi"}`,
+		`{"to":["priya@acme.test\r\nBcc: x@evil.test"],"subject":"Order","body_text":"hi"}`,
+		`{"to":["priya@acme.test"],"subject":"Order","body_text":"hi","in_reply_to":"<a@b>\nBcc: x@evil.test"}`,
 	} {
 		_, err, _ := r.call(ToolCreateDraft, args)
 		if ce := connector.AsError(err); ce == nil || ce.Code != connector.CodeValidationFailed || ce.AgentMessage != MsgHeaderInjection {
@@ -119,19 +119,19 @@ func TestHeaderInjection(t *testing.T) {
 }
 
 func TestRecipients(t *testing.T) {
-	as, err := ParseAddresses("to", []string{`"Smith, John" <John@Acme.com>`})
-	if err != nil || len(as) != 1 || as[0].Address != "john@acme.com" {
+	as, err := ParseAddresses("to", []string{`"Smith, John" <John@Acme.test>`})
+	if err != nil || len(as) != 1 || as[0].Address != "john@acme.test" {
 		t.Fatalf("%v %v", as, err)
 	}
-	if _, err := ParseAddresses("to", []string{"a@acme.com, b@evil.test"}); err == nil {
+	if _, err := ParseAddresses("to", []string{"a@acme.test, b@evil.test"}); err == nil {
 		t.Error("two addresses in one entry were accepted")
 	}
 	r := newRig(t, nil)
-	_, err, _ = r.call(ToolCreateDraft, `{"to":["a@acme.com"],"bcc":["hidden@evil.test"],"subject":"x","body_text":"y"}`)
+	_, err, _ = r.call(ToolCreateDraft, `{"to":["a@acme.test"],"bcc":["hidden@evil.test"],"subject":"x","body_text":"y"}`)
 	if ce := connector.AsError(err); ce == nil || ce.Code != connector.CodeValidationFailed || !strings.Contains(ce.AgentMessage, "Bcc") {
 		t.Errorf("bcc: %v", err)
 	}
-	_, err, _ = r.call(ToolCreateDraft, `{"to":["a@acme.com, b@evil.test"],"subject":"x","body_text":"y"}`)
+	_, err, _ = r.call(ToolCreateDraft, `{"to":["a@acme.test, b@evil.test"],"subject":"x","body_text":"y"}`)
 	if ce := connector.AsError(err); ce == nil || ce.Code != connector.CodeValidationFailed {
 		t.Errorf("comma trick: %v", err)
 	}
@@ -151,7 +151,7 @@ func TestSendUnreachable(t *testing.T) {
 			t.Errorf("%s %s is allowed", c.m, c.p)
 		}
 	}
-	for _, c := range []struct{ m, p string }{{"POST", "/gmail/v1/users/me/drafts"}, {"GET", "/gmail/v1/users/ops@acme.com/profile"}, {"PUT", "/gmail/v1/users/me/drafts/r123"}} {
+	for _, c := range []struct{ m, p string }{{"POST", "/gmail/v1/users/me/drafts"}, {"GET", "/gmail/v1/users/ops@acme.test/profile"}, {"PUT", "/gmail/v1/users/me/drafts/r123"}} {
 		if !Allowed(c.m, c.p) {
 			t.Errorf("%s %s is refused", c.m, c.p)
 		}
@@ -201,10 +201,10 @@ func draftRaw(to, subject, body string) string {
 
 func TestCreateDraftVerified(t *testing.T) {
 	post := gx("create", "POST", "/gmail/v1/users/me/drafts", 200, `{"id":"r-123","message":{"id":"m1","threadId":"t1"}}`)
-	rb := gx("rb", "GET", "/gmail/v1/users/me/drafts/r-123", 200, `{"id":"r-123","message":{"threadId":"t1","raw":"`+draftRaw("Priya@acme.com", "Order 4121", "Hi Priya,  \r\nOn its way.\r\n\r\n")+`"}}`)
+	rb := gx("rb", "GET", "/gmail/v1/users/me/drafts/r-123", 200, `{"id":"r-123","message":{"threadId":"t1","raw":"`+draftRaw("Priya@acme.test", "Order 4121", "Hi Priya,  \r\nOn its way.\r\n\r\n")+`"}}`)
 	rb.Query = map[string]string{"format": "raw"}
 	r := newRig(t, nil, tokenEx(), post, rb)
-	res, err, c := r.call(ToolCreateDraft, `{"to":["Priya Raman <priya@acme.com>"],"subject":"Order 4121","body_text":"Hi Priya,\nOn its way."}`)
+	res, err, c := r.call(ToolCreateDraft, `{"to":["Priya Raman <priya@acme.test>"],"subject":"Order 4121","body_text":"Hi Priya,\nOn its way."}`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +220,7 @@ func TestCreateDraftVerified(t *testing.T) {
 	}
 	_ = json.Unmarshal(r.srv.Requests()[1].Body, &body)
 	raw, _ := base64.URLEncoding.DecodeString(body.Message.Raw)
-	if !strings.Contains(string(raw), "To: \"Priya Raman\" <priya@acme.com>") {
+	if !strings.Contains(string(raw), "To: \"Priya Raman\" <priya@acme.test>") {
 		t.Errorf("raw %s", raw)
 	}
 	_, fs, err := r.readBack(c, res)
@@ -239,11 +239,11 @@ func TestCreateDraftVerified(t *testing.T) {
 }
 
 func TestReadBackMismatch(t *testing.T) {
-	rb := gx("rb", "GET", "/gmail/v1/users/me/drafts/r-123", 200, `{"id":"r-123","message":{"threadId":"t1","raw":"`+draftRaw("priya@acme.com", "Order 9999", "Hi")+`"}}`)
+	rb := gx("rb", "GET", "/gmail/v1/users/me/drafts/r-123", 200, `{"id":"r-123","message":{"threadId":"t1","raw":"`+draftRaw("priya@acme.test", "Order 9999", "Hi")+`"}}`)
 	r := newRig(t, nil, tokenEx(), rb)
 	ex, spec, _, _ := r.reg.Resolve(context.Background(), org, "gmail.create_draft")
 	c := connector.Call{ActionID: mustAct(), OrgID: org, Tool: spec, Qualified: "gmail.create_draft",
-		Args: json.RawMessage(`{"to":["priya@acme.com"],"subject":"Order 4121","body_text":"Hi"}`)}
+		Args: json.RawMessage(`{"to":["priya@acme.test"],"subject":"Order 4121","body_text":"Hi"}`)}
 	_, fs, err := ex.(connector.NativeReadBacking).NativeReadBack(context.Background(), c, connector.Result{Evidence: map[string]string{"draft_id": "r-123"}})
 	if err != nil {
 		t.Fatal(err)
@@ -265,7 +265,7 @@ func TestGetThreadScope(t *testing.T) {
 			t.Error("listed")
 		}
 	}
-	thread := gx("thread", "GET", "/gmail/v1/users/me/threads/t1", 200, `{"messages":[{"id":"m1","raw":"`+draftRaw("a@acme.com", "Hello", "Body")+`"}]}`)
+	thread := gx("thread", "GET", "/gmail/v1/users/me/threads/t1", 200, `{"messages":[{"id":"m1","raw":"`+draftRaw("a@acme.test", "Hello", "Body")+`"}]}`)
 	r = newRig(t, func(m map[string]any) { m["scopes"] = []any{ScopeCompose, ScopeReadonly} }, tokenEx(), thread)
 	res, err, _ := r.call(ToolGetThread, `{"thread_id":"t1"}`)
 	if err != nil || !strings.Contains(string(res.Output), `"subject":"Hello"`) {
@@ -289,8 +289,8 @@ func TestServiceAccountJWT(t *testing.T) {
 	var assertion string
 	tok := saastest.Exchange{Name: "token", Method: "POST", Path: "/token", Status: 200, BodySubset: map[string]any{"grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer"},
 		Body: json.RawMessage(`{"access_token":"` + accessTok + `","expires_in":3600}`)}
-	r := newRig(t, func(m map[string]any) { m["auth"], m["mailbox"] = "service_account", "ops@acme.com" }, tok,
-		gx("list", "GET", "/gmail/v1/users/ops@acme.com/drafts", 200, `{"drafts":[{"id":"r1","message":{"threadId":"t1"}}]}`))
+	r := newRig(t, func(m map[string]any) { m["auth"], m["mailbox"] = "service_account", "ops@acme.test" }, tok,
+		gx("list", "GET", "/gmail/v1/users/ops@acme.test/drafts", 200, `{"drafts":[{"id":"r1","message":{"threadId":"t1"}}]}`))
 	r.op.fields = map[string]string{FieldServiceAccountJSON: string(sa)}
 	if _, err, _ := r.call(ToolListDrafts, `{}`); err != nil {
 		t.Fatal(err)
@@ -309,7 +309,7 @@ func TestServiceAccountJWT(t *testing.T) {
 	cb, _ := base64.RawURLEncoding.DecodeString(parts[1])
 	var claims map[string]any
 	_ = json.Unmarshal(cb, &claims)
-	if claims["sub"] != "ops@acme.com" || claims["scope"] != ScopeCompose || claims["iss"] != "dg@proj.iam.gserviceaccount.com" {
+	if claims["sub"] != "ops@acme.test" || claims["scope"] != ScopeCompose || claims["iss"] != "dg@proj.iam.gserviceaccount.com" {
 		t.Errorf("claims %v", claims)
 	}
 	if claims["exp"].(float64)-claims["iat"].(float64) != 3600 {
@@ -321,20 +321,20 @@ func TestEnrichAndSummary(t *testing.T) {
 	r := newRig(t, nil)
 	ex, spec, _, _ := r.reg.Resolve(context.Background(), org, "gmail.create_draft")
 	m, _ := ex.(connector.ArgsEnricher).EnrichArgs(context.Background(), spec,
-		json.RawMessage(`{"to":["priya@acme.com","bob@globex.test"],"subject":"Re: Order 4121","body_text":"x","thread_id":"t1"}`))
+		json.RawMessage(`{"to":["priya@acme.test","bob@globex.test"],"subject":"Re: Order 4121","body_text":"x","thread_id":"t1"}`))
 	b, _ := json.Marshal(m["email"])
-	if string(b) != `{"domains":["acme.com","globex.test"],"enriched":true,"external_domains":["globex.test"],"has_bcc":false,"has_external":true,"is_reply":true,"recipient_count":2}` {
+	if string(b) != `{"domains":["acme.test","globex.test"],"enriched":true,"external_domains":["globex.test"],"has_bcc":false,"has_external":true,"is_reply":true,"recipient_count":2}` {
 		t.Errorf("%s", b)
 	}
 	got := New().Summarize(connector.SummaryInput{Agent: "support-bot", Qualified: "gmail.create_draft", Tool: connector.ToolSpec{Name: ToolCreateDraft},
-		Args: json.RawMessage(`{"to":["priya@acme.com","bob@globex.test"],"subject":"Re: Order 4121","body_text":"x"}`), Facts: m}).Plain()
-	if got != `support-bot wants to draft an email to 2 people, 1 outside acme.com: "Re: Order 4121".` {
+		Args: json.RawMessage(`{"to":["priya@acme.test","bob@globex.test"],"subject":"Re: Order 4121","body_text":"x"}`), Facts: m}).Plain()
+	if got != `support-bot wants to draft an email to 2 people, 1 outside acme.test: "Re: Order 4121".` {
 		t.Errorf("%q", got)
 	}
 }
 
 func TestConnectorTest(t *testing.T) {
-	prof := gx("profile", "GET", "/gmail/v1/users/me/profile", 200, `{"emailAddress":"arjun@acme.com"}`)
+	prof := gx("profile", "GET", "/gmail/v1/users/me/profile", 200, `{"emailAddress":"arjun@acme.test"}`)
 	r := newRig(t, func(m map[string]any) {
 		m["authorized_at"] = time.Now().Add(-7 * 24 * time.Hour).UTC().Format(time.RFC3339)
 	}, tokenEx(), prof)
@@ -531,7 +531,7 @@ func TestCatalogAndValidate(t *testing.T) {
 	}
 	prod := connector.Env{Name: "prod"}
 	for _, bad := range []string{`{"auth":"magic"}`, `{"auth":"service_account","mailbox":"me"}`, `{"api_base_url":"https://evil.test"}`,
-		`{"send":true}`, `{"max_recipients":-1}`, `{"internal_domains":["not a domain"]}`, `{"auth":"oauth","mailbox":"x@acme.com"}`} {
+		`{"send":true}`, `{"max_recipients":-1}`, `{"internal_domains":["not a domain"]}`, `{"auth":"oauth","mailbox":"x@acme.test"}`} {
 		if _, errs := New().Validate(context.Background(), prod, json.RawMessage(bad)); len(errs) == 0 {
 			t.Errorf("%s accepted", bad)
 		}

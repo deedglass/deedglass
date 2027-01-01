@@ -220,7 +220,7 @@ func TestResendRetries(t *testing.T) {
 			anyErr: true, wantAttempts: 3, wantSleeps: []time.Duration{500 * ms, time.Second}, errHas: []string{"3 attempts", "status 500"}},
 		{name: "429 three times", script: []reply{{status: 429, header: map[string]string{"Retry-After": "1"}}},
 			anyErr: true, wantAttempts: 3, wantSleeps: []time.Duration{time.Second, time.Second}, errHas: []string{"status 429"}},
-		{name: "422 rejected", script: []reply{{status: 422, body: `{"statusCode":422,"name":"validation_error","message":"Invalid to: priya@acme.com"}`}},
+		{name: "422 rejected", script: []reply{{status: 422, body: `{"statusCode":422,"name":"validation_error","message":"Invalid to: priya@acme.test"}`}},
 			wantErr: ErrRejected, wantAttempts: 1, errHas: []string{"status 422", "validation_error"}},
 		{name: "401 rejected without a name", script: []reply{{status: 401, body: `not json`}},
 			wantErr: ErrRejected, wantAttempts: 1, errHas: []string{"status 401"}},
@@ -252,7 +252,7 @@ func TestResendRetries(t *testing.T) {
 						t.Errorf("error %q is missing %q", err, h)
 					}
 				}
-				for _, bad := range []string{testKey, "priya@acme.com", "Invalid to"} {
+				for _, bad := range []string{testKey, "priya@acme.test", "Invalid to"} {
 					if strings.Contains(err.Error(), bad) {
 						t.Errorf("error %q carries %q", err, bad)
 					}
@@ -354,7 +354,7 @@ func TestResendLogs(t *testing.T) {
 	if err := newTestResend(t, ok.URL, &sleeps{}, log, nil).Send(context.Background(), login); err != nil {
 		t.Fatal(err)
 	}
-	bad := newFake(t, reply{status: 422, body: `{"name":"validation_error","message":"Invalid to: priya@acme.com"}`})
+	bad := newFake(t, reply{status: 422, body: `{"name":"validation_error","message":"Invalid to: priya@acme.test"}`})
 	if err := newTestResend(t, bad.URL, &sleeps{}, log, nil).Send(context.Background(), login); !errors.Is(err, ErrRejected) {
 		t.Fatal(err)
 	}
@@ -364,7 +364,7 @@ func TestResendLogs(t *testing.T) {
 	}
 	out := buf.String()
 
-	for _, canary := range []string{testKey, "priya@acme.com", "Sign in to Deedglass", "Sign in to Acme", fixtureLink,
+	for _, canary := range []string{testKey, "priya@acme.test", "Sign in to Deedglass", "Sign in to Acme", fixtureLink,
 		"OEVkbr-q18qimgaDkbcE5mnZqQ2a1zGG7_TgYq8PKFc", "482913", "482 913", "ltk_01j9", "Invalid to"} {
 		if strings.Contains(out, canary) {
 			t.Errorf("logs carry %q:\n%s", canary, out)

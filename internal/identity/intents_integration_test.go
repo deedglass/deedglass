@@ -82,7 +82,7 @@ func verifyBody(args string) string { return `{"tool":"stripe.refund","args":` +
 // The S09 demo: keygen → add → sign → verify → replay refused → changed args refused.
 func TestIntentRoundTrip(t *testing.T) {
 	w := newWorld(t)
-	f := newFleet(t, w, "Acme", "priya@acme.com")
+	f := newFleet(t, w, "Acme", "priya@acme.test")
 	ia := f.intentAgent(t, "support-bot", true)
 	h := ia.sign(t, w, refundArgs, deedglass.SignOptions{OnBehalfOf: "usr_ext_4821", Session: "conv_9f2c"})
 
@@ -127,7 +127,7 @@ func TestIntentRoundTrip(t *testing.T) {
 // §3.5, every cell, through the IntentChecker S13 will call.
 func TestIntentModes(t *testing.T) {
 	w := newWorld(t)
-	f := newFleet(t, w, "Acme", "priya@acme.com")
+	f := newFleet(t, w, "Acme", "priya@acme.test")
 	ia := f.intentAgent(t, "support-bot", true)
 	p := ia.principal(f)
 	for _, mode := range []string{"off", "optional", "required"} {
@@ -180,7 +180,7 @@ func waitIntent(t testing.TB, w *world, in identity.IntentInput, mode string) (i
 
 func TestIntentKeyRules(t *testing.T) {
 	w := newWorld(t)
-	f := newFleet(t, w, "Acme", "priya@acme.com")
+	f := newFleet(t, w, "Acme", "priya@acme.test")
 	a := f.agent(t, "support-bot")
 	path := "/v1/agents/" + a.ID + "/intent-keys"
 	add := func(pub string) resp { return w.call(t, f.admin, "POST", path, `{"public_key":"`+pub+`"}`) }
@@ -263,7 +263,7 @@ func TestIntentKeyRules(t *testing.T) {
 // is fine.
 func TestNonceConcurrency(t *testing.T) {
 	w := newWorld(t)
-	f := newFleet(t, w, "Acme", "priya@acme.com")
+	f := newFleet(t, w, "Acme", "priya@acme.test")
 	ia := f.intentAgent(t, "support-bot", true)
 	ib := f.intentAgent(t, "refund-agent", true)
 	f.mode(t, ia.a.ID, "optional", 200)
@@ -298,7 +298,7 @@ func TestNonceConcurrency(t *testing.T) {
 // §3.7: a pruned nonce is never accepted again, because its intent is refused as expired first.
 func TestNoncePruneInvariant(t *testing.T) {
 	w := newWorld(t)
-	f := newFleet(t, w, "Acme", "priya@acme.com")
+	f := newFleet(t, w, "Acme", "priya@acme.test")
 	ia := f.intentAgent(t, "support-bot", true)
 	f.mode(t, ia.a.ID, "optional", 200)
 	signedAt := time.Now().Add(-10 * time.Minute).Truncate(time.Millisecond)
@@ -331,7 +331,7 @@ func TestNoncePruneInvariant(t *testing.T) {
 // RLS isolates nonces between orgs.
 func TestNonceRLS(t *testing.T) {
 	w := newWorld(t)
-	f := newFleet(t, w, "Acme", "priya@acme.com")
+	f := newFleet(t, w, "Acme", "priya@acme.test")
 	g := newFleet(t, w, "Globex", "hank@globex.com")
 	ia := f.intentAgent(t, "support-bot", true)
 	f.mode(t, ia.a.ID, "optional", 200)
@@ -358,7 +358,7 @@ func TestNonceRLS(t *testing.T) {
 func TestIntentKeyReachesWarmCache(t *testing.T) {
 	w := newWorld(t)
 	waitHealthy(t, w.keys)
-	f := newFleet(t, w, "Acme", "priya@acme.com")
+	f := newFleet(t, w, "Acme", "priya@acme.test")
 	ia := f.intentAgent(t, "support-bot", false)
 	f.mode(t, ia.a.ID, "optional", 200)
 	// Warm the cache with the agent (no keys yet).
@@ -380,7 +380,7 @@ func TestIntentKeyReachesWarmCache(t *testing.T) {
 // §3.9: OBO headers on every key route, and their binding to a signed intent.
 func TestOnBehalfOf(t *testing.T) {
 	w := newWorld(t)
-	f := newFleet(t, w, "Acme", "priya@acme.com")
+	f := newFleet(t, w, "Acme", "priya@acme.test")
 	ia := f.intentAgent(t, "support-bot", true)
 	for _, c := range []struct {
 		name, value string
@@ -392,7 +392,7 @@ func TestOnBehalfOf(t *testing.T) {
 		{"257 characters", strings.Repeat("a", 257), 422},
 		{"a space", "Priya Raman", 422},
 		{"non-ASCII", "usr_café", 422},
-		{"an email", "priya@acme.com", 200}, // allowed by the grammar; the docs say don't
+		{"an email", "priya@acme.test", 200}, // allowed by the grammar; the docs say don't
 	} {
 		r := w.call(t, ia.key, "GET", "/v1/whoami", "", "Deedglass-On-Behalf-Of", c.value)
 		if r.status != c.status {
@@ -436,7 +436,7 @@ func TestOnBehalfOf(t *testing.T) {
 // §3.10 against the real key pipeline: the challenges, the Origin rule, the stub and the methods.
 func TestMCPReadiness(t *testing.T) {
 	w := newWorld(t)
-	f := newFleet(t, w, "Acme", "priya@acme.com")
+	f := newFleet(t, w, "Acme", "priya@acme.test")
 	ia := f.intentAgent(t, "support-bot", false)
 	con := "/mcp/con_01k67c04kxevyex3pjyqe0t45d"
 	meta := w.base.String() + "/.well-known/oauth-protected-resource" + con
@@ -548,7 +548,7 @@ func TestIntentBudget(t *testing.T) {
 	}
 	w := newWorld(t)
 	waitHealthy(t, w.keys)
-	f := newFleet(t, w, "Acme", "priya@acme.com")
+	f := newFleet(t, w, "Acme", "priya@acme.test")
 	ia := f.intentAgent(t, "support-bot", true)
 	f.mode(t, ia.a.ID, "optional", 200)
 	p := ia.principal(f)

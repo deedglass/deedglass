@@ -16,7 +16,7 @@ const fixtureLink = "http://127.0.0.1:8080/auth/confirm#t=OEVkbr-q18qimgaDkbcE5m
 func fixtureLogin() LoginData {
 	return LoginData{
 		OrgName:       "Acme",
-		Email:         "priya@acme.com",
+		Email:         "priya@acme.test",
 		Link:          fixtureLink,
 		Code:          "482913",
 		RequestedFrom: "Chrome on macOS",
@@ -28,10 +28,10 @@ func fixtureLogin() LoginData {
 func fixtureInvite() InviteData {
 	return InviteData{
 		InviterName:  "Priya Raman",
-		InviterEmail: "priya@acme.com",
+		InviterEmail: "priya@acme.test",
 		OrgName:      "Acme",
 		Role:         "viewer",
-		Email:        "sam@acme.com",
+		Email:        "sam@acme.test",
 		Link:         fixtureLink,
 		ExpiresAt:    time.Date(2026, 10, 10, 9, 20, 11, 0, time.UTC),
 		Now:          time.Date(2026, 10, 3, 9, 20, 11, 0, time.UTC),
@@ -95,7 +95,7 @@ func TestCopy(t *testing.T) {
 		{"login html", login.HTML, []string{
 			">deedglass</td>",
 			"Sign in to Acme</h1>",
-			"Use the button to sign in as priya@acme.com. The link works once and expires in 15 minutes.",
+			"Use the button to sign in as priya@acme.test. The link works once and expires in 15 minutes.",
 			">Sign in to Deedglass</a>",
 			"Or enter this code on the sign-in page:",
 			">482 913</span>",
@@ -200,7 +200,7 @@ func TestEmailSafety(t *testing.T) {
 func TestEscaping(t *testing.T) {
 	d := fixtureLogin()
 	d.OrgName = `<script>alert(1)</script>`
-	d.Email = `"x"@acme.com`
+	d.Email = `"x"@acme.test`
 	d.RequestedFrom = `<b>Firefox</b>`
 	r, err := RenderLogin(d)
 	if err != nil {
@@ -209,7 +209,7 @@ func TestEscaping(t *testing.T) {
 	if strings.Contains(r.HTML, "<script>") || strings.Contains(r.HTML, "<b>") {
 		t.Fatalf("html is not escaped:\n%s", r.HTML)
 	}
-	for _, w := range []string{"&lt;script&gt;alert(1)&lt;/script&gt;", "&#34;x&#34;@acme.com", "&lt;b&gt;Firefox&lt;/b&gt;"} {
+	for _, w := range []string{"&lt;script&gt;alert(1)&lt;/script&gt;", "&#34;x&#34;@acme.test", "&lt;b&gt;Firefox&lt;/b&gt;"} {
 		if !strings.Contains(r.HTML, w) {
 			t.Errorf("html is missing %q", w)
 		}
@@ -245,11 +245,11 @@ func TestInviteWithoutName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.Subject != "priya@acme.com invited you to Acme on Deedglass" {
+	if r.Subject != "priya@acme.test invited you to Acme on Deedglass" {
 		t.Errorf("subject %q", r.Subject)
 	}
 	for _, body := range []string{r.HTML, r.Text} {
-		if !strings.Contains(body, "priya@acme.com invited you to join Acme as a Viewer") {
+		if !strings.Contains(body, "priya@acme.test invited you to join Acme as a Viewer") {
 			t.Errorf("body does not use the inviter's email:\n%s", body)
 		}
 	}
@@ -376,7 +376,7 @@ func TestMessages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if lm.Kind != "login" || lm.To != "priya@acme.com" || lm.Subject != "Sign in to Deedglass" || lm.HTML == "" || lm.Text == "" {
+	if lm.Kind != "login" || lm.To != "priya@acme.test" || lm.Subject != "Sign in to Deedglass" || lm.HTML == "" || lm.Text == "" {
 		t.Errorf("login message %+v", lm)
 	}
 	if err := lm.validate(); err != nil {
@@ -386,7 +386,7 @@ func TestMessages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if im.Kind != "invite" || im.To != "sam@acme.com" || im.Subject != "Priya Raman invited you to Acme on Deedglass" {
+	if im.Kind != "invite" || im.To != "sam@acme.test" || im.Subject != "Priya Raman invited you to Acme on Deedglass" {
 		t.Errorf("invite message %+v", im)
 	}
 }

@@ -71,8 +71,8 @@ var hashN int
 func newRig(t *testing.T, mutate func(map[string]any), xs ...saastest.Exchange) *rig {
 	t.Helper()
 	srv := saastest.New(t, xs...)
-	cfg := map[string]any{"internal_domains": []any{"acme.com"}, "api_base_url": srv.URL, "token_url": srv.URL + "/token",
-		"email": "arjun@acme.com", "scopes": []any{ScopeCompose}}
+	cfg := map[string]any{"internal_domains": []any{"acme.test"}, "api_base_url": srv.URL, "token_url": srv.URL + "/token",
+		"email": "arjun@acme.test", "scopes": []any{ScopeCompose}}
 	if mutate != nil {
 		mutate(cfg)
 	}

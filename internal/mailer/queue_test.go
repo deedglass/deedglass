@@ -177,7 +177,7 @@ func TestQueuePanic(t *testing.T) {
 	q, logs := testQueue(rec, QueueOptions{Workers: 1})
 	q.Start(context.Background())
 	q.Submit("login", "usr_p", "req_p", func(context.Context, Mailer) error {
-		panic("cannot send to priya@acme.com")
+		panic("cannot send to priya@acme.test")
 	})
 	q.Enqueue(testMessage())
 	q.Close()
@@ -188,7 +188,7 @@ func TestQueuePanic(t *testing.T) {
 	if !strings.Contains(out, `"msg":"mail.job_panicked"`) || !strings.Contains(out, `"user_id":"usr_p"`) || !strings.Contains(out, `"panic_type":"string"`) {
 		t.Errorf("panic not logged:\n%s", out)
 	}
-	if strings.Contains(out, "priya@acme.com") {
+	if strings.Contains(out, "priya@acme.test") {
 		t.Errorf("the panic value reached the logs:\n%s", out)
 	}
 }

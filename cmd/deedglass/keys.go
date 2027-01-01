@@ -296,7 +296,7 @@ func runKeysList(ctx context.Context, e *Env, args []string) error {
 	} else {
 		cfg, err := loadFor(e, config.NeedDatabase)
 		if err != nil {
-			return err
+			return withNoDBHint(e, err, " (or pass --server <url>)")
 		}
 		st, err := openKeys(ctx, cfg)
 		if err != nil {
