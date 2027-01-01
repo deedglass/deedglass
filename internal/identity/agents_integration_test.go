@@ -125,7 +125,7 @@ func (f *fleet) adminEvents(t testing.TB, action, target string) int {
 
 func TestAgentLifecycle(t *testing.T) {
 	w := newWorld(t)
-	f := newFleet(t, w, "Acme", "priya@acme.com")
+	f := newFleet(t, w, "Acme", "priya@acme.test")
 
 	r := w.call(t, f.admin, "POST", "/v1/agents", `{"name":"support-bot","description":"Answers refund tickets in Zendesk",
 	  "labels":{"env":"prod","team":"support"},"budgets":{"calls_per_minute":60,"calls_per_day":5000,"spend_per_day":{"amount":5000,"currency":"usd"}}}`)
@@ -250,7 +250,7 @@ func TestTransitionTable(t *testing.T) {
 
 func TestKeysAndWhoami(t *testing.T) {
 	w := newWorld(t)
-	f := newFleet(t, w, "Acme", "priya@acme.com")
+	f := newFleet(t, w, "Acme", "priya@acme.test")
 	a := f.agent(t, "support-bot", "env", "prod")
 	k := f.key(t, a.ID, "")
 	if k.Object != "api_key" || k.Mode != identity.ModeLive || !strings.HasPrefix(*k.Secret, k.Prefix+"_") || k.Deed == nil ||
@@ -298,7 +298,7 @@ func TestKeysAndWhoami(t *testing.T) {
 
 func TestWhoamiShowsStatus(t *testing.T) {
 	w := newWorld(t)
-	f := newFleet(t, w, "Acme", "priya@acme.com")
+	f := newFleet(t, w, "Acme", "priya@acme.test")
 	a := f.agent(t, "support-bot")
 	k := *f.key(t, a.ID, "").Secret
 	status := func() (string, bool) {
@@ -335,7 +335,7 @@ func TestWhoamiShowsStatus(t *testing.T) {
 
 func TestPrecedence(t *testing.T) {
 	w := newWorld(t)
-	f := newFleet(t, w, "Acme", "priya@acme.com")
+	f := newFleet(t, w, "Acme", "priya@acme.test")
 	a := f.agent(t, "support-bot")
 	good := *f.key(t, a.ID, "").Secret
 	readOnly := *f.key(t, a.ID, `{"scopes":["actions:read"]}`).Secret
@@ -400,7 +400,7 @@ func TestPrecedence(t *testing.T) {
 
 func TestAgentKeysNeverManage(t *testing.T) {
 	w := newWorld(t)
-	f := newFleet(t, w, "Acme", "priya@acme.com")
+	f := newFleet(t, w, "Acme", "priya@acme.test")
 	a := f.agent(t, "support-bot")
 	k := *f.key(t, a.ID, "").Secret
 	for _, c := range []struct{ method, path, body string }{
@@ -426,7 +426,7 @@ func TestAgentKeysNeverManage(t *testing.T) {
 
 func TestAdminKeys(t *testing.T) {
 	w := newWorld(t)
-	f := newFleet(t, w, "Acme", "priya@acme.com")
+	f := newFleet(t, w, "Acme", "priya@acme.test")
 	a := f.agent(t, "support-bot")
 	expect(t, w.call(t, f.admin, "POST", "/v1/agents/"+a.ID+"/stop", ""), 200, "")
 	expect(t, w.call(t, f.admin, "POST", "/v1/org/stop-all", ""), 200, "")
@@ -468,19 +468,19 @@ func TestAdminKeys(t *testing.T) {
 	expect(t, w.call(t, f.admin, "POST", "/v1/keys/"+ak.ID+"/roll", ""), 403, "insufficient_role")
 	expect(t, f.owner.do("GET", "/v1/org/keys", ""), 200, "")
 	// A viewer can read agents but not mint admin keys.
-	_, viewer := w.invite(t, f.owner, "sam@acme.com", "viewer")
+	_, viewer := w.invite(t, f.owner, "sam@acme.test", "viewer")
 	expect(t, viewer.do("GET", "/v1/agents", ""), 200, "")
 	expect(t, viewer.do("POST", "/v1/org/keys", `{}`), 403, "insufficient_role")
 	expect(t, viewer.do("POST", "/v1/agents/"+a.ID+"/start", `{"reason":"viewer"}`), 403, "insufficient_role")
 	// An admin session can stop all but not start all.
-	_, adminP := w.invite(t, f.owner, "ali@acme.com", "admin")
+	_, adminP := w.invite(t, f.owner, "ali@acme.test", "admin")
 	expect(t, adminP.do("POST", "/v1/org/stop-all", ""), 200, "")
 	expect(t, adminP.do("POST", "/v1/org/start-all", `{"reason":"admins can't"}`), 403, "insufficient_role")
 }
 
 func TestRolling(t *testing.T) {
 	w := newWorld(t)
-	f := newFleet(t, w, "Acme", "priya@acme.com")
+	f := newFleet(t, w, "Acme", "priya@acme.test")
 	a := f.agent(t, "support-bot")
 	old := f.key(t, a.ID, "")
 	r := w.call(t, f.admin, "POST", "/v1/keys/"+old.ID+"/roll", `{"expires_in":86400}`)
@@ -528,7 +528,7 @@ func TestRolling(t *testing.T) {
 
 func TestStopAllOverlay(t *testing.T) {
 	w := newWorld(t)
-	f := newFleet(t, w, "Acme", "priya@acme.com")
+	f := newFleet(t, w, "Acme", "priya@acme.test")
 	a := f.agent(t, "support-bot")
 	b := f.agent(t, "refund-agent")
 	ka, kb := *f.key(t, a.ID, "").Secret, *f.key(t, b.ID, "").Secret
@@ -584,7 +584,7 @@ func TestStopAllOverlay(t *testing.T) {
 
 func TestNotifyFailureChangesNothing(t *testing.T) {
 	w := newWorld(t)
-	f := newFleet(t, w, "Acme", "priya@acme.com")
+	f := newFleet(t, w, "Acme", "priya@acme.test")
 	a := f.agent(t, "support-bot")
 	before := countRows(t, w, f, "admin_events") + countRows(t, w, f, "deeds")
 	identity.SetFailNotify(w.svc, func() error { return errors.New("notification queue is full") })
@@ -614,7 +614,7 @@ func countRows(t testing.TB, w *world, f *fleet, table string) int {
 
 func TestReplayedKeyCreateHidesTheSecret(t *testing.T) {
 	w := newWorld(t)
-	f := newFleet(t, w, "Acme", "priya@acme.com")
+	f := newFleet(t, w, "Acme", "priya@acme.test")
 	a := f.agent(t, "support-bot")
 	r1 := w.call(t, f.admin, "POST", "/v1/agents/"+a.ID+"/keys", `{"name":"prod runner"}`, "Idempotency-Key", "5f0c1e9e-key-1")
 	expect(t, r1, 201, "")
@@ -632,7 +632,7 @@ func TestReplayedKeyCreateHidesTheSecret(t *testing.T) {
 
 func TestLastUsedIsBatched(t *testing.T) {
 	w := newWorld(t)
-	f := newFleet(t, w, "Acme", "priya@acme.com")
+	f := newFleet(t, w, "Acme", "priya@acme.test")
 	a := f.agent(t, "support-bot")
 	k := f.key(t, a.ID, "")
 	b := f.agent(t, "refund-agent")
@@ -665,7 +665,7 @@ func TestLastUsedIsBatched(t *testing.T) {
 
 func TestFailedAuthLimiter(t *testing.T) {
 	w := newWorld(t)
-	f := newFleet(t, w, "Acme", "priya@acme.com")
+	f := newFleet(t, w, "Acme", "priya@acme.test")
 	a := f.agent(t, "support-bot")
 	good := *f.key(t, a.ID, "").Secret
 	bad := func(ip string, i int) resp {
@@ -694,7 +694,7 @@ func TestFailedAuthLimiter(t *testing.T) {
 
 func TestAgentRLS(t *testing.T) {
 	w := newWorld(t)
-	acme := newFleet(t, w, "Acme", "priya@acme.com")
+	acme := newFleet(t, w, "Acme", "priya@acme.test")
 	beta := newFleet(t, w, "Beta", "bo@beta.io")
 	a := acme.agent(t, "support-bot")
 	ka := acme.key(t, a.ID, "")
@@ -716,7 +716,7 @@ func TestAgentRLS(t *testing.T) {
 
 func TestAdminDeedsChain(t *testing.T) {
 	w := newWorld(t)
-	f := newFleet(t, w, "Acme", "priya@acme.com")
+	f := newFleet(t, w, "Acme", "priya@acme.test")
 	a := f.agent(t, "support-bot")
 	k := f.key(t, a.ID, "")
 	steps := []struct{ method, path, body string }{
@@ -769,7 +769,7 @@ func TestAdminDeedsChain(t *testing.T) {
 
 func TestAgentKeyReadsOnlyItsOwnRows(t *testing.T) {
 	w := newWorld(t)
-	f := newFleet(t, w, "Acme", "priya@acme.com")
+	f := newFleet(t, w, "Acme", "priya@acme.test")
 	a := f.agent(t, "support-bot")
 	b := f.agent(t, "refund-agent")
 	ka := *f.key(t, a.ID, "").Secret
@@ -792,7 +792,7 @@ func TestAgentKeyReadsOnlyItsOwnRows(t *testing.T) {
 
 func TestNoKeyInLogs(t *testing.T) {
 	w := newWorld(t)
-	f := newFleet(t, w, "Acme", "priya@acme.com")
+	f := newFleet(t, w, "Acme", "priya@acme.test")
 	a := f.agent(t, "support-bot")
 	k := f.key(t, a.ID, "")
 	expect(t, w.call(t, *k.Secret, "GET", "/v1/whoami", ""), 200, "")
@@ -814,7 +814,7 @@ func TestNoKeyInLogs(t *testing.T) {
 
 func TestOwnerAndGuardCache(t *testing.T) {
 	w := newWorld(t)
-	f := newFleet(t, w, "Acme", "priya@acme.com")
+	f := newFleet(t, w, "Acme", "priya@acme.test")
 	owner := f.org.Owner.ID.String()
 	// A session creates: the person is the owner by default. An admin key can name one.
 	r := f.owner.do("POST", "/v1/agents", `{"name":"support-bot"}`)
@@ -878,7 +878,7 @@ func TestOwnerAndGuardCache(t *testing.T) {
 // people, and Stop all doesn't count it among the agents it stops.
 func TestSystemAgent(t *testing.T) {
 	w := newWorld(t)
-	f := newFleet(t, w, "Acme", "priya@acme.com")
+	f := newFleet(t, w, "Acme", "priya@acme.test")
 	f.agent(t, "support-bot")
 	var first, second ids.AgentID
 	for i, dst := range []*ids.AgentID{&first, &second} {

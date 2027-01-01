@@ -42,7 +42,7 @@
 </tr>
 </table>
 <h1 class="dg-text" style="text-wrap:balance;margin:0 0 16px 0;font-size:22px;line-height:30px;font-weight:600;letter-spacing:-0.02em;color:#0D0F14;">Sign in to Acme</h1>
-<p style="margin:0 0 24px 0;">Use the button to sign in as priya@acme.com. The link works once and expires in 15 minutes.</p>
+<p style="margin:0 0 24px 0;">Use the button to sign in as priya@acme.test. The link works once and expires in 15 minutes.</p>
 <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px 0;">
 <tr>
 <td align="center" bgcolor="#2F5BEA" height="44" style="background-color:#2F5BEA;border-radius:10px;">

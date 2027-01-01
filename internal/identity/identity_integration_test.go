@@ -32,11 +32,11 @@ import (
 // admin deeds are sealed and the chain is intact.
 func TestDemoFlow(t *testing.T) {
 	w := newWorld(t)
-	c, priya := w.org(t, "Acme", "priya@acme.com")
+	c, priya := w.org(t, "Acme", "priya@acme.test")
 	r := priya.do("GET", "/v1/me", "")
 	var me identity.Me
 	r.json(t, &me)
-	if r.status != 200 || me.Object != "me" || me.Membership.Role != "owner" || me.Org.Name != "Acme" || me.User.Email != "priya@acme.com" ||
+	if r.status != 200 || me.Object != "me" || me.Membership.Role != "owner" || me.Org.Name != "Acme" || me.User.Email != "priya@acme.test" ||
 		len(me.Orgs) != 1 || me.CSRFToken == nil || *me.CSRFToken != priya.csrf {
 		t.Fatalf("me: %d %s", r.status, r.body)
 	}
@@ -44,11 +44,11 @@ func TestDemoFlow(t *testing.T) {
 	if r := priya.do("PATCH", "/v1/me", `{"name":"Priya Raman"}`); r.status != 200 || !strings.Contains(string(r.body), `"name": "Priya Raman"`) {
 		t.Fatalf("patch me: %d %s", r.status, r.body)
 	}
-	mem, sam := w.invite(t, priya, "sam@acme.com", "viewer")
+	mem, sam := w.invite(t, priya, "sam@acme.test", "viewer")
 	if mem.Status != "invited" || mem.Role != "viewer" || mem.Deed == nil || mem.InvitedBy == nil || *mem.InvitedBy != c.Owner.ID.String() {
 		t.Fatalf("invite: %+v", mem)
 	}
-	msg, _, _ := w.mail.last(t, "sam@acme.com")
+	msg, _, _ := w.mail.last(t, "sam@acme.test")
 	if msg.Subject != "Priya Raman invited you to Acme on Deedglass" || msg.Kind != "invite" {
 		t.Fatalf("invite email: %q %q", msg.Subject, msg.Kind)
 	}
@@ -56,7 +56,7 @@ func TestDemoFlow(t *testing.T) {
 	if !strings.Contains(string(r.body), `"role": "viewer"`) || !strings.Contains(string(r.body), `"status": "active"`) {
 		t.Fatalf("sam me: %s", r.body)
 	}
-	r = sam.do("POST", "/v1/org/members", `{"email":"x@acme.com","role":"viewer"}`)
+	r = sam.do("POST", "/v1/org/members", `{"email":"x@acme.test","role":"viewer"}`)
 	if r.status != 403 || r.code() != "insufficient_role" ||
 		r.message() != "Your role in Acme is Viewer, and inviting people needs Admin. Ask an owner to change your role." {
 		t.Fatalf("viewer invite: %d %s", r.status, r.body)
@@ -68,7 +68,7 @@ func TestDemoFlow(t *testing.T) {
 		Data   []identity.Member `json:"data"`
 	}
 	r.json(t, &list)
-	if r.status != 200 || len(list.Data) != 2 || list.Data[0].Role != "owner" || list.Data[1].User.Email != "sam@acme.com" {
+	if r.status != 200 || len(list.Data) != 2 || list.Data[0].Role != "owner" || list.Data[1].User.Email != "sam@acme.test" {
 		t.Fatalf("members: %s", r.body)
 	}
 	// Admin deeds: org.created, member.invited, member.joined; no email address in any deed.
@@ -130,21 +130,21 @@ func adminActions(t testing.TB, w *world, org ids.OrgID) map[string]int {
 // the older link; an unknown address gets no email; the code signs in from another browser.
 func TestLoginByEmailAndCode(t *testing.T) {
 	w := newWorld(t)
-	w.org(t, "Acme", "priya@acme.com")
+	w.org(t, "Acme", "priya@acme.test")
 	anon := w.browser(t)
 	if r := anon.do("POST", "/v1/auth/login", `{"email":"nobody@example.com"}`); r.status != 202 || w.mail.count("nobody@example.com") != 0 {
 		t.Fatalf("unknown: %d, %d emails", r.status, w.mail.count("nobody@example.com"))
 	}
-	if r := anon.do("POST", "/v1/auth/login", `{"email":"Priya@Acme.com"}`, "User-Agent",
+	if r := anon.do("POST", "/v1/auth/login", `{"email":"Priya@Acme.test"}`, "User-Agent",
 		"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0 Safari/537.36"); r.status != 202 {
 		t.Fatalf("login: %d %s", r.status, r.body)
 	}
-	msg, first, _ := w.mail.last(t, "priya@acme.com")
+	msg, first, _ := w.mail.last(t, "priya@acme.test")
 	if msg.Subject != "Sign in to Deedglass" || !strings.Contains(msg.Text, "Chrome on macOS") || msg.IdempotencyKey == "" {
 		t.Fatalf("email: %q\n%s", msg.Subject, msg.Text)
 	}
-	anon.do("POST", "/v1/auth/login", `{"email":"priya@acme.com"}`)
-	_, second, code := w.mail.last(t, "priya@acme.com")
+	anon.do("POST", "/v1/auth/login", `{"email":"priya@acme.test"}`)
+	_, second, code := w.mail.last(t, "priya@acme.test")
 	if first == second || len(code) != 6 {
 		t.Fatalf("tokens %s %s code %q", first, second, code)
 	}
@@ -154,7 +154,7 @@ func TestLoginByEmailAndCode(t *testing.T) {
 	}
 	// The code, typed with a space, from a second browser.
 	other := w.browser(t)
-	r := other.do("POST", "/v1/auth/callback", fmt.Sprintf(`{"email":"priya@acme.com","code":"%s %s"}`, code[:3], code[3:]))
+	r := other.do("POST", "/v1/auth/callback", fmt.Sprintf(`{"email":"priya@acme.test","code":"%s %s"}`, code[:3], code[3:]))
 	if r.status != 200 || !strings.Contains(string(r.body), `"role": "owner"`) {
 		t.Fatalf("code: %d %s", r.status, r.body)
 	}
@@ -163,13 +163,13 @@ func TestLoginByEmailAndCode(t *testing.T) {
 		t.Fatalf("link after its code: %d %s", r.status, r.body)
 	}
 	// Five tokens per user per hour, counted in the database: the 6th request sends nothing.
-	before := w.mail.count("priya@acme.com")
+	before := w.mail.count("priya@acme.test")
 	for i := 0; i < 4; i++ {
-		w.browser(t).do("POST", "/v1/auth/login", `{"email":"priya@acme.com"}`, "X-Forwarded-For", fmt.Sprintf("10.0.0.%d", i))
+		w.browser(t).do("POST", "/v1/auth/login", `{"email":"priya@acme.test"}`, "X-Forwarded-For", fmt.Sprintf("10.0.0.%d", i))
 	}
 	// (the IP limiter isn't the cap here: these come from 127.0.0.1 with no trusted proxy, and the
 	// per-email limiter allows 5 per hour; count what the DB cap let through)
-	if got := w.mail.count("priya@acme.com") - before; got > 3 {
+	if got := w.mail.count("priya@acme.test") - before; got > 3 {
 		t.Fatalf("%d more emails; the per-user cap is %d tokens an hour", got, identity.TokensPerUser)
 	}
 }
@@ -178,16 +178,16 @@ func TestLoginByEmailAndCode(t *testing.T) {
 // its own address.
 func TestCodeAttempts(t *testing.T) {
 	w := newWorld(t)
-	_, priya := w.org(t, "Acme", "priya@acme.com")
-	_, sam := w.invite(t, priya, "sam@acme.com", "admin")
+	_, priya := w.org(t, "Acme", "priya@acme.test")
+	_, sam := w.invite(t, priya, "sam@acme.test", "admin")
 	_ = sam
 	anon := w.browser(t)
-	anon.do("POST", "/v1/auth/login", `{"email":"priya@acme.com"}`)
-	_, _, code := w.mail.last(t, "priya@acme.com")
-	anon.do("POST", "/v1/auth/login", `{"email":"sam@acme.com"}`)
-	_, _, samCode := w.mail.last(t, "sam@acme.com")
+	anon.do("POST", "/v1/auth/login", `{"email":"priya@acme.test"}`)
+	_, _, code := w.mail.last(t, "priya@acme.test")
+	anon.do("POST", "/v1/auth/login", `{"email":"sam@acme.test"}`)
+	_, _, samCode := w.mail.last(t, "sam@acme.test")
 	// A's code with B's address.
-	if r := anon.do("POST", "/v1/auth/callback", `{"email":"sam@acme.com","code":"`+code+`"}`); r.status != 400 || r.code() != "login_code_invalid" {
+	if r := anon.do("POST", "/v1/auth/callback", `{"email":"sam@acme.test","code":"`+code+`"}`); r.status != 400 || r.code() != "login_code_invalid" {
 		if code != samCode {
 			t.Fatalf("A's code for B: %d %s", r.status, r.body)
 		}
@@ -197,17 +197,17 @@ func TestCodeAttempts(t *testing.T) {
 		wrong = "111111"
 	}
 	for i := 0; i < identity.MaxCodeAttempts; i++ {
-		if r := anon.do("POST", "/v1/auth/callback", `{"email":"priya@acme.com","code":"`+wrong+`"}`); r.status != 400 || r.code() != "login_code_invalid" {
+		if r := anon.do("POST", "/v1/auth/callback", `{"email":"priya@acme.test","code":"`+wrong+`"}`); r.status != 400 || r.code() != "login_code_invalid" {
 			t.Fatalf("wrong %d: %d %s", i, r.status, r.body)
 		}
 	}
-	r := anon.do("POST", "/v1/auth/callback", `{"email":"priya@acme.com","code":"`+code+`"}`)
+	r := anon.do("POST", "/v1/auth/callback", `{"email":"priya@acme.test","code":"`+code+`"}`)
 	if r.status != 400 || r.code() != "login_code_invalid" ||
 		r.message() != "That code doesn't match, or it has expired. Check the latest email, or get a new code." {
 		t.Fatalf("right code after 5 wrong: %d %s", r.status, r.body)
 	}
 	// Unknown address: the same answer.
-	if r := anon.do("POST", "/v1/auth/callback", `{"email":"nobody@acme.com","code":"123456"}`); r.code() != "login_code_invalid" {
+	if r := anon.do("POST", "/v1/auth/callback", `{"email":"nobody@acme.test","code":"123456"}`); r.code() != "login_code_invalid" {
 		t.Fatalf("unknown: %s", r.body)
 	}
 }
@@ -216,9 +216,9 @@ func TestCodeAttempts(t *testing.T) {
 // An expired link is refused; GET never consumes anything.
 func TestSingleUse(t *testing.T) {
 	w := newWorld(t)
-	c, _ := w.org(t, "Acme", "priya@acme.com")
+	c, _ := w.org(t, "Acme", "priya@acme.test")
 	for run := 0; run < 50; run++ {
-		l, err := w.svc.IssueLink(ctx, "priya@acme.com", c.Org.ID, false)
+		l, err := w.svc.IssueLink(ctx, "priya@acme.test", c.Org.ID, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -242,7 +242,7 @@ func TestSingleUse(t *testing.T) {
 			t.Fatalf("run %d: %v", run, codes)
 		}
 	}
-	l, _ := w.svc.IssueLink(ctx, "priya@acme.com", c.Org.ID, false)
+	l, _ := w.svc.IssueLink(ctx, "priya@acme.test", c.Org.ID, false)
 	w.clock.Add(identity.LoginTTL + time.Second)
 	if r := w.browser(t).do("POST", "/v1/auth/callback", `{"token":"`+tokenOf(l.Link)+`"}`); r.status != 400 || r.code() != "login_link_invalid" {
 		t.Fatalf("expired: %d %s", r.status, r.body)
@@ -256,15 +256,15 @@ func TestSingleUse(t *testing.T) {
 // once the invite is gone; inviting an active member is 409.
 func TestInvites(t *testing.T) {
 	w := newWorld(t)
-	_, priya := w.org(t, "Acme", "priya@acme.com")
+	_, priya := w.org(t, "Acme", "priya@acme.test")
 	priya.do("PATCH", "/v1/me", `{"name":"Priya Raman"}`)
-	r := priya.do("POST", "/v1/org/members", `{"email":"Sam@Acme.com","role":"viewer"}`)
+	r := priya.do("POST", "/v1/org/members", `{"email":"Sam@Acme.test","role":"viewer"}`)
 	if r.status != 201 {
 		t.Fatalf("%d %s", r.status, r.body)
 	}
 	var m identity.Member
 	r.json(t, &m)
-	_, old, code := w.mail.last(t, "sam@acme.com")
+	_, old, code := w.mail.last(t, "sam@acme.test")
 	if code != "" {
 		t.Fatal("an invite carries no code")
 	}
@@ -272,17 +272,17 @@ func TestInvites(t *testing.T) {
 	r = b.do("POST", "/v1/auth/preview", `{"token":"`+old+`"}`)
 	var pv identity.Preview
 	r.json(t, &pv)
-	if pv.Purpose != "invite" || pv.Email != "sam@acme.com" || pv.Role != "viewer" || pv.InvitedBy == nil || pv.InvitedBy.Name != "Priya Raman" {
+	if pv.Purpose != "invite" || pv.Email != "sam@acme.test" || pv.Role != "viewer" || pv.InvitedBy == nil || pv.InvitedBy.Name != "Priya Raman" {
 		t.Fatalf("preview: %s", r.body)
 	}
 	// Re-invite: 200, the same membership, a fresh link; the old one is void.
-	r = priya.do("POST", "/v1/org/members", `{"email":"sam@acme.com","role":"admin"}`)
+	r = priya.do("POST", "/v1/org/members", `{"email":"sam@acme.test","role":"admin"}`)
 	var again identity.Member
 	r.json(t, &again)
 	if r.status != 200 || again.ID != m.ID || again.Role != "admin" {
 		t.Fatalf("re-invite: %d %s", r.status, r.body)
 	}
-	_, fresh, _ := w.mail.last(t, "sam@acme.com")
+	_, fresh, _ := w.mail.last(t, "sam@acme.test")
 	if r := b.do("POST", "/v1/auth/callback", `{"token":"`+old+`"}`); r.code() != "login_link_invalid" {
 		t.Fatalf("old invite link: %s", r.body)
 	}
@@ -294,13 +294,13 @@ func TestInvites(t *testing.T) {
 		t.Fatalf("invite after removal: %s", r.body)
 	}
 	// Invite again (removed → invited), accept, then inviting an active member is 409.
-	_, sam := w.invite(t, priya, "sam@acme.com", "admin")
-	if r := priya.do("POST", "/v1/org/members", `{"email":"sam@acme.com","role":"viewer"}`); r.status != 409 || r.code() != "conflict" ||
-		r.message() != "sam@acme.com is already a member of Acme." {
+	_, sam := w.invite(t, priya, "sam@acme.test", "admin")
+	if r := priya.do("POST", "/v1/org/members", `{"email":"sam@acme.test","role":"viewer"}`); r.status != 409 || r.code() != "conflict" ||
+		r.message() != "sam@acme.test is already a member of Acme." {
 		t.Fatalf("active member: %d %s", r.status, r.body)
 	}
 	// An admin can't invite an owner, or remove one.
-	if r := sam.do("POST", "/v1/org/members", `{"email":"o@acme.com","role":"owner"}`); r.status != 403 ||
+	if r := sam.do("POST", "/v1/org/members", `{"email":"o@acme.test","role":"owner"}`); r.status != 403 ||
 		r.message() != "Your role in Acme is Admin, and inviting an owner needs Owner. Ask an owner to change your role." {
 		t.Fatalf("admin invites owner: %d %s", r.status, r.body)
 	}
@@ -331,8 +331,8 @@ func TestInvites(t *testing.T) {
 // Signup closed refuses new invites and pending ones.
 func TestSignupClosed(t *testing.T) {
 	w := newWorld(t, func(o *identity.Options) { o.Signup = "closed" })
-	_, priya := w.org(t, "Acme", "priya@acme.com")
-	if r := priya.do("POST", "/v1/org/members", `{"email":"sam@acme.com","role":"viewer"}`); r.status != 409 ||
+	_, priya := w.org(t, "Acme", "priya@acme.test")
+	if r := priya.do("POST", "/v1/org/members", `{"email":"sam@acme.test","role":"viewer"}`); r.status != 409 ||
 		!strings.Contains(r.message(), "DEEDGLASS_SIGNUP=closed") {
 		t.Fatalf("%d %s", r.status, r.body)
 	}
@@ -342,8 +342,8 @@ func TestSignupClosed(t *testing.T) {
 // to the session; cross-site requests are refused even with it; GETs need nothing.
 func TestCSRF(t *testing.T) {
 	w := newWorld(t)
-	_, priya := w.org(t, "Acme", "priya@acme.com")
-	_, sam := w.invite(t, priya, "sam@acme.com", "admin")
+	_, priya := w.org(t, "Acme", "priya@acme.test")
+	_, sam := w.invite(t, priya, "sam@acme.test", "admin")
 	body := `{"name":"Acme Inc"}`
 	for name, hdr := range map[string][]string{
 		"no header":         {identity.CSRFHeader, ""},
@@ -378,7 +378,7 @@ func TestCSRF(t *testing.T) {
 // Sessions: idle and absolute expiry, logout, logout everywhere across orgs, removal, org switch.
 func TestSessions(t *testing.T) {
 	w := newWorld(t)
-	c, priya := w.org(t, "Acme", "priya@acme.com")
+	c, priya := w.org(t, "Acme", "priya@acme.test")
 	// Idle: 12 h without a request.
 	w.clock.Add(identity.SessionIdle + time.Second)
 	if r := priya.do("GET", "/v1/me", ""); r.status != 401 || r.code() != "session_expired" ||
@@ -386,7 +386,7 @@ func TestSessions(t *testing.T) {
 		t.Fatalf("idle: %d %s", r.status, r.body)
 	}
 	// Absolute: kept alive every 11 h, it still ends after 7 days.
-	l, _ := w.svc.IssueLink(ctx, "priya@acme.com", c.Org.ID, false)
+	l, _ := w.svc.IssueLink(ctx, "priya@acme.test", c.Org.ID, false)
 	b := w.browser(t)
 	b.signInWithToken(tokenOf(l.Link))
 	for i := 0; i < 15; i++ {
@@ -402,12 +402,12 @@ func TestSessions(t *testing.T) {
 
 	// Two orgs for one person; logout everywhere ends both sessions.
 	w2 := newWorld(t)
-	c1, p1 := w2.org(t, "Acme", "priya@acme.com")
-	c2, err := identity.CreateOrg(ctx, w2.e.DB, w2.led, "Beta", "", "priya@acme.com")
+	c1, p1 := w2.org(t, "Acme", "priya@acme.test")
+	c2, err := identity.CreateOrg(ctx, w2.e.DB, w2.led, "Beta", "", "priya@acme.test")
 	if err != nil {
 		t.Fatal(err)
 	}
-	l2, _ := w2.svc.IssueLink(ctx, "priya@acme.com", c2.Org.ID, false)
+	l2, _ := w2.svc.IssueLink(ctx, "priya@acme.test", c2.Org.ID, false)
 	p2 := w2.browser(t)
 	me2 := p2.signInWithToken(tokenOf(l2.Link))
 	if len(me2.Orgs) != 2 {
@@ -425,7 +425,7 @@ func TestSessions(t *testing.T) {
 		t.Fatalf("switch to a stranger's org: %d %s", r.status, r.body)
 	}
 	// p3: a third session, in Beta.
-	l3, _ := w2.svc.IssueLink(ctx, "priya@acme.com", c2.Org.ID, false)
+	l3, _ := w2.svc.IssueLink(ctx, "priya@acme.test", c2.Org.ID, false)
 	p3 := w2.browser(t)
 	p3.signInWithToken(tokenOf(l3.Link))
 	if r := p1.do("POST", "/v1/auth/logout", `{"everywhere":true}`); r.status != 204 {
@@ -437,7 +437,7 @@ func TestSessions(t *testing.T) {
 		}
 	}
 	// Plain logout ends one session and clears the cookies.
-	l4, _ := w2.svc.IssueLink(ctx, "priya@acme.com", c1.Org.ID, false)
+	l4, _ := w2.svc.IssueLink(ctx, "priya@acme.test", c1.Org.ID, false)
 	p4 := w2.browser(t)
 	p4.signInWithToken(tokenOf(l4.Link))
 	r = p4.do("POST", "/v1/auth/logout", "")
@@ -445,7 +445,7 @@ func TestSessions(t *testing.T) {
 		t.Fatalf("logout: %d %v", r.status, r.header)
 	}
 	// Removal ends the member's sessions at once.
-	m, sam := w2.invite(t, p4relogin(t, w2, c1.Org.ID), "sam@acme.com", "viewer")
+	m, sam := w2.invite(t, p4relogin(t, w2, c1.Org.ID), "sam@acme.test", "viewer")
 	owner := p4relogin(t, w2, c1.Org.ID)
 	if r := owner.do("DELETE", "/v1/org/members/"+m.ID, ""); r.status != 200 || !strings.Contains(string(r.body), `"status": "removed"`) {
 		t.Fatalf("remove: %d %s", r.status, r.body)
@@ -460,7 +460,7 @@ func TestSessions(t *testing.T) {
 }
 
 func p4relogin(t *testing.T, w *world, org ids.OrgID) *browser {
-	l, err := w.svc.IssueLink(ctx, "priya@acme.com", org, false)
+	l, err := w.svc.IssueLink(ctx, "priya@acme.test", org, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -473,7 +473,7 @@ func p4relogin(t *testing.T, w *world, org ids.OrgID) *browser {
 // the same time, 100 times, always leave exactly one owner.
 func TestLastOwner(t *testing.T) {
 	w := newWorld(t)
-	c, priya := w.org(t, "Acme", "priya@acme.com")
+	c, priya := w.org(t, "Acme", "priya@acme.test")
 	r := priya.do("GET", "/v1/me", "")
 	var me identity.Me
 	r.json(t, &me)
@@ -484,7 +484,7 @@ func TestLastOwner(t *testing.T) {
 	if r := priya.do("DELETE", "/v1/org/members/"+me.Membership.ID, ""); r.status != 409 {
 		t.Fatalf("remove the only owner: %d %s", r.status, r.body)
 	}
-	m2, olu := w.invite(t, priya, "olu@acme.com", "owner")
+	m2, olu := w.invite(t, priya, "olu@acme.test", "owner")
 	pPriya := &identity.Principal{Kind: "user", OrgID: c.Org.ID, UserID: c.Owner.ID, Role: identity.RoleOwner, OrgName: "Acme"}
 	var oluMe identity.Me
 	olu.do("GET", "/v1/me", "").json(t, &oluMe)
@@ -543,11 +543,11 @@ func TestLastOwner(t *testing.T) {
 // Row-level security: one org's sessions see nothing of another's people.
 func TestRLSIsolation(t *testing.T) {
 	w := newWorld(t)
-	a, _ := w.org(t, "Acme", "priya@acme.com")
+	a, _ := w.org(t, "Acme", "priya@acme.test")
 	b, _ := w.org(t, "Beta", "bo@beta.com")
 	err := w.e.DB.OrgReadTx(ctx, b.Org.ID, func(ctx context.Context, tx pgx.Tx) error {
 		for table, q := range map[string]string{
-			"users":        `SELECT count(*) FROM deedglass.users WHERE email = 'priya@acme.com'`,
+			"users":        `SELECT count(*) FROM deedglass.users WHERE email = 'priya@acme.test'`,
 			"memberships":  `SELECT count(*) FROM deedglass.memberships WHERE org_id = $1`,
 			"sessions":     `SELECT count(*) FROM deedglass.sessions WHERE org_id = $1`,
 			"login_tokens": `SELECT count(*) FROM deedglass.login_tokens WHERE org_id = $1`,
@@ -574,12 +574,12 @@ func TestRLSIsolation(t *testing.T) {
 // The pre-auth functions work for the app role and fail for a role without EXECUTE.
 func TestPreAuthGrants(t *testing.T) {
 	w := newWorld(t)
-	w.org(t, "Acme", "priya@acme.com")
-	u, err := w.e.DB.PreAuth().UserByEmail(ctx, "priya@acme.com")
+	w.org(t, "Acme", "priya@acme.test")
+	u, err := w.e.DB.PreAuth().UserByEmail(ctx, "priya@acme.test")
 	if err != nil || len(u.Memberships) != 1 || u.Memberships[0].OrgName != "Acme" {
 		t.Fatalf("%v %+v", err, u)
 	}
-	if _, err := w.e.DB.PreAuth().UserByEmail(ctx, "nobody@acme.com"); !errors.Is(err, store.ErrNotFound) {
+	if _, err := w.e.DB.PreAuth().UserByEmail(ctx, "nobody@acme.test"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatal(err)
 	}
 	admin := w.e.Admin(t)
@@ -612,8 +612,8 @@ func TestPreAuthGrants(t *testing.T) {
 // Prune: tokens 7 days after expiry and sessions 30 days after they end are deleted; newer rows stay.
 func TestPruneIdentity(t *testing.T) {
 	w := newWorld(t)
-	c, _ := w.org(t, "Acme", "priya@acme.com")
-	w.svc.IssueLink(ctx, "priya@acme.com", c.Org.ID, false)
+	c, _ := w.org(t, "Acme", "priya@acme.test")
+	w.svc.IssueLink(ctx, "priya@acme.test", c.Org.ID, false)
 	admin := w.e.Admin(t)
 	defer admin.Close(ctx)
 	if _, err := admin.Exec(ctx, `UPDATE deedglass.login_tokens SET expires_at = now() - interval '8 days'`); err != nil {
@@ -639,18 +639,18 @@ func TestPruneIdentity(t *testing.T) {
 // Nothing secret reaches the logs over a whole flow: no token, code, cookie, CSRF token or address.
 func TestLogsCarryNoSecrets(t *testing.T) {
 	w := newWorld(t)
-	_, priya := w.org(t, "Acme", "priya@acme.com")
-	w.invite(t, priya, "sam@acme.com", "viewer")
+	_, priya := w.org(t, "Acme", "priya@acme.test")
+	w.invite(t, priya, "sam@acme.test", "viewer")
 	anon := w.browser(t)
-	anon.do("POST", "/v1/auth/login", `{"email":"priya@acme.com"}`)
-	_, tok, code := w.mail.last(t, "priya@acme.com")
+	anon.do("POST", "/v1/auth/login", `{"email":"priya@acme.test"}`)
+	_, tok, code := w.mail.last(t, "priya@acme.test")
 	other := w.browser(t)
-	other.do("POST", "/v1/auth/callback", `{"email":"priya@acme.com","code":"`+code+`"}`)
+	other.do("POST", "/v1/auth/callback", `{"email":"priya@acme.test","code":"`+code+`"}`)
 	logs := w.logText()
 	if len(logs) < 200 {
 		t.Fatalf("too few logs to mean anything: %q", logs)
 	}
-	secrets := []string{tok, code, priya.csrf, "priya@acme.com", "sam@acme.com"}
+	secrets := []string{tok, code, priya.csrf, "priya@acme.test", "sam@acme.test"}
 	for _, c := range priya.c.Jar.Cookies(mustURL(w.ts.URL)) {
 		secrets = append(secrets, c.Value)
 	}
@@ -665,11 +665,11 @@ func TestLogsCarryNoSecrets(t *testing.T) {
 // Domain, Max-Age to absolute expiry).
 func TestProdCookies(t *testing.T) {
 	w := newWorld(t, func(o *identity.Options) { o.Prod = true; o.BaseURL = mustURL("https://app.deedglass.example") })
-	c, err := identity.CreateOrg(ctx, w.e.DB, w.led, "Acme", "", "priya@acme.com")
+	c, err := identity.CreateOrg(ctx, w.e.DB, w.led, "Acme", "", "priya@acme.test")
 	if err != nil {
 		t.Fatal(err)
 	}
-	l, _ := w.svc.IssueLink(ctx, "priya@acme.com", c.Org.ID, false)
+	l, _ := w.svc.IssueLink(ctx, "priya@acme.test", c.Org.ID, false)
 	r := w.browser(t).do("POST", "/v1/auth/callback", `{"token":"`+tokenOf(l.Link)+`"}`)
 	if r.status != 200 {
 		t.Fatalf("%d %s", r.status, r.body)
@@ -716,7 +716,7 @@ func TestIdentityBudget(t *testing.T) {
 		t.Skip("set DEEDGLASS_IT_BENCH=1 (make bench-identity)")
 	}
 	w := newWorld(t)
-	c, priya := w.org(t, "Acme", "priya@acme.com")
+	c, priya := w.org(t, "Acme", "priya@acme.test")
 	_ = c
 	measure := func(name string, n int, f func(i int)) time.Duration {
 		d := make([]time.Duration, n)
@@ -751,7 +751,7 @@ func TestIdentityBudget(t *testing.T) {
 	})
 	pr := &identity.Principal{Kind: "user", OrgID: c.Org.ID, UserID: c.Owner.ID, Role: identity.RoleOwner, OrgName: "Acme"}
 	inv := measure("invite with deed", 300, func(i int) {
-		if _, _, err := w.svc.Invite(ctx, pr, identity.InviteInput{Email: fmt.Sprintf("b%d@acme.com", i), Role: "viewer"}); err != nil {
+		if _, _, err := w.svc.Invite(ctx, pr, identity.InviteInput{Email: fmt.Sprintf("b%d@acme.test", i), Role: "viewer"}); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -765,27 +765,27 @@ func TestIdentityBudget(t *testing.T) {
 // org-create email sent inline.
 func TestOperatorPaths(t *testing.T) {
 	w := newWorld(t)
-	c, priya := w.org(t, "Acme", "priya@acme.com")
-	if _, err := identity.CreateOrg(ctx, w.e.DB, w.led, "Acme", "acme", "x@acme.com"); !errors.Is(err, identity.ErrSlugTaken) {
+	c, priya := w.org(t, "Acme", "priya@acme.test")
+	if _, err := identity.CreateOrg(ctx, w.e.DB, w.led, "Acme", "acme", "x@acme.test"); !errors.Is(err, identity.ErrSlugTaken) {
 		t.Fatalf("slug taken: %v", err)
 	}
 	for name, args := range map[string][3]string{
-		"name":  {"", "", "x@acme.com"},
+		"name":  {"", "", "x@acme.test"},
 		"email": {"Zeta", "", "x@acme"},
-		"slug":  {"Zeta", "-zeta", "x@acme.com"},
+		"slug":  {"Zeta", "-zeta", "x@acme.test"},
 	} {
 		if _, err := identity.CreateOrg(ctx, w.e.DB, w.led, args[0], args[1], args[2]); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
 	// A second org for the same person reuses the user row.
-	c2, err := identity.CreateOrg(ctx, w.e.DB, w.led, "Beta Labs", "", "Priya@Acme.com")
+	c2, err := identity.CreateOrg(ctx, w.e.DB, w.led, "Beta Labs", "", "Priya@Acme.test")
 	if err != nil || c2.Owner.ID != c.Owner.ID || c2.Org.Slug != "beta-labs" {
 		t.Fatalf("%v %+v", err, c2)
 	}
 	// A pending invitee gets an invite link from the CLI path.
-	priya.do("POST", "/v1/org/members", `{"email":"sam@acme.com","role":"viewer"}`)
-	l, err := w.svc.IssueLink(ctx, "sam@acme.com", ids.OrgID{}, true)
+	priya.do("POST", "/v1/org/members", `{"email":"sam@acme.test","role":"viewer"}`)
+	l, err := w.svc.IssueLink(ctx, "sam@acme.test", ids.OrgID{}, true)
 	if err != nil || l.Purpose != "invite" || l.Deed == "" || l.OrgID != c.Org.ID || l.ExpiresAt.Sub(w.clock.Now()) != identity.InviteTTL {
 		t.Fatalf("invitee link: %v %+v", err, l)
 	}
@@ -796,16 +796,16 @@ func TestOperatorPaths(t *testing.T) {
 	for name, tc := range map[string]struct {
 		email string
 		org   ids.OrgID
-	}{"unknown": {"nobody@acme.com", ids.OrgID{}}, "not in that org": {"sam@acme.com", c2.Org.ID}, "bad address": {"nope", ids.OrgID{}}} {
+	}{"unknown": {"nobody@acme.test", ids.OrgID{}}, "not in that org": {"sam@acme.test", c2.Org.ID}, "bad address": {"nope", ids.OrgID{}}} {
 		if _, err := w.svc.IssueLink(ctx, tc.email, tc.org, true); err == nil {
 			t.Errorf("%s: issued", name)
 		}
 	}
 	// EmailSignIn: the same email the worker sends, for one org.
-	if err := w.svc.EmailSignIn(ctx, w.mail, "priya@acme.com", c2.Org.ID); err != nil {
+	if err := w.svc.EmailSignIn(ctx, w.mail, "priya@acme.test", c2.Org.ID); err != nil {
 		t.Fatal(err)
 	}
-	msg, tok, code := w.mail.last(t, "priya@acme.com")
+	msg, tok, code := w.mail.last(t, "priya@acme.test")
 	if !strings.Contains(msg.Text, "Beta Labs") || code == "" {
 		t.Fatalf("org-create email:\n%s", msg.Text)
 	}
@@ -845,9 +845,9 @@ func TestOperatorPaths(t *testing.T) {
 // The members list pages with a cursor and filters by status; the org object and PATCH rules.
 func TestMembersListAndOrg(t *testing.T) {
 	w := newWorld(t)
-	_, priya := w.org(t, "Acme", "priya@acme.com")
+	_, priya := w.org(t, "Acme", "priya@acme.test")
 	for i := 0; i < 5; i++ {
-		priya.do("POST", "/v1/org/members", fmt.Sprintf(`{"email":"p%d@acme.com","role":"viewer"}`, i))
+		priya.do("POST", "/v1/org/members", fmt.Sprintf(`{"email":"p%d@acme.test","role":"viewer"}`, i))
 	}
 	seen := map[string]bool{}
 	path := "/v1/org/members?limit=2"
@@ -920,9 +920,9 @@ func TestMembersListAndOrg(t *testing.T) {
 // per change and none for a no-op; the approvals reader sees the new values.
 func TestOrgRetentionAndSettings(t *testing.T) {
 	w := newWorld(t)
-	c, priya := w.org(t, "Acme", "priya@acme.com")
-	_, sam := w.invite(t, priya, "sam@acme.com", "admin")
-	_, viv := w.invite(t, priya, "viv@acme.com", "viewer")
+	c, priya := w.org(t, "Acme", "priya@acme.test")
+	_, sam := w.invite(t, priya, "sam@acme.test", "admin")
+	_, viv := w.invite(t, priya, "viv@acme.test", "viewer")
 	type orgView struct {
 		identity.Org
 		Deed *string `json:"deed"`

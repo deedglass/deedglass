@@ -212,7 +212,7 @@ func TestInteractPeople(t *testing.T) {
 	}
 	// An allowed domain passes.
 	r := newRig(t)
-	r.api.domains = []string{"ACME.com"}
+	r.api.domains = []string{"ACME.test"}
 	r.send(clickPayload("T0AAAAAAA", "A0AAAAAAA", "U0PRIYA", ActionApprove, value), secretA, 0, nil)
 	if r.dec.count() != 1 {
 		t.Fatal("an allowed domain was refused")

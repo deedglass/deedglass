@@ -18,11 +18,11 @@ func TestDraftLifecycle(t *testing.T) {
 	put := gx("update", "PUT", "/gmail/v1/users/me/drafts/r-123", 200, `{"id":"r-123","message":{"id":"m2","threadId":"t1"}}`)
 	list := gx("list", "GET", "/gmail/v1/users/me/drafts", 200, `{"drafts":[{"id":"r-123","message":{"threadId":"t1"}}]}`)
 	list.Query = map[string]string{"maxResults": "10"}
-	raw := "To: a@acme.com\r\nCc: b@acme.com\r\nSubject: =?utf-8?q?Caf=C3=A9?=\r\nContent-Type: multipart/alternative; boundary=\"zz\"\r\n\r\n--zz\r\nContent-Type: text/html\r\n\r\n<p>x</p>\r\n--zz\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" +
+	raw := "To: a@acme.test\r\nCc: b@acme.test\r\nSubject: =?utf-8?q?Caf=C3=A9?=\r\nContent-Type: multipart/alternative; boundary=\"zz\"\r\n\r\n--zz\r\nContent-Type: text/html\r\n\r\n<p>x</p>\r\n--zz\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" +
 		base64.StdEncoding.EncodeToString([]byte("Héllo\n")) + "\r\n--zz--\r\n"
 	get := gx("get", "GET", "/gmail/v1/users/me/drafts/r-123", 200, `{"id":"r-123","message":{"threadId":"t1","raw":"`+base64.URLEncoding.EncodeToString([]byte(raw))+`"}}`)
 	r := newRig(t, nil, tokenEx(), put, list, get)
-	res, err, c := r.call(ToolUpdateDraft, `{"draft_id":"r-123","to":["a@acme.com"],"cc":["b@acme.com"],"subject":"Café","body_text":"Héllo","body_html":"<p>x</p>"}`)
+	res, err, c := r.call(ToolUpdateDraft, `{"draft_id":"r-123","to":["a@acme.test"],"cc":["b@acme.test"],"subject":"Café","body_text":"Héllo","body_html":"<p>x</p>"}`)
 	if err != nil || !strings.Contains(string(res.Output), `"draft_id":"r-123"`) {
 		t.Fatalf("%v %s", err, res.Output)
 	}
@@ -39,10 +39,10 @@ func TestDraftLifecycle(t *testing.T) {
 func TestDraftRefusals(t *testing.T) {
 	r := newRig(t, func(m map[string]any) { m["max_recipients"] = 2 })
 	for _, tc := range []struct{ args, want string }{
-		{`{"to":["a@acme.com","b@acme.com","c@acme.com"],"subject":"x","body_text":"y"}`, "3 recipients"},
+		{`{"to":["a@acme.test","b@acme.test","c@acme.test"],"subject":"x","body_text":"y"}`, "3 recipients"},
 		{`{"to":[],"subject":"x","body_text":"y"}`, "at least one recipient"},
-		{`{"to":["a@acme.com"],"subject":"  ","body_text":"y"}`, "Send a subject"},
-		{`{"to":["a@acme.com"],"subject":"x","body_text":"y","in_reply_to":"abc"}`, "Message-ID"},
+		{`{"to":["a@acme.test"],"subject":"  ","body_text":"y"}`, "Send a subject"},
+		{`{"to":["a@acme.test"],"subject":"x","body_text":"y","in_reply_to":"abc"}`, "Message-ID"},
 		{`{"to":["not an address"],"subject":"x","body_text":"y"}`, "exactly one email address"},
 	} {
 		_, err, _ := r.call(ToolCreateDraft, tc.args)
@@ -78,10 +78,10 @@ func TestGmailTestFailures(t *testing.T) {
 	if rep.Checks[4].Status != connector.CheckFail || rep.Checks[5].Status != connector.CheckFail {
 		t.Errorf("%+v", rep.Checks)
 	}
-	r = newRig(t, func(m map[string]any) { m["auth"], m["mailbox"] = "service_account", "ops@acme.com" }, saastest.Exchange{Name: "t", Method: "POST", Path: "/token", Status: 400, Optional: true, Body: json.RawMessage(`{"error":"invalid_grant"}`)})
+	r = newRig(t, func(m map[string]any) { m["auth"], m["mailbox"] = "service_account", "ops@acme.test" }, saastest.Exchange{Name: "t", Method: "POST", Path: "/token", Status: 400, Optional: true, Body: json.RawMessage(`{"error":"invalid_grant"}`)})
 	r.op.fields = map[string]string{FieldServiceAccountJSON: `{"client_email":"x"}`}
 	rep, _ = New().Test(context.Background(), r.inst())
-	if rep.Checks[1].Detail != "service account · acting as ops@acme.com" || rep.Checks[3].Status != connector.CheckFail {
+	if rep.Checks[1].Detail != "service account · acting as ops@acme.test" || rep.Checks[3].Status != connector.CheckFail {
 		t.Errorf("%+v", rep.Checks)
 	}
 	if !hasScope([]string{"gmail.compose"}, ScopeCompose) || hasScope(nil, ScopeCompose) {
@@ -103,7 +103,7 @@ func TestEnrichEdges(t *testing.T) {
 	if m, _ := ex2.(connector.ArgsEnricher).EnrichArgs(context.Background(), spec2, json.RawMessage(`{}`)); m != nil {
 		t.Error("a read enriched")
 	}
-	got := New().Summarize(connector.SummaryInput{Qualified: "gmail.update_draft", Args: json.RawMessage(`{"to":["a@acme.com"],"subject":"` + strings.Repeat("s", 100) + `"}`)}).Plain()
+	got := New().Summarize(connector.SummaryInput{Qualified: "gmail.update_draft", Args: json.RawMessage(`{"to":["a@acme.test"],"subject":"` + strings.Repeat("s", 100) + `"}`)}).Plain()
 	if !strings.HasPrefix(got, "An agent wants to draft an email to 1 person: \"") || !strings.HasSuffix(got, "…\".") {
 		t.Errorf("%q", got)
 	}

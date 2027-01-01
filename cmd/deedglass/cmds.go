@@ -225,6 +225,21 @@ func configProblems(e *Env, ps *config.Problems, ws []config.Warning) error {
 	return &ExitError{Code: ExitFailure, Err: ps, printed: true}
 }
 
+// withNoDBHint appends a stack-discovery next line for DB-direct inspection commands when no
+// local .deedglass/stack.json, running deedglass app, or DEEDGLASS_DATABASE_URL was found.
+func withNoDBHint(e *Env, err error, extra string) error {
+	var ps *config.Problems
+	if !e.Globals.JSON && errors.As(err, &ps) {
+		for _, p := range ps.List {
+			if p.Key == "DEEDGLASS_DATABASE_URL" {
+				fmt.Fprintln(e.Stderr, nextLine(e.Style, "No local stack found here. Run from a deedglass init directory"+extra+", start deedglass app, or set DEEDGLASS_DATABASE_URL."))
+				break
+			}
+		}
+	}
+	return err
+}
+
 // --- dev id (hidden helper) ---
 
 func runDevID(_ context.Context, e *Env, args []string) error {

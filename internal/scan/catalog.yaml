@@ -111,6 +111,71 @@ entries:
     note: The Docker image and the github-mcp-server binary. Write tools act on repositories the token can reach; --read-only removes them. Tool names were taken from the README's toolset list; re-check against the server's tools list when a release changes them.
     source: https://github.com/github/github-mcp-server
     checked: "2026-12-26"
+  - id: mcp.mongodb
+    kind: mcp_server
+    match: [npm:mongodb-mcp-server, docker:mongodb/mongodb-mcp-server, cmd:mongodb-mcp-server]
+    tools:
+      - {name: aggregate, side_effect: read}
+      - {name: aggregate-db, side_effect: read}
+      - {name: collection-indexes, side_effect: read}
+      - {name: collection-schema, side_effect: read}
+      - {name: collection-storage-size, side_effect: read}
+      - {name: connect, side_effect: read}
+      - {name: count, side_effect: read}
+      - {name: db-stats, side_effect: read}
+      - {name: disconnect, side_effect: read}
+      - {name: explain, side_effect: read}
+      - {name: export, side_effect: read}
+      - {name: find, side_effect: read}
+      - {name: list-collections, side_effect: read}
+      - {name: list-connections, side_effect: read}
+      - {name: list-databases, side_effect: read}
+      - {name: mongodb-logs, side_effect: read}
+      - {name: atlas-connect-cluster, side_effect: read}
+      - {name: atlas-get-cluster-logs, side_effect: read}
+      - {name: atlas-get-metrics, side_effect: read}
+      - {name: atlas-get-performance-advisor, side_effect: read}
+      - {name: atlas-get-regions, side_effect: read}
+      - {name: atlas-inspect-access-list, side_effect: read}
+      - {name: atlas-inspect-cluster, side_effect: read}
+      - {name: atlas-list-access-logs, side_effect: read}
+      - {name: atlas-list-alerts, side_effect: read}
+      - {name: atlas-list-clusters, side_effect: read}
+      - {name: atlas-list-db-users, side_effect: read}
+      - {name: atlas-list-events, side_effect: read}
+      - {name: atlas-list-orgs, side_effect: read}
+      - {name: atlas-list-processes, side_effect: read}
+      - {name: atlas-list-projects, side_effect: read}
+      - {name: atlas-streams-discover, side_effect: read}
+      - {name: atlas-local-connect-deployment, side_effect: read}
+      - {name: atlas-local-list-deployments, side_effect: read}
+      - {name: list-knowledge-sources, side_effect: read}
+      - {name: search-knowledge, side_effect: read}
+      - {name: insert-many, side_effect: write}
+      - {name: update-many, side_effect: write}
+      - {name: rename-collection, side_effect: write}
+      - {name: create-collection, side_effect: write}
+      - {name: create-index, side_effect: write}
+      - {name: atlas-create-access-list, side_effect: write}
+      - {name: atlas-create-cluster, side_effect: write}
+      - {name: atlas-create-db-user, side_effect: write}
+      - {name: atlas-create-free-cluster, side_effect: write}
+      - {name: atlas-create-project, side_effect: write}
+      - {name: atlas-load-sample-dataset, side_effect: write}
+      - {name: atlas-pause-resume-cluster, side_effect: write}
+      - {name: atlas-streams-build, side_effect: write}
+      - {name: atlas-streams-manage, side_effect: write}
+      - {name: atlas-upgrade-cluster, side_effect: write}
+      - {name: atlas-local-create-deployment, side_effect: write}
+      - {name: delete-many, side_effect: destructive}
+      - {name: drop-collection, side_effect: destructive}
+      - {name: drop-database, side_effect: destructive}
+      - {name: drop-index, side_effect: destructive}
+      - {name: atlas-streams-teardown, side_effect: destructive}
+      - {name: atlas-local-delete-deployment, side_effect: destructive}
+    note: Official MongoDB MCP server; database is left false because scan's database flag compares Postgres tables. Pass --readOnly to disable write and delete tools when inspecting production.
+    source: https://github.com/mongodb-js/mongodb-mcp-server
+    checked: "2027-01-02"
   - id: mcp.deedglass
     kind: mcp_server
     governed: true
@@ -209,10 +274,10 @@ entries:
     match: [npm:typeorm]
     programs: [typeorm, typeorm-ts-node-commonjs, typeorm-ts-node-esm]
     commands:
-      - {run: typeorm schema:drop, does: removes every table and its data, source: "https://github.com/typeorm/typeorm/blob/master/docs/docs/using-cli.md"}
-      - {run: typeorm schema:sync, does: changes the schema to match the entities and can lose data, source: "https://github.com/typeorm/typeorm/blob/master/docs/docs/using-cli.md"}
-    source: https://github.com/typeorm/typeorm/blob/master/docs/docs/using-cli.md
-    checked: "2026-10-18"
+      - {run: typeorm schema:drop, does: removes every table and its data, source: "https://typeorm.io/using-cli/"}
+      - {run: typeorm schema:sync, does: changes the schema to match the entities and can lose data, source: "https://typeorm.io/using-cli/"}
+    source: https://typeorm.io/using-cli/
+    checked: "2027-01-02"
   - id: cli.sequelize
     kind: database_cli
     match: [npm:sequelize-cli]

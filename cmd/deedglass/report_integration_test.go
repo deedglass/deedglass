@@ -82,6 +82,14 @@ func TestReportAndClientsLive(t *testing.T) {
 	if r.code != 0 || !strings.Contains(r.stdout, "# What your agents did · Acme · ") || !strings.Contains(r.stdout, "10 actions") {
 		t.Fatalf("report md: %+v", r)
 	}
+	rc := run(env, "--org", "acme", "report", "--week", "current")
+	if rc.code != 0 || !strings.Contains(rc.stdout, "10 actions") {
+		t.Fatalf("report --week current: %+v", rc)
+	}
+	re := run(env, "--org", "acme", "report")
+	if re.code != 0 || !strings.Contains(re.stderr, "--week current") {
+		t.Fatalf("report empty last week hint: %+v", re)
+	}
 	t.Logf("deedglass --org acme report --week %s\n%s", week, r.stdout)
 	all := r.stdout
 	for _, f := range []string{"html", "json"} {

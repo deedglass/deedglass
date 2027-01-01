@@ -74,8 +74,8 @@ func TestLoginEnumeration(t *testing.T) {
 	q := &fakeQueue{}
 	_, ts := noDB(t, q, nil)
 	defer ts.Close()
-	known, kb := post(t, ts, "/v1/auth/login", `{"email":"Priya@Acme.com"}`)
-	unknown, ub := post(t, ts, "/v1/auth/login", `{"email":"nobody@acme.io"}`) // same length
+	known, kb := post(t, ts, "/v1/auth/login", `{"email":"Priya@Acme.test"}`)
+	unknown, ub := post(t, ts, "/v1/auth/login", `{"email":"noone@acme.test"}`) // same length
 	if known.StatusCode != 202 || unknown.StatusCode != 202 {
 		t.Fatalf("status %d %d: %s", known.StatusCode, unknown.StatusCode, kb)
 	}
@@ -86,13 +86,13 @@ func TestLoginEnumeration(t *testing.T) {
 	if !equalHeaders(known.Header, unknown.Header) {
 		t.Fatalf("headers differ:\n%v\n%v", known.Header, unknown.Header)
 	}
-	norm := strings.ReplaceAll(string(ub), "nobody@acme.io", "priya@acme.com")
+	norm := strings.ReplaceAll(string(ub), "noone@acme.test", "priya@acme.test")
 	if string(kb) != norm {
 		t.Fatalf("bodies differ:\n%s\n%s", kb, ub)
 	}
 	var lr LoginRequest
-	if err := json.Unmarshal(kb, &lr); err != nil || lr.Object != "login_request" || lr.Email != "priya@acme.com" || lr.ExpiresIn != 900 ||
-		lr.Message != "If priya@acme.com has a Deedglass account, a sign-in link and code are on their way." {
+	if err := json.Unmarshal(kb, &lr); err != nil || lr.Object != "login_request" || lr.Email != "priya@acme.test" || lr.ExpiresIn != 900 ||
+		lr.Message != "If priya@acme.test has a Deedglass account, a sign-in link and code are on their way." {
 		t.Fatalf("%v %+v", err, lr)
 	}
 	if len(q.jobs) != 2 || q.jobs[0] != "login" {
@@ -100,7 +100,7 @@ func TestLoginEnumeration(t *testing.T) {
 	}
 	// A full queue is still 202.
 	q.full = true
-	if r, b := post(t, ts, "/v1/auth/login", `{"email":"sam@acme.com"}`); r.StatusCode != 202 {
+	if r, b := post(t, ts, "/v1/auth/login", `{"email":"sam@acme.test"}`); r.StatusCode != 202 {
 		t.Fatalf("full queue: %d %s", r.StatusCode, b)
 	}
 }
@@ -128,20 +128,20 @@ func TestLoginValidationAndLimits(t *testing.T) {
 	}
 	// 5 per address per hour, known or not: the 6th is 429.
 	for i := 0; i < 5; i++ {
-		if r, b := post(t, ts, "/v1/auth/login", `{"email":"x@acme.com"}`); r.StatusCode != 202 {
+		if r, b := post(t, ts, "/v1/auth/login", `{"email":"x@acme.test"}`); r.StatusCode != 202 {
 			t.Fatalf("%d: %d %s", i, r.StatusCode, b)
 		}
 	}
-	r, b = post(t, ts, "/v1/auth/login", `{"email":"X@Acme.com"}`)
+	r, b = post(t, ts, "/v1/auth/login", `{"email":"X@Acme.test"}`)
 	if r.StatusCode != 429 || r.Header.Get("Retry-After") != "720" ||
 		!strings.Contains(string(b), "Too many sign-in requests for this email address. Try again in 12 minutes.") {
 		t.Fatalf("6th for one address: %d %s %s", r.StatusCode, r.Header.Get("Retry-After"), b)
 	}
 	// 20 per IP per hour (that request above counted too): the 21st is 429.
 	for i := 0; i < 14; i++ {
-		post(t, ts, "/v1/auth/login", `{"email":"p`+string(rune('a'+i))+`@acme.com"}`)
+		post(t, ts, "/v1/auth/login", `{"email":"p`+string(rune('a'+i))+`@acme.test"}`)
 	}
-	r, b = post(t, ts, "/v1/auth/login", `{"email":"last@acme.com"}`)
+	r, b = post(t, ts, "/v1/auth/login", `{"email":"last@acme.test"}`)
 	if r.StatusCode != 429 || !strings.Contains(string(b), "Too many sign-in requests from this network. Try again in 3 minutes.") ||
 		r.Header.Get("Retry-After") == "" {
 		t.Fatalf("21st from one IP: %d %s", r.StatusCode, b)

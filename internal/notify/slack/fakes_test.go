@@ -69,7 +69,7 @@ func newFakeStore() *fakeStore {
 		org ids.OrgID
 		con string
 	}{orgB, conB}
-	f.members["priya@acme.com"] = usrA
+	f.members["priya@acme.test"] = usrA
 	f.card = cardRow("pending", nil)
 	return f
 }
@@ -225,15 +225,15 @@ type fakeAPI struct {
 
 func newFakeAPI() *fakeAPI {
 	return &fakeAPI{users: map[string]slackc.User{
-		"U0PRIYA":     {ID: "U0PRIYA", TeamID: "T0AAAAAAA", Name: "priya", RealName: "Priya Raman", Email: "priya@acme.com", EmailConfirmed: true},
-		"U0GUEST":     {ID: "U0GUEST", TeamID: "T0AAAAAAA", Email: "guest@acme.com", EmailConfirmed: true, IsRestricted: true},
-		"U0ULTRA":     {ID: "U0ULTRA", TeamID: "T0AAAAAAA", Email: "ultra@acme.com", EmailConfirmed: true, IsUltraRestricted: true},
-		"U0BOT":       {ID: "U0BOT", TeamID: "T0AAAAAAA", Email: "bot@acme.com", EmailConfirmed: true, IsBot: true},
-		"U0GONE":      {ID: "U0GONE", TeamID: "T0AAAAAAA", Email: "gone@acme.com", EmailConfirmed: true, Deleted: true},
-		"U0UNCONF":    {ID: "U0UNCONF", TeamID: "T0AAAAAAA", Email: "priya@acme.com", EmailConfirmed: false},
+		"U0PRIYA":     {ID: "U0PRIYA", TeamID: "T0AAAAAAA", Name: "priya", RealName: "Priya Raman", Email: "priya@acme.test", EmailConfirmed: true},
+		"U0GUEST":     {ID: "U0GUEST", TeamID: "T0AAAAAAA", Email: "guest@acme.test", EmailConfirmed: true, IsRestricted: true},
+		"U0ULTRA":     {ID: "U0ULTRA", TeamID: "T0AAAAAAA", Email: "ultra@acme.test", EmailConfirmed: true, IsUltraRestricted: true},
+		"U0BOT":       {ID: "U0BOT", TeamID: "T0AAAAAAA", Email: "bot@acme.test", EmailConfirmed: true, IsBot: true},
+		"U0GONE":      {ID: "U0GONE", TeamID: "T0AAAAAAA", Email: "gone@acme.test", EmailConfirmed: true, Deleted: true},
+		"U0UNCONF":    {ID: "U0UNCONF", TeamID: "T0AAAAAAA", Email: "priya@acme.test", EmailConfirmed: false},
 		"U0OTHER":     {ID: "U0OTHER", TeamID: "T0AAAAAAA", Email: "someone@else.com", EmailConfirmed: true},
 		"U0NOMAIL":    {ID: "U0NOMAIL", TeamID: "T0AAAAAAA", EmailConfirmed: true},
-		"U0WRONGTEAM": {ID: "U0WRONGTEAM", TeamID: "T0ZZZZZZZ", Email: "priya@acme.com", EmailConfirmed: true},
+		"U0WRONGTEAM": {ID: "U0WRONGTEAM", TeamID: "T0ZZZZZZZ", Email: "priya@acme.test", EmailConfirmed: true},
 	}}
 }
 

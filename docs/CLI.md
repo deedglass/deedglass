@@ -211,8 +211,8 @@ builds it. Hidden commands work but aren't in `deedglass help`.
 | `deedglass agent intent list <name|agt_…> [--json]` | Agents | List an agent's intent keys | built |
 | `deedglass agent intent remove <name|agt_…> <kid> [--json]` | Agents | Remove an intent key | built |
 | `deedglass agent intent mode <name|agt_…> off|optional|required [--json]` | Agents | Require, allow or ignore signed intents | built |
-| `deedglass org create --name "Acme" --owner-email priya@acme.com [--slug acme] [--print-link] [--admin-key] [--json]` | Agents | Create an org and its owner | built |
-| `deedglass org login-link --email sam@acme.com [--org acme] [--json]` | Agents | Print a one-time sign-in link | built |
+| `deedglass org create --name "Acme" --owner-email priya@acme.test [--slug acme] [--print-link] [--admin-key] [--json]` | Agents | Create an org and its owner | built |
+| `deedglass org login-link --email sam@acme.test [--org acme] [--json]` | Agents | Print a one-time sign-in link | built |
 | `deedglass org keys create [--org acme] [--name ci] [--mode live|test] [--json]` | Agents | Create an org admin key | built |
 | `deedglass org keys list [--org acme] [--json]` | Agents | List org admin keys | built |
 | `deedglass org keys revoke <key_…> [--org acme] [--reason …] [--json]` | Agents | Revoke an org admin key | built |

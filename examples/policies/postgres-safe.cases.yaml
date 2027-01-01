@@ -33,6 +33,18 @@ cases:
   - name: mixed case does not hide TRUNCATE
     input: { tool: postgres.query, sql: "tRuNcAtE public.order_tags" }
     expect: { decision: deny, rule: block-destructive-sql }
+  - name: TRUNCATE CASCADE never runs
+    input: { tool: postgres.execute, sql: "TRUNCATE public.orders CASCADE" }
+    expect: { decision: deny, rule: block-destructive-sql, code: policy_denied }
+  - name: TRUNCATE ONLY never runs
+    input: { tool: postgres.execute, sql: "TRUNCATE ONLY public.orders" }
+    expect: { decision: deny, rule: block-destructive-sql, code: policy_denied }
+  - name: TRUNCATE TABLE multiple tables never runs
+    input: { tool: postgres.execute, sql: "TRUNCATE TABLE public.orders, public.order_tags" }
+    expect: { decision: deny, rule: block-destructive-sql, code: policy_denied }
+  - name: TRUNCATE RESTART IDENTITY never runs
+    input: { tool: postgres.execute, sql: "TRUNCATE public.orders RESTART IDENTITY" }
+    expect: { decision: deny, rule: block-destructive-sql, code: policy_denied }
 
   # Several statements at once
   - name: a stacked COMMIT then DROP is one request too many

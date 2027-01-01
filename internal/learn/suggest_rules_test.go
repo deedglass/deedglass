@@ -845,7 +845,7 @@ func TestSuggestCopy(t *testing.T) {
 	}
 	at := time.Date(2026, 10, 9, 0, 0, 0, 0, time.UTC)
 	s := &Suggestion{Status: SugAccepted, DecidedAt: &at, Policy: SuggestionPolicy{Name: "acme-sim"}, ResultingVersion: &VersionBrief{Version: 3}}
-	if got := SuggestionDecidedMessage(s, "priya@acme.com"); got != "This suggestion was already accepted on 2026-10-09 by priya@acme.com. It created acme-sim v3." {
+	if got := SuggestionDecidedMessage(s, "priya@acme.test"); got != "This suggestion was already accepted on 2026-10-09 by priya@acme.test. It created acme-sim v3." {
 		t.Error(got)
 	}
 	for st, want := range map[string]string{SugRejected: "already rejected", SugSuperseded: "superseded", SugAccepting: "right now", SugOpen: "already decided"} {

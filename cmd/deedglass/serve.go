@@ -139,6 +139,22 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 	bi := buildInfo()
 	fmt.Fprintf(e.Stdout, "%s %s api %s %s env %s\n", s.Bold("deedglass "+bi.Version), ui.Sep, buildinfo.LatestAPIVersion, ui.Sep, cfg.Env)
 
+	ln, mln, err := listenServeAddresses(cfg.Listen, cfg.MetricsListen)
+	if err != nil {
+		return err
+	}
+	closeEarly := true
+	defer func() {
+		if closeEarly {
+			if mln != nil {
+				_ = mln.Close()
+			}
+			if ln != nil {
+				_ = ln.Close()
+			}
+		}
+	}()
+
 	// 1–2. The database, within 10 s.
 	t := targetOf(cfg.DatabaseURL)
 	octx, cancel := context.WithTimeout(ctx, openBudget)
@@ -514,25 +530,15 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 		SlotLagAlertBytes: int64(cfg.SlotLagAlertMB) << 20, Log: log})
 	api.Mount(serveRoutes(api, db, ms, sk, led, people, keys, pol, gp, mw, cw, aps, whs, ua, &liveWiring{hub: hub, con: con, ov: ov, ins: ins, obs: oa, spa: spa, wk: wk, local: localWiring(e, people, db),
 		slack: &slacknotify.Handler{Store: slackstore.DB{DB: db}, Conns: cw.reg, Approvals: aps, Log: log}})...)
-	ln, err := net.Listen("tcp", cfg.Listen)
-	if err != nil {
-		return &ExitError{Code: ExitFailure, ErrCode: "listen_failed", Err: fmt.Errorf("Can't listen on %s: %s", cfg.Listen, lastPart(err)),
-			Next: "Another process may be using the port. Set DEEDGLASS_LISTEN to a free address."}
-	}
 	ln = newLimitedListener(ln, cfg.MaxConnections)
 	hs := newHTTPServer(api, log)
 	hs.RegisterOnShutdown(hub.Close) // open event streams end when shutdown starts; clients reconnect elsewhere
 	var metricsSrv *http.Server
-	if cfg.MetricsListen != "" {
-		mln, err := net.Listen("tcp", cfg.MetricsListen)
-		if err != nil {
-			ln.Close()
-			return &ExitError{Code: ExitFailure, ErrCode: "listen_failed", Err: fmt.Errorf("Can't listen on %s for metrics: %s", cfg.MetricsListen, lastPart(err)),
-				Next: "Set DEEDGLASS_METRICS_LISTEN to a free address, or unset it."}
-		}
+	if mln != nil {
 		metricsSrv = &http.Server{Handler: api.Metrics().Handler(), ReadHeaderTimeout: 5 * time.Second, ErrorLog: slog.NewLogLogger(log.Handler(), slog.LevelWarn)}
 		go func() { _ = metricsSrv.Serve(mln) }()
 	}
+	closeEarly = false
 	serveListening(ln.Addr())
 
 	// 7. The summary.
@@ -575,6 +581,24 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 	}
 	fmt.Fprintln(e.Stdout, s.OKLine(fmt.Sprintf("Stopped cleanly in %.1f s %s 0 requests cut off", res.took.Seconds(), ui.Sep)))
 	return nil
+}
+
+func listenServeAddresses(listen, metricsListen string) (net.Listener, net.Listener, error) {
+	ln, err := net.Listen("tcp", listen)
+	if err != nil {
+		return nil, nil, &ExitError{Code: ExitFailure, ErrCode: "listen_failed", Err: fmt.Errorf("Can't listen on %s: %s", listen, lastPart(err)),
+			Next: "Another process may be using the port. Set DEEDGLASS_LISTEN to a free address."}
+	}
+	if metricsListen == "" {
+		return ln, nil, nil
+	}
+	mln, err := net.Listen("tcp", metricsListen)
+	if err != nil {
+		_ = ln.Close()
+		return nil, nil, &ExitError{Code: ExitFailure, ErrCode: "listen_failed", Err: fmt.Errorf("Can't listen on %s for metrics: %s", metricsListen, lastPart(err)),
+			Next: "Set DEEDGLASS_METRICS_LISTEN to a free address, or unset it."}
+	}
+	return ln, mln, nil
 }
 
 func newHTTPServer(h http.Handler, log *slog.Logger) *http.Server {

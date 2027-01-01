@@ -132,7 +132,7 @@ func TestStopPropagation(t *testing.T) {
 	w := newWorld(t)
 	b := w.node(t)
 	waitHealthy(t, w.keys, b.keys)
-	f := newFleet(t, w, "Acme", "priya@acme.com")
+	f := newFleet(t, w, "Acme", "priya@acme.test")
 	a := f.agent(t, "support-bot")
 	key := *f.key(t, a.ID, "").Secret
 	runs := 50
@@ -246,7 +246,7 @@ func TestEpochGuard(t *testing.T) {
 	w := newWorld(t)
 	b := w.node(t)
 	waitHealthy(t, w.keys, b.keys)
-	f := newFleet(t, w, "Acme", "priya@acme.com")
+	f := newFleet(t, w, "Acme", "priya@acme.test")
 	a := f.agent(t, "support-bot")
 	key := *f.key(t, a.ID, "").Secret
 	b.keys.Cache().Flush()
@@ -280,7 +280,7 @@ func TestWatch(t *testing.T) {
 	w := newWorld(t)
 	b := w.node(t)
 	waitHealthy(t, w.keys, b.keys)
-	f := newFleet(t, w, "Acme", "priya@acme.com")
+	f := newFleet(t, w, "Acme", "priya@acme.test")
 	a := f.agent(t, "support-bot")
 	agentID, _ := ids.Parse[ids.AgentKind](a.ID)
 	org := f.org.Org.ID
@@ -344,7 +344,7 @@ func TestKeyAuthBudget(t *testing.T) {
 	}
 	w := newWorld(t)
 	waitHealthy(t, w.keys)
-	f := newFleet(t, w, "Acme", "priya@acme.com")
+	f := newFleet(t, w, "Acme", "priya@acme.test")
 	a := f.agent(t, "support-bot")
 	key := *f.key(t, a.ID, "").Secret
 	if _, err := w.keys.AuthenticateKey(ctx, key); err != nil {

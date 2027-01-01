@@ -540,13 +540,13 @@ func TestCatalogSources(t *testing.T) {
 	if len(c) < 15 {
 		t.Fatalf("%d entries", len(c))
 	}
-	reDate := regexp.MustCompile(`^2026-\d{2}-\d{2}$`)
+	reDate := regexp.MustCompile(`^202\d-\d{2}-\d{2}$`)
 	for _, e := range c {
 		if !strings.HasPrefix(e.Source, "https://") || !reDate.MatchString(e.Checked) || e.ID == "" || len(e.Match) == 0 {
 			t.Errorf("%+v", e)
 		}
 	}
-	for _, id := range []string{"mcp.server-postgres", "mcp.postgres-mcp", "mcp.supabase", "mcp.neon", "mcp.pgedge", "mcp.deedglass", "sdk.stripe", "sdk.stripe-agent-toolkit"} {
+	for _, id := range []string{"mcp.server-postgres", "mcp.postgres-mcp", "mcp.supabase", "mcp.neon", "mcp.pgedge", "mcp.github", "mcp.mongodb", "mcp.deedglass", "sdk.stripe", "sdk.stripe-agent-toolkit"} {
 		if entryByID(id) == nil {
 			t.Errorf("the catalog lacks %s", id)
 		}
@@ -754,5 +754,68 @@ func TestGitHubMCPEntry(t *testing.T) {
 		if side[name] != se {
 			t.Fatalf("mcp.github tool %s: side effect %q, want %q", name, side[name], se)
 		}
+	}
+}
+
+// TestMongoDBMCPEntry pins the MongoDB MCP server entry and verifies a client config produces
+// the expected catalog tools and database write findings.
+func TestMongoDBMCPEntry(t *testing.T) {
+	e := entryByID("mcp.mongodb")
+	if e == nil {
+		t.Fatal("the catalog lacks mcp.mongodb")
+	}
+	if e.Database {
+		t.Fatal("mcp.mongodb must leave database false so scan does not compare it against Postgres tables")
+	}
+	if got := matchEntry("npm", "mongodb-mcp-server", ""); got == nil || got.ID != "mcp.mongodb" {
+		t.Fatalf("the npm package does not match mcp.mongodb (got %+v)", got)
+	}
+	if got := matchEntry("docker", "mongodb/mongodb-mcp-server", ""); got == nil || got.ID != "mcp.mongodb" {
+		t.Fatalf("the docker image does not match mcp.mongodb (got %+v)", got)
+	}
+	if got := matchEntry("", "", "mongodb-mcp-server"); got == nil || got.ID != "mcp.mongodb" {
+		t.Fatalf("the mongodb-mcp-server command does not match mcp.mongodb (got %+v)", got)
+	}
+	side := map[string]string{}
+	for _, tl := range e.Tools {
+		side[tl.Name] = tl.SideEffect
+	}
+	for name, se := range map[string]string{
+		"find":            "read",
+		"list-databases":  "read",
+		"insert-many":     "write",
+		"update-many":     "write",
+		"create-index":    "write",
+		"delete-many":     "destructive",
+		"drop-collection": "destructive",
+		"drop-database":   "destructive",
+	} {
+		if side[name] != se {
+			t.Fatalf("mcp.mongodb tool %s: side effect %q, want %q", name, side[name], se)
+		}
+	}
+
+	dir := t.TempDir()
+	write(t, dir, ".cursor/mcp.json", `{"mcpServers":{"mongodb":{"command":"npx","args":["-y","mongodb-mcp-server"]}}}`)
+	rep := run(t, Options{Dir: dir, DirLabel: "mongodb-fixture", Version: "0.1.0"})
+	if len(rep.Configs) != 1 || len(rep.Configs[0].Servers) != 1 || rep.Configs[0].Servers[0].CatalogID != "mcp.mongodb" {
+		t.Fatalf("configs = %+v, want matched mcp.mongodb", rep.Configs)
+	}
+	foundInsert, foundDrop, foundDBWrite := false, false, false
+	for _, tl := range rep.Tools {
+		if tl.Server == "mongodb" && tl.Tool == "insert-many" && tl.SideEffect == "write" {
+			foundInsert = true
+		}
+		if tl.Server == "mongodb" && tl.Tool == "drop-collection" && tl.SideEffect == "destructive" {
+			foundDrop = true
+		}
+	}
+	for _, f := range rep.Findings {
+		if f.ID == "database_server_not_read_only" {
+			foundDBWrite = true
+		}
+	}
+	if !foundInsert || !foundDrop || !foundDBWrite {
+		t.Fatalf("missing expected findings/tools: insert=%v drop=%v dbWrite=%v", foundInsert, foundDrop, foundDBWrite)
 	}
 }

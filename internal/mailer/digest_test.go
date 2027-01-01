@@ -15,7 +15,7 @@ const digestLink = "https://app.deedglass.com/app/insights"
 // fixtureDigest is S28 §3.9's example week for Acme (week 41 of 2026).
 func fixtureDigest() DigestData {
 	return DigestData{
-		OrgName: "Acme", Email: "priya@acme.com", Role: "owner",
+		OrgName: "Acme", Email: "priya@acme.test", Role: "owner",
 		Year: 2026, Week: 41, Monday: time.Date(2026, 10, 5, 0, 0, 0, 0, time.FixedZone("IST", 5*3600+1800)),
 		Actions: 5612, Verified: 1080, Witnessed: 1215, Denied: 311, Mismatches: 9,
 		SuggestionsOpen:  2,
@@ -31,7 +31,7 @@ func fixtureDigest() DigestData {
 // fixtureQuietDigest is an admin's week with nothing to review, spanning two months.
 func fixtureQuietDigest() DigestData {
 	return DigestData{
-		OrgName: "Acme", Email: "sam@acme.com", Role: "admin",
+		OrgName: "Acme", Email: "sam@acme.test", Role: "admin",
 		Year: 2026, Week: 40, Monday: time.Date(2026, 9, 28, 0, 0, 0, 0, time.UTC),
 		Actions: 1, AnomaliesOpened: 2, AnomaliesResolved: 2,
 		Link: digestLink,

@@ -23,13 +23,13 @@ func fixtureApproval(t *testing.T) ApprovalData {
 	return ApprovalData{AgentName: "claude-desktop", OrgName: "Acme Demo", Tool: "postgres.execute", RuleID: "orders-writes-need-approval",
 		Reason: "Writes to the orders database need a person to countersign.", Summary: "UPDATE about 1 row in public.orders", Estimated: true,
 		Required: 1, ExpiresAt: approvalNow.Add(30 * time.Minute), Location: ist(t), ApprovalID: "apr_01m3y2z9q4hk7c8vd5w3e6f2ab",
-		Email: "priya@acme.com", Link: approvalLink}
+		Email: "priya@acme.test", Link: approvalLink}
 }
 
 func fixtureFourEyes(t *testing.T) ApprovalData {
 	d := fixtureApproval(t)
 	d.Required = 2
-	d.Email = "arjun@acme.com"
+	d.Email = "arjun@acme.test"
 	d.CountersignedBy = []ApprovalCountersign{{Name: "Priya Raman", At: approvalNow.Add(-27 * time.Minute)}}
 	return d
 }

@@ -68,7 +68,11 @@ func apiErr(e *Env, c *deedglass.Client, err error) error {
 		if de.RequestID != "" {
 			extra["request_id"] = de.RequestID
 		}
-		return &ExitError{Code: code, ErrCode: firstNonEmpty(de.Code, "api_error"), Err: errors.New(strings.TrimSuffix(msg, ".")), Extra: extra}
+		var next string
+		if de.Code == string(httpx.CodeToolUnknown) {
+			next = "Check the tool name, or add it to the connector's tool list."
+		}
+		return &ExitError{Code: code, ErrCode: firstNonEmpty(de.Code, "api_error"), Err: errors.New(strings.TrimSuffix(msg, ".")), Next: next, Extra: extra}
 	}
 	if errors.Is(err, context.Canceled) {
 		return &ExitError{Code: ExitFailure, ErrCode: "cancelled", Err: errors.New("Cancelled")}

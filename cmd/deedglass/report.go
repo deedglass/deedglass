@@ -41,7 +41,7 @@ func reportFlags(fs *flag.FlagSet) {
 		exclude                             string
 		allClients                          bool
 	}{}
-	fs.StringVar(&reportValues.week, "week", "", "an ISO week like 2026-W43 (default: the last complete week)")
+	fs.StringVar(&reportValues.week, "week", "", "an ISO week like 2026-W43, or current (default: the last complete week)")
 	fs.StringVar(&reportValues.month, "month", "", "a month like 2026-10")
 	fs.StringVar(&reportValues.format, "format", "", "md, html or json (default md; with --all-clients, all three; a list like html,md)")
 	fs.StringVar(&reportValues.out, "out", "", "the file to write (default: print it); with --all-clients, the folder")
@@ -72,7 +72,7 @@ func openReportDB(ctx context.Context, e *Env) (*reportDB, error) {
 		return nil, err
 	}
 	if err := cfg.Require(config.NeedDatabase); errors.As(err, &ps) {
-		return nil, configProblems(e, ps, warnings)
+		return nil, withNoDBHint(e, configProblems(e, ps, warnings), "")
 	}
 	db, err := store.Open(ctx, cfg.DatabaseURL, store.Options{MaxConns: 4})
 	if err != nil {
@@ -88,6 +88,8 @@ func reportPeriod(loc *time.Location, monthly bool) (weekly.Period, error) {
 	switch {
 	case v.week != "" && v.month != "":
 		return weekly.Period{}, usageErr(errors.New("--week and --month can't be used together"), "Pick one: --week 2026-W43 or --month 2026-10.")
+	case strings.EqualFold(strings.TrimSpace(v.week), "current"):
+		return weekly.WeekOf(reportNow(), loc), nil
 	case v.week != "":
 		p, err := weekly.ParsePeriod(v.week, loc)
 		if err != nil || p.Kind != weekly.KindWeek {
@@ -182,6 +184,9 @@ func runReport(ctx context.Context, e *Env, args []string) error {
 	}
 	if reportValues.out == "" {
 		_, err := e.Stdout.Write(body)
+		if err == nil && !e.Globals.JSON && reportValues.week == "" && reportValues.month == "" && s.Actions.Total == 0 {
+			fmt.Fprintln(e.Stderr, nextLine(e.Style, fmt.Sprintf("No activity in last complete week (%s). Pass --week current for this week so far.", p.Key)))
+		}
 		return err
 	}
 	if err := writeReportFile(reportValues.out, body); err != nil {

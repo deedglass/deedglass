@@ -41,7 +41,7 @@ const lockdownDetail = "Lockdown is the strictest setup in one switch (docs/LOCK
 func lockdownSession(ctx context.Context, e *Env) (*config.Config, *store.DB, *identity.Service, store.Org, func(), error) {
 	cfg, db, _, people, done, err := openPeople(ctx, e)
 	if err != nil {
-		return nil, nil, nil, store.Org{}, nil, err
+		return nil, nil, nil, store.Org{}, nil, withNoDBHint(e, err, "")
 	}
 	org, err := pickOrg(ctx, e, db)
 	if err != nil {
