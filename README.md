@@ -365,8 +365,8 @@ How the licence path works if a later build asks for a key:
 - **Frameworks:** [Vercel AI SDK](https://docs.deedglass.com/frameworks/vercel-ai-sdk/) · [Claude Agent SDK](https://docs.deedglass.com/frameworks/claude-agent-sdk/) · [OpenAI Agents SDK](https://docs.deedglass.com/frameworks/openai-agents/) · [LangChain](https://docs.deedglass.com/frameworks/langchain/) · [Mastra](https://docs.deedglass.com/frameworks/mastra/) · [Pydantic AI](https://docs.deedglass.com/frameworks/pydantic-ai/) · [Google ADK](https://docs.deedglass.com/frameworks/google-adk/) · [CrewAI](https://docs.deedglass.com/frameworks/crewai/) · [LlamaIndex](https://docs.deedglass.com/frameworks/llamaindex/)
 - **Healthcare:** [deedglass.com/healthcare](https://deedglass.com/healthcare) · [FHIR connector](docs/connectors/fhir.md) · [PHI mode](docs/PHI_MODE.md) · [Medplum example](docs/integrations/medplum.md) · [FHIR benchmark](corpus/fhir/BENCHMARK.md) · [Hospital pilot](docs/healthcare/PILOT.md) · [IT review pack](docs/healthcare/IT_REVIEW_PACK.md)
 - **GitHub Action:** [Deedglass Scan on the GitHub Marketplace](https://github.com/marketplace/actions/deedglass-scan)
-- **Security:** [`SECURITY.md`](SECURITY.md) · [lockdown](docs/LOCKDOWN.md) · [attack suite](docs/ATTACK_SUITE.md) · [limitations](docs/LIMITATIONS.md) · [verifying records](docs/VERIFYING_DEEDS.md)
-- **Contributing:** [`CONTRIBUTING.md`](CONTRIBUTING.md) · [good first issues](https://github.com/deedglass/deedglass/labels/good%20first%20issue) · [Discussions](https://github.com/deedglass/deedglass/discussions)
+- **Security:** [`SECURITY.md`](SECURITY.md) · [`VERSIONING.md`](docs/VERSIONING.md) · [lockdown](docs/LOCKDOWN.md) · [attack suite](docs/ATTACK_SUITE.md) · [limitations](docs/LIMITATIONS.md) · [verifying records](docs/VERIFYING_DEEDS.md)
+- **Contributing:** [`ROADMAP.md`](ROADMAP.md) · [`CONTRIBUTING.md`](CONTRIBUTING.md) · [good first issues](https://github.com/deedglass/deedglass/labels/good%20first%20issue) · [Discussions](https://github.com/deedglass/deedglass/discussions)
 
 ## Contributing
 

@@ -6,6 +6,8 @@
 | Report a bug | an issue, with the **Bug** form (version, install method, steps, logs with secrets removed) |
 | Tell us how a first run went | an issue, with the **I ran it** form |
 | Report a vulnerability | **security@deedglass.com**, never a public issue ([`SECURITY.md`](SECURITY.md)) |
+| Check supported versions & deprecation policy | [`docs/VERSIONING.md`](docs/VERSIONING.md) |
+| See what is planned (`v0.17` -> `v1.0.0`) | [`ROADMAP.md`](ROADMAP.md) |
 | Read the docs | [docs.deedglass.com](https://docs.deedglass.com) |
 
 ## Response times

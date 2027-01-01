@@ -152,6 +152,8 @@ export const sidebar = clean([
       p('reference/ids', 'Ids'),
       p('reference/mcp-compatibility', 'MCP compatibility'),
       p('reference/api-versions', 'API versions'),
+      p('versioning', 'Versioning & support'),
+      p('roadmap', 'Roadmap'),
       p('changelog', 'Changelog'),
       p('reference/doctor-checks', 'Doctor checks'),
       p('reference/pro-and-licences', 'Pro and licences'),
