@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"math"
 	"net"
 	"net/http"
 	"os"
@@ -26,22 +27,24 @@ import (
 
 // Env is what the checks read. Everything is injected, so each failure can be forced in a test.
 type Env struct {
-	Dir            string
-	Prod           bool
-	EnvName        string // "dev" or "prod"
-	ConfigErr      error  // config.Load's problems
-	DBURL          string // the runtime role's URL (a secret: never printed)
-	SealKeyFile    string
-	VaultKey       string // the ring (a secret: never printed)
-	Server         string
-	APIKey         string // an org admin key (a secret: never printed)
-	HTTP           *http.Client
-	CLIVersion     string
-	APIVersion     string
-	SlotLagAlertMB int
-	Migrations     []migrate.Migration
-	Now            func() time.Time
-	Statfs         func(path string) (free uint64, err error)
+	Dir              string
+	Prod             bool
+	EnvName          string // "dev" or "prod"
+	ConfigErr        error  // config.Load's problems
+	DBURL            string // the runtime role's URL (a secret: never printed)
+	SealKeyFile      string
+	VaultKey         string // the ring (a secret: never printed)
+	Server           string
+	APIKey           string // an org admin key (a secret: never printed)
+	HTTP             *http.Client
+	CLIVersion       string
+	APIVersion       string
+	SlotLagAlertMB   int
+	ObserveRetention time.Duration // default 30 days (docs/OBSERVE.md)
+	Migrations       []migrate.Migration
+	Now              func() time.Time
+	Statfs           func(path string) (free uint64, err error)
+	OpenFiles        func() (limit uint64, supported bool, err error)
 	// Connect opens a read-only session; nil uses pgx with default_transaction_read_only=on.
 	Connect func(ctx context.Context, url string) (*pgx.Conn, error)
 	// Lockdown (ADR-117): the config's lockdown key, and what doctor checks lockdown against.
@@ -64,7 +67,7 @@ func isAllInterfaces(addr string) bool {
 	return host == "" || host == "0.0.0.0" || host == "::" || host == "[::]"
 }
 
-// Checks are the seventeen, in display order.
+// Checks are the nineteen, in display order.
 func Checks() []Check {
 	return []Check{
 		{"config.valid", "Config", checkConfig},
@@ -80,7 +83,9 @@ func Checks() []Check {
 		{"connectors.postgres", "Postgres connectors", checkConnectors},
 		{"decoder.slots", "Decoder slots", checkSlots},
 		{"wal.level", "WAL level", checkWAL},
+		{"observe.sessions", "Observe sessions", checkObserve},
 		{"disk.space", "Disk", checkDisk},
+		{"limits.open_files", "Open files", checkOpenFiles},
 		{"version.drift", "Versions", checkVersions},
 		{"policy.active", "Policies", checkPolicy},
 		{"lockdown", "Lockdown", checkLockdown},
@@ -479,13 +484,29 @@ func checkChain(ctx context.Context, env *Env) Result {
 }
 
 type conn struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Type   string `json:"type"`
+	ID     string          `json:"id"`
+	Name   string          `json:"name"`
+	Type   string          `json:"type"`
+	Config json.RawMessage `json:"config,omitempty"`
 	Health *struct {
 		Status string `json:"status"`
 		Reason string `json:"reason"`
 	} `json:"health"`
+}
+
+func (c conn) observeEnabled() bool {
+	var cfg struct {
+		Witness struct {
+			Enabled bool `json:"enabled"`
+			Observe *struct {
+				Enabled bool `json:"enabled"`
+			} `json:"observe"`
+		} `json:"witness"`
+	}
+	if len(c.Config) == 0 || json.Unmarshal(c.Config, &cfg) != nil {
+		return false
+	}
+	return cfg.Witness.Enabled && cfg.Witness.Observe != nil && cfg.Witness.Observe.Enabled
 }
 
 func postgresConnectors(ctx context.Context, env *Env) ([]conn, error) {
@@ -640,6 +661,78 @@ func checkWAL(ctx context.Context, env *Env) Result {
 	return ok(fmt.Sprintf("logical on %d Proven %s", len(ds), plural(len(ds), "target", "targets")))
 }
 
+const (
+	defaultObserveRetention = 30 * 24 * time.Hour // docs/OBSERVE.md
+	minOpenFiles            = 4096
+)
+
+func checkObserve(ctx context.Context, env *Env) Result {
+	if r, ok := needAPI(env); !ok {
+		return r
+	}
+	cs, err := postgresConnectors(ctx, env)
+	if err != nil {
+		return apiFail(err, "couldn't list connectors")
+	}
+	var obs []conn
+	for _, c := range cs {
+		if c.observeEnabled() {
+			obs = append(obs, c)
+		}
+	}
+	if len(obs) == 0 {
+		return skip("no Postgres connector has observe mode on", "")
+	}
+	ds, err := decoders(ctx, env)
+	if err != nil {
+		return apiFail(err, "couldn't read the decoders")
+	}
+	byName := make(map[string]decoderObj, len(ds))
+	for _, d := range ds {
+		byName[d.Name] = d
+	}
+	for _, c := range obs {
+		d, has := byName[c.Name]
+		if !has || d.Status != "running" {
+			return warn("slot for "+c.Name+" isn't active",
+				"Run deedglass decoder status --connector "+c.Name+", or turn witness.enabled on cleanly.")
+		}
+	}
+	var sess struct {
+		Data []struct {
+			ID       string    `json:"id"`
+			OpenedAt time.Time `json:"opened_at"`
+		} `json:"data"`
+	}
+	if _, err := getJSON(ctx, env, "/v1/observe/sessions?state=open&limit=100", true, &sess); err != nil {
+		return apiFail(err, "couldn't read observe sessions")
+	}
+	retention := env.ObserveRetention
+	if retention <= 0 {
+		retention = defaultObserveRetention
+	}
+	now := time.Now
+	if env.Now != nil {
+		now = env.Now
+	}
+	cur := now()
+	var staleID string
+	var maxAge time.Duration
+	for _, s := range sess.Data {
+		if s.OpenedAt.IsZero() {
+			continue
+		}
+		if age := cur.Sub(s.OpenedAt); age > retention && age > maxAge {
+			maxAge, staleID = age, s.ID
+		}
+	}
+	if staleID != "" {
+		return warn(fmt.Sprintf("%d open (oldest %.0fd > %.0fd retention)", len(sess.Data), maxAge.Hours()/24, retention.Hours()/24),
+			"Run deedglass observe stop "+staleID+" before unattributed frames age past retention.")
+	}
+	return ok(fmt.Sprintf("%d %s · slots active · %d open", len(obs), plural(len(obs), "connector", "connectors"), len(sess.Data)))
+}
+
 func checkDisk(_ context.Context, env *Env) Result {
 	if env.Statfs == nil {
 		return skip("disk space isn't readable here", "")
@@ -657,6 +750,24 @@ func checkDisk(_ context.Context, env *Env) Result {
 		return warn(d, "Free some disk space; Deedglass wants at least 2 GiB.")
 	}
 	return ok(d)
+}
+
+func checkOpenFiles(_ context.Context, env *Env) Result {
+	if env.OpenFiles == nil {
+		return skip("open-file limit isn't readable here", "")
+	}
+	limit, supported, err := env.OpenFiles()
+	if err != nil || !supported {
+		return skip("open-file limit isn't readable here", "")
+	}
+	if limit >= math.MaxInt64 {
+		return ok("unlimited")
+	}
+	if limit < minOpenFiles {
+		return warn(thousands(int(limit))+" (below 4,096)",
+			"Raise the limit before load tests: ulimit -n 10240 (or set LimitNOFILE=10240 in systemd).")
+	}
+	return ok(thousands(int(limit)))
 }
 
 // minor is "0.1" of "0.1.0-dev".

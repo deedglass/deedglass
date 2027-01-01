@@ -324,3 +324,32 @@ func TestDuration(t *testing.T) {
 		}
 	}
 }
+
+func TestRunStepTiming(t *testing.T) {
+	s, err := Parse("t", []byte(script))
+	if err != nil {
+		t.Fatal(err)
+	}
+	makeClock := func() func() time.Time {
+		cur := time.Date(2026, 10, 15, 9, 0, 0, 0, time.UTC)
+		return func() time.Time {
+			out := cur
+			cur = cur.Add(1200 * time.Millisecond)
+			return out
+		}
+	}
+	var stepOut bytes.Buffer
+	if _, err := Run(context.Background(), s, newFake(), Options{Out: &stepOut, Step: true, In: strings.NewReader("\n\n\n"), Now: makeClock()}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(stepOut.String(), "· 1.2 s") {
+		t.Fatalf("--step output missing elapsed marker · 1.2 s:\n%s", stepOut.String())
+	}
+	var quietOut bytes.Buffer
+	if _, err := Run(context.Background(), s, newFake(), Options{Out: &quietOut, Now: makeClock()}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(quietOut.String(), "· 1.2 s") {
+		t.Fatalf("non-step output unexpectedly printed · 1.2 s:\n%s", quietOut.String())
+	}
+}

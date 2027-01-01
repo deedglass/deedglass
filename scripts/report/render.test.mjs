@@ -15,6 +15,7 @@ test('refuses a notes flag and unknown flags', () => {
   assert.throws(() => parseArgs(['--scan', 'x.json', '--out', 'y.pdf', '--notes', 'hi']), /doesn't take --notes/);
   assert.throws(() => parseArgs(['--scan', 'x.json', '--out', 'y.pdf', '--founder', 'x']), /doesn't take --founder/);
   assert.deepEqual(parseArgs(['--scan', 'a', '--out', 'b', '--sample']), { scan: 'a', out: 'b', sample: true });
+  assert.deepEqual(parseArgs(['--scan', 'a', '--out', 'b', '--letter']), { scan: 'a', out: 'b', sample: false, letter: true });
 });
 
 test('refuses anything but a scan_report v1', () => {
@@ -48,13 +49,22 @@ test('a field the scan did not fill says not checked', () => {
 });
 
 test('the PDF is tagged, one page, at most 300 KB, in at most 3 s, with no network request', { timeout: 60_000 }, async () => {
-  const out = join(mkdtempSync(join(tmpdir(), 'dg-report-')), 'r.pdf');
-  const r = await render(scan, { out, sample: true });
+  const dir = mkdtempSync(join(tmpdir(), 'dg-report-'));
+  const a4Out = join(dir, 'a4.pdf');
+  const r = await render(scan, { out: a4Out, sample: true });
   assert.deepEqual(r.requests, []);
   assert.ok(r.bytes <= 300 * 1024, `${r.bytes} bytes`);
   assert.ok(r.ms <= 3000, `${r.ms} ms`);
-  const pdf = readFileSync(out, 'latin1');
-  assert.ok(pdf.includes('/StructTreeRoot'), 'not tagged');
-  assert.ok(pdf.includes('/Outlines'), 'no outline');
-  assert.equal((pdf.match(/\/Type\s*\/Page[^s]/g) ?? []).length, 1, 'more than one page');
+  const a4 = readFileSync(a4Out, 'latin1');
+  assert.ok(a4.includes('/StructTreeRoot'), 'not tagged');
+  assert.ok(a4.includes('/Outlines'), 'no outline');
+  assert.equal((a4.match(/\/Type\s*\/Page[^s]/g) ?? []).length, 1, 'more than one page (A4)');
+  assert.match(a4, /\/MediaBox\s*\[\s*0\s+0\s+59[45](?:\.\d+)?\s+84[12](?:\.\d+)?\s*\]/, 'expected A4 MediaBox');
+
+  const letterOut = join(dir, 'letter.pdf');
+  const rl = await render(scan, { out: letterOut, sample: true, letter: true });
+  assert.deepEqual(rl.requests, []);
+  const letter = readFileSync(letterOut, 'latin1');
+  assert.equal((letter.match(/\/Type\s*\/Page[^s]/g) ?? []).length, 1, 'more than one page (Letter)');
+  assert.match(letter, /\/MediaBox\s*\[\s*0\s+0\s+612\s+792\s*\]/, 'expected US Letter MediaBox');
 });

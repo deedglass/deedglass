@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // render.mjs (S37 §3.9): `deedglass scan --json` in, the one-page full scan report out.
 //
-//   node scripts/report/render.mjs --scan scan.json --out report.pdf [--sample] [--html report.html]
+//   node scripts/report/render.mjs --scan scan.json --out report.pdf [--letter] [--sample] [--html report.html]
 //
 // The scan JSON is the only input: there is no notes option, and unknown flags are refused, because
 // S48's `scan --full` renders the same template on the buyer's machine with no person involved.
@@ -14,7 +14,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const ALLOWED = new Set(['--scan', '--out', '--html', '--sample']);
+const ALLOWED = new Set(['--scan', '--out', '--html', '--sample', '--letter']);
 
 export function parseArgs(argv) {
   const o = { sample: false };
@@ -22,9 +22,10 @@ export function parseArgs(argv) {
     const a = argv[i];
     const [k, inline] = a.includes('=') ? [a.slice(0, a.indexOf('=')), a.slice(a.indexOf('=') + 1)] : [a, undefined];
     if (!ALLOWED.has(k)) {
-      throw new Error(`render.mjs doesn't take ${k}. It reads only the scan JSON: --scan <file> --out <pdf> [--sample] [--html <file>].`);
+      throw new Error(`render.mjs doesn't take ${k}. It reads only the scan JSON: --scan <file> --out <pdf> [--letter] [--sample] [--html <file>].`);
     }
     if (k === '--sample') { o.sample = true; continue; }
+    if (k === '--letter') { o.letter = true; continue; }
     const v = inline ?? argv[++i];
     if (!v) throw new Error(`${k} needs a value.`);
     o[k.slice(2)] = v;
@@ -122,9 +123,12 @@ export function model(scan) {
 }
 
 /** fill returns the report's HTML for a scan (pure apart from reading the template). */
-export function fill(scan, { sample = false, template } = {}) {
+export function fill(scan, { sample = false, letter = false, template } = {}) {
   const m = model(scan);
-  const html = template ?? readFileSync(join(here, 'report.html'), 'utf8');
+  let html = template ?? readFileSync(join(here, 'report.html'), 'utf8');
+  if (letter) {
+    html = html.replace('@page { size: A4; margin: 23.5mm 10mm 23.5mm 10mm; }', '@page { size: Letter; margin: 14.7mm 12.95mm 14.7mm 12.95mm; }');
+  }
   const digest = 'sha256:' + createHash('sha256').update(JSON.stringify(scan)).digest('hex');
   const title = sample ? 'Full scan report · Sample, from the Deedglass demo' : 'Full scan report';
   const slots = {
@@ -160,9 +164,9 @@ function playwright() {
 }
 
 /** render writes the PDF and returns its size, time and the requests the page made. */
-export async function render(scan, { out, html: htmlOut, sample = false } = {}) {
+export async function render(scan, { out, html: htmlOut, sample = false, letter = false } = {}) {
   const t0 = Date.now();
-  const html = fill(scan, { sample });
+  const html = fill(scan, { sample, letter });
   if (htmlOut) writeFileSync(htmlOut, html);
   if (!out) return { bytes: 0, ms: Date.now() - t0, requests: [] };
   const { chromium } = playwright();
@@ -173,7 +177,7 @@ export async function render(scan, { out, html: htmlOut, sample = false } = {}) 
     page.on('request', (r) => { if (!/^(data|about):/.test(r.url())) requests.push(r.url()); });
     await page.setContent(html, { waitUntil: 'load' });
     await page.evaluate(() => document.fonts.ready);
-    await page.pdf({ path: out, format: 'A4', printBackground: true, tagged: true, outline: true, preferCSSPageSize: true });
+    await page.pdf({ path: out, format: letter ? 'Letter' : 'A4', printBackground: true, tagged: true, outline: true, preferCSSPageSize: true });
   } finally {
     await browser.close();
   }
@@ -184,7 +188,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try {
     const o = parseArgs(process.argv.slice(2));
     const scan = JSON.parse(readFileSync(o.scan, 'utf8'));
-    const r = await render(scan, { out: o.out, html: o.html, sample: o.sample });
+    const r = await render(scan, { out: o.out, html: o.html, sample: o.sample, letter: o.letter });
     if (r.requests.length) throw new Error(`the page asked the network for ${r.requests[0]}; report.html must stay self-contained`);
     if (o.out) console.log(`✓ ${o.out} · ${Math.round(r.bytes / 1024)} KB · ${(r.ms / 1000).toFixed(1)} s · tagged, with an outline`);
   } catch (e) {

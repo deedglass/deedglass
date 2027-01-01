@@ -12,16 +12,27 @@ import (
 
 // deedglass play: the 301 scene offline (internal/play does the work and labels every line).
 
-var playValues struct{ fast bool }
+var playValues struct {
+	fast        bool
+	printPolicy bool
+}
 
 func playFlags(fs *flag.FlagSet) {
-	playValues.fast = false
+	playValues.fast, playValues.printPolicy = false, false
 	fs.BoolVar(&playValues.fast, "fast", false, "print everything at once, with no pauses")
+	fs.BoolVar(&playValues.printPolicy, "print-policy", false, "print the embedded acme-demo.yaml policy and exit")
 }
 
 func runPlay(ctx context.Context, e *Env, args []string) error {
 	if len(args) > 0 {
 		return usageErr(fmt.Errorf("deedglass play takes no arguments (got %q)", args[0]), "Run deedglass play, or deedglass play --fast.")
+	}
+	if playValues.printPolicy {
+		if e.Globals.JSON {
+			return writeJSON(e, map[string]any{"object": "play_policy", "format": "yaml", "yaml": string(play.DemoPolicy())})
+		}
+		_, err := e.Stdout.Write(play.DemoPolicy())
+		return err
 	}
 	o := play.Options{Out: e.Stdout, Style: e.Style, Width: e.Width, Verbose: e.Globals.Verbose > 0, Brief: e.Globals.Verbose == 0, Cmd: invocation(e)}
 	if e.Globals.JSON {

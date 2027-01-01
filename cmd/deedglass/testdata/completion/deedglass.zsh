@@ -294,7 +294,7 @@ _deedglass() {
       flags=( '--reason:why; it goes into the record' '--yes:skip the typed confirmation (scripts)' )
       ;;
     'play')
-      flags=( '--fast:print everything at once, with no pauses' )
+      flags=( '--fast:print everything at once, with no pauses' '--print-policy:print the embedded acme-demo.yaml policy and exit' )
       ;;
     'policy')
       subs=( 'lint:Check a policy file' 'fmt:Format a policy file' 'test:Run a policy'\''s test cases' 'push:Upload a new policy version' 'activate:Activate a policy version' 'evaluate:Evaluate one action against a policy' 'replay:Replay past actions against a version' 'diff:Compare two policy versions' 'install:Install a policy pack as files' 'packs:List or check the policy packs' )

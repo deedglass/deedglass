@@ -408,6 +408,7 @@ complete -c deedglass -n '__deedglass_is \'org start-all\'' -l reason -r -d 'why
 complete -c deedglass -n '__deedglass_is \'org stop-all\'' -l reason -r -d 'why; it goes into the record'
 complete -c deedglass -n '__deedglass_is \'org stop-all\'' -l yes -d 'skip the typed confirmation (scripts)'
 complete -c deedglass -n '__deedglass_is \'play\'' -l fast -d 'print everything at once, with no pauses'
+complete -c deedglass -n '__deedglass_is \'play\'' -l print-policy -d 'print the embedded acme-demo.yaml policy and exit'
 complete -c deedglass -n '__deedglass_is \'policy\'' -a 'lint' -d 'Check a policy file'
 complete -c deedglass -n '__deedglass_is \'policy\'' -a 'fmt' -d 'Format a policy file'
 complete -c deedglass -n '__deedglass_is \'policy\'' -a 'test' -d 'Run a policy\'s test cases'

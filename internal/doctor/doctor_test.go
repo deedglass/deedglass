@@ -19,19 +19,21 @@ import (
 
 // fakeServer answers the GET routes doctor reads. Fields change what it says.
 type fakeServer struct {
-	date      time.Time
-	slot      string // decoder status
-	reason    string
-	lagBytes  int64
-	chain     string
-	enforce   bool
-	keysJSON  []byte
-	unauth    bool
-	version   string
-	health    string
-	connector string // health status of the postgres connector
-	lockdown  bool   // the org's settings.lockdown in /v1/whoami
-	bare      bool   // an agent without a connector label
+	date         time.Time
+	slot         string // decoder status
+	reason       string
+	lagBytes     int64
+	chain        string
+	enforce      bool
+	keysJSON     []byte
+	unauth       bool
+	version      string
+	health       string
+	connector    string // health status of the postgres connector
+	observe      bool
+	openSessions []map[string]any
+	lockdown     bool // the org's settings.lockdown in /v1/whoami
+	bare         bool // an agent without a connector label
 }
 
 func (f *fakeServer) handler() http.Handler {
@@ -66,7 +68,18 @@ func (f *fakeServer) handler() http.Handler {
 		j(w, map[string]any{"status": f.chain, "checked": 1000})
 	}))
 	mux.HandleFunc("GET /v1/connectors", auth(func(w http.ResponseWriter, _ *http.Request) {
-		j(w, map[string]any{"data": []any{map[string]any{"id": "con_01", "name": "postgres", "type": "postgres", "health": map[string]any{"status": f.connector}}}})
+		cfg := map[string]any{}
+		if f.observe {
+			cfg["witness"] = map[string]any{"enabled": true, "observe": map[string]any{"enabled": true}}
+		}
+		j(w, map[string]any{"data": []any{map[string]any{"id": "con_01", "name": "postgres", "type": "postgres", "config": cfg, "health": map[string]any{"status": f.connector}}}})
+	}))
+	mux.HandleFunc("GET /v1/observe/sessions", auth(func(w http.ResponseWriter, _ *http.Request) {
+		data := f.openSessions
+		if data == nil {
+			data = []map[string]any{}
+		}
+		j(w, map[string]any{"object": "list", "data": data, "has_more": false, "next_cursor": nil})
 	}))
 	mux.HandleFunc("GET /v1/connectors/con_01/decoder", auth(func(w http.ResponseWriter, _ *http.Request) {
 		var reason any
@@ -113,12 +126,13 @@ func goodEnv(t *testing.T) (*Env, *fakeServer) {
 	_ = os.WriteFile(filepath.Join(dir, ".deedglass", "admin.key"), []byte("dg_test_admin"), 0o600)
 	tp := deed.Thumbprint(signer.PublicKey())
 	keys, _ := json.Marshal(map[string]any{"keys": []any{map[string]any{"id": signer.KeyID(), "status": "active", "thumbprint": tp}}})
-	f := &fakeServer{date: time.Now(), slot: "running", chain: "intact", enforce: true, keysJSON: keys, version: "0.1.0", health: "ok", connector: "ok"}
+	f := &fakeServer{date: time.Now(), slot: "running", chain: "intact", enforce: true, keysJSON: keys, version: "0.1.0", health: "ok", connector: "ok", observe: true}
 	srv := httptest.NewServer(f.handler())
 	t.Cleanup(srv.Close)
 	env := &Env{Dir: dir, EnvName: "dev", DBURL: "postgres://x", SealKeyFile: p, VaultKey: "q83vEjRWeJq83vEjRWeJq83vEjRWeJq83vEjRWeJq80=",
 		Server: srv.URL, APIKey: "dg_test_admin", HTTP: srv.Client(), CLIVersion: "0.1.0-dev", APIVersion: "2026-10-01",
 		SlotLagAlertMB: 512, Now: time.Now, Statfs: func(string) (uint64, error) { return 50 << 30, nil },
+		OpenFiles: func() (uint64, bool, error) { return 10240, true, nil },
 		Connect: func(context.Context, string) (*pgx.Conn, error) {
 			return nil, errors.New("dial tcp 127.0.0.1:1: connect: connection refused")
 		}}
@@ -154,7 +168,7 @@ func TestHealthyWithoutDatabase(t *testing.T) {
 			t.Errorf("%s doc %s", r.ID, r.Doc)
 		}
 	}
-	if len(Checks()) != 17 {
+	if len(Checks()) != 19 {
 		t.Fatalf("%d checks", len(Checks()))
 	}
 }
@@ -187,6 +201,11 @@ func TestForcedFailures(t *testing.T) {
 		{"connectors.postgres", Warn, func(_ *Env, f *fakeServer) { f.connector = "unknown" }, "not tested yet"},
 		{"disk.space", Fail, func(env *Env, _ *fakeServer) { env.Statfs = func(string) (uint64, error) { return 100 << 20, nil } }, "GiB free"},
 		{"disk.space", Warn, func(env *Env, _ *fakeServer) { env.Statfs = func(string) (uint64, error) { return 1 << 30, nil } }, "GiB free"},
+		{"limits.open_files", Warn, func(env *Env, _ *fakeServer) { env.OpenFiles = func() (uint64, bool, error) { return 1024, true, nil } }, "below 4,096"},
+		{"observe.sessions", Warn, func(_ *Env, f *fakeServer) { f.slot = "paused" }, "isn't active"},
+		{"observe.sessions", Warn, func(env *Env, f *fakeServer) {
+			f.openSessions = []map[string]any{{"id": "obs_old", "opened_at": time.Now().Add(-40 * 24 * time.Hour)}}
+		}, "retention"},
 		{"version.drift", Warn, func(_ *Env, f *fakeServer) { f.version = "0.2.0" }, "server 0.2.0"},
 		{"policy.active", Warn, func(_ *Env, f *fakeServer) { f.enforce = false }, "no policy enforced"},
 		{"lockdown", Warn, func(env *Env, _ *fakeServer) { env.Lockdown = true }, "weakened by no ML-DSA-65 seal key, no TSAs"},
@@ -279,5 +298,39 @@ func TestLockdownCheck(t *testing.T) {
 	r = byID(Run(context.Background(), env, Filter(Checks(), "lockdown")))["lockdown"]
 	if r.Status != OK || !strings.Contains(r.Detail, "needs the server") {
 		t.Fatalf("no key: %s %q", r.Status, r.Detail)
+	}
+}
+
+func TestOpenFilesAndObserveEdges(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		limit  uint64
+		sup    bool
+		status Status
+		want   string
+	}{
+		{"unsupported", 0, false, Skip, "isn't readable"},
+		{"below", 256, true, Warn, "256 (below 4,096)"},
+		{"exact", 4096, true, OK, "4,096"},
+		{"unlimited", 1<<63 - 1, true, OK, "unlimited"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env, _ := goodEnv(t)
+			env.OpenFiles = func() (uint64, bool, error) { return tc.limit, tc.sup, nil }
+			r := byID(Run(context.Background(), env, Filter(Checks(), "limits.open_files")))["limits.open_files"]
+			if r.Status != tc.status || !strings.Contains(r.Detail, tc.want) {
+				t.Fatalf("got %+v, want %s %q", r, tc.status, tc.want)
+			}
+		})
+	}
+	env, f := goodEnv(t)
+	f.observe = false
+	if r := byID(Run(context.Background(), env, Filter(Checks(), "observe.sessions")))["observe.sessions"]; r.Status != Skip {
+		t.Fatalf("observe off: got %+v, want skip", r)
+	}
+	f.observe = true
+	f.openSessions = []map[string]any{{"id": "obs_now", "opened_at": time.Now().Add(-time.Hour)}}
+	if r := byID(Run(context.Background(), env, Filter(Checks(), "observe.sessions")))["observe.sessions"]; r.Status != OK || !strings.Contains(r.Detail, "1 open") {
+		t.Fatalf("observe active: got %+v", r)
 	}
 }
