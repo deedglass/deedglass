@@ -46,7 +46,7 @@ otherwise.
   and `guard shell`.
 - The independent verifiers in `verifiers/` and the browser verifier.
 - Release artifacts: the archives, `checksums.txt` and its signature, the SBOMs, the container
-  image on GHCR (private for now), the npm packages, and `scripts/install.sh`.
+  image on GHCR (`ghcr.io/deedglass/deedglass`), the npm packages, and `scripts/install.sh`.
 - The SDKs: `@deedglass/sdk` (TypeScript) and `deedglass` (Python).
 - docs.deedglass.com and deedglass.com.
 - The hosted beta, when it exists.
@@ -73,7 +73,9 @@ In return, please:
 
 ## Supported versions
 
-The latest minor release gets security fixes. Before 1.0, that is the latest release.
+The latest minor release gets security fixes. Before 1.0, that is the latest release. See
+[`docs/VERSIONING.md`](docs/VERSIONING.md) for the full compatibility matrix, supported platforms,
+and post-`1.0.0` security fix windows.
 
 ## Checking a release
 
