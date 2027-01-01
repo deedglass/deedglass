@@ -1,6 +1,8 @@
 package packs
 
 import (
+	"regexp"
+	"strings"
 	"testing"
 
 	"go.yaml.in/yaml/v3"
@@ -89,6 +91,31 @@ func TestUSPriorAuthPackBoundary(t *testing.T) {
 		}
 		if r.Decision != "require_approval" {
 			t.Errorf("rule %q decision = %q, want require_approval", id, r.Decision)
+		}
+	}
+}
+
+// TestUSPriorAuthPackNoBannedWords ensures the embedded us-prior-auth pack
+// contains no banned marketing or compliance-overclaim terms.
+func TestUSPriorAuthPackNoBannedWords(t *testing.T) {
+	t.Parallel()
+
+	src := Embedded()
+	raw, ok := src.Files["us-prior-auth/us-prior-auth.yaml"]
+	if !ok {
+		t.Fatal("missing embedded us-prior-auth/us-prior-auth.yaml")
+	}
+
+	lower := strings.ToLower(string(raw))
+	banned := []string{
+		"trustless", "guaranteed", "certified", "certification",
+		"compliance", "compliant", "proves", "receipt",
+		"seamless", "revolutionary", "tamper-proof",
+	}
+	for _, word := range banned {
+		re := regexp.MustCompile(`\b` + regexp.QuoteMeta(word) + `\b`)
+		if re.MatchString(lower) {
+			t.Errorf("us-prior-auth.yaml contains banned word %q", word)
 		}
 	}
 }
