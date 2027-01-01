@@ -26,7 +26,12 @@ rules:
 ```
 
 - `approvers` lists who may countersign. `role:admin` means any admin or owner, `role:owner` only
-  owners, `user:<email>` that member in any role. Several entries are alternatives.
+  owners, `user:<email>` that member in any role, and `group:<slug>` (such as `group:clinicians`)
+  any active member of that group. When a SCIM 2.0 group (`sgrp_…`) with matching normalized
+  `<slug>` exists in `deedglass.scim_groups`, it authoritatively overrides any identically named key
+  in `orgs.settings.groups` and fails closed (`approval_unsatisfiable`) when emptied or shrunk below
+  `required`, both on submission and mid-flight at vote time. SCIM-deactivated members
+  (`scim_active = false`) lose eligibility immediately. Several entries are alternatives.
 - `required` is the number of distinct people. A rule that needs more people than the org has is
   refused when the action arrives, with `approval_unsatisfiable`, and nothing runs.
 - `expires_in` is how long the approval waits. After it, the approval is `expired`, the action is
