@@ -36,6 +36,19 @@ func (k rauthKeys) AuthenticateKey(_ context.Context, bearer string) (httpx.Prin
 	return httpx.Principal{}, httpx.E(httpx.CodeInvalidAPIKey)
 }
 
+type rauthSCIM struct {
+	org   ids.OrgID
+	token string
+}
+
+func (s rauthSCIM) AuthenticateSCIM(_ context.Context, bearer string) (httpx.Principal, error) {
+	if bearer == s.token {
+		return httpx.Principal{Kind: httpx.KindSCIMToken, OrgID: s.org, SCIMTokenID: ids.New[ids.SCIMTokenKind](),
+			OrgName: "Acme", APIVersion: "2026-10-01"}, nil
+	}
+	return httpx.Principal{}, httpx.E(httpx.CodeAuthenticationRequired)
+}
+
 // rauthSessions accepts one known session cookie as an owner; every other request goes to the real
 // identity.Service, which has no database here and so answers "You're not signed in" (401).
 type rauthSessions struct {
@@ -67,6 +80,8 @@ func TestServeRoutesUnauthenticated(t *testing.T) {
 	}
 	org := ids.New[ids.OrgKind]()
 	keys := rauthKeys{org: org, agent: newKey(), admin: newKey()}
+	scimTok, _, _ := identity.NewSCIMToken()
+	scimAuth := rauthSCIM{org: org, token: scimTok}
 	unknownKey := newKey()
 	people := routeListingIdentity(issuer)
 	cookieName, _ := people.CookieNames()
@@ -86,7 +101,7 @@ func TestServeRoutesUnauthenticated(t *testing.T) {
 		// As the other route-table tests mount it: no authenticators, so every route fails closed.
 		{name: "no authenticators", opts: httpx.Options{}},
 		// As serve wires it: key and session authenticators, and the MCP gateway's guard.
-		{name: "authenticators wired", opts: httpx.Options{Keys: keys, Sessions: sessions},
+		{name: "authenticators wired", opts: httpx.Options{Keys: keys, Sessions: sessions, SCIM: scimAuth},
 			mcp: &mcpWiring{gw: &httpgw.Gateway{}, timeout: time.Minute}, cross: true},
 	} {
 		t.Run(cfg.name, func(t *testing.T) {
@@ -162,10 +177,15 @@ func TestServeRoutesUnauthenticated(t *testing.T) {
 				switch rt.Auth {
 				case httpx.Session:
 					sessionOnly++
-					probes = map[string]func(*http.Request){"agent key": bearer(keys.agent), "admin key": bearer(keys.admin), "unknown key": bearer(unknownKey)}
+					probes = map[string]func(*http.Request){"agent key": bearer(keys.agent), "admin key": bearer(keys.admin), "unknown key": bearer(unknownKey), "scim token": bearer(scimTok)}
 				case httpx.AgentKey:
 					keyOnly++
-					probes = map[string]func(*http.Request){"session cookie": cookie}
+					probes = map[string]func(*http.Request){"session cookie": cookie, "scim token": bearer(scimTok)}
+				case httpx.SessionOrKey:
+					probes = map[string]func(*http.Request){"scim token": bearer(scimTok)}
+				case httpx.SCIMToken:
+					keyOnly++
+					probes = map[string]func(*http.Request){"session cookie": cookie, "agent key": bearer(keys.agent), "admin key": bearer(keys.admin), "unknown key": bearer(unknownKey)}
 				default:
 					continue
 				}
@@ -196,6 +216,7 @@ var rauthIDPrefix = map[string]string{
 	"agents":   ids.Agent, "keys": ids.APIKey, "members": ids.Membership, "policies": ids.Policy,
 	"actions": ids.Action, "approvals": ids.Approval, "webhooks": ids.Webhook, "deeds": ids.Deed,
 	"connectors": ids.Connector, "anomalies": ids.Anomaly, "replays": ids.Replay, "suggestions": ids.Suggestion,
+	"tokens": ids.SCIMToken, "Users": ids.User,
 }
 
 // rauthPath fills a pattern's wildcards with syntactically valid placeholders, chosen by the
@@ -244,10 +265,12 @@ func rauthPath(t *testing.T, pattern string) string {
 }
 
 // rauthErrType is error.type of the envelope, or error.data.type of a JSON-RPC error body (the MCP
-// gateway's error renderer).
+// gateway's error renderer), or mapped from RFC 7644 SCIM Error status.
 func rauthErrType(body []byte) string {
 	var e struct {
-		Error struct {
+		Schemas []string `json:"schemas"`
+		Status  string   `json:"status"`
+		Error   struct {
 			Type string `json:"type"`
 			Data struct {
 				Type string `json:"type"`
@@ -260,5 +283,13 @@ func rauthErrType(body []byte) string {
 	if e.Error.Type != "" {
 		return e.Error.Type
 	}
-	return e.Error.Data.Type
+	if e.Error.Data.Type != "" {
+		return e.Error.Data.Type
+	}
+	for _, s := range e.Schemas {
+		if s == "urn:ietf:params:scim:api:messages:2.0:Error" && e.Status == "401" {
+			return "authentication_error"
+		}
+	}
+	return ""
 }

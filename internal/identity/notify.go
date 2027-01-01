@@ -96,6 +96,8 @@ func (k *KeyAuth) applyIdentityMsg(m identityMsg) {
 		k.watch.recheck(m.Org, m.ID)
 	case "key":
 		k.cache.InvalidateKey(m.P)
+	case "scim_token":
+		k.cache.InvalidateSCIM(m.P)
 	case "org":
 		k.cache.InvalidateOrg(parseOrg(m.Org))
 		k.watch.recheck(m.Org, "")

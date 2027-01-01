@@ -375,8 +375,7 @@ Design only, for v2; nothing here is built. The MCP side is in
 
 - **No passwords**, and no password reset. Sign-in needs access to the email inbox (or an operator's
   link).
-- **No SSO or SCIM yet** (v2), and no GitHub sign-in yet (planned after launch, linked only to people
-  who already have an account).
+- **Hospital SSO and SCIM 2.0 user provisioning are shipped** (`ADR-121` for SCIM 2.0 `/scim/v2/Users` and `/app/sso` for OIDC); GitHub sign-in and `/scim/v2/Groups` follow next.
 - **No self-serve signup.** Orgs are created by an operator; people join by invite. The waitlist is
   separate (S36).
 - **Per-instance limits drift** across instances, as above.
@@ -395,3 +394,24 @@ Design only, for v2; nothing here is built. The MCP side is in
   identity-provider design above is v2.
 - **The Gate enforces intent modes from S13.** In S09 the checks answer only
   `POST /v1/intents/verify`.
+
+## 9. SCIM 2.0 provisioning (Okta & Microsoft Entra ID)
+
+Enterprise identity providers provision and deactivate clinicians and operators automatically via
+RFC 7643/7644 without manual Console changes:
+
+1. **Create an org SCIM bearer token** (`POST /v1/scim/tokens` as org admin or owner). Copy the
+   one-time `dgs_scim_…` secret; Deedglass stores only a peppered SHA-256 hash.
+2. **Configure your IdP SCIM connector:**
+   - Base URL: `https://<your-deedglass-host>/scim/v2`
+   - Authentication: Bearer token (`dgs_scim_…`)
+   - **Okta:** Map `userName` (work email), `externalId` (`user.getInternalId()` or immutable UUID), `displayName`, and `active`.
+   - **Microsoft Entra ID:** Set tenant URL `https://<your-deedglass-host>/scim/v2`, map `userPrincipalName` or `mail` -> `userName`, `objectId` -> `externalId`, `displayName`, and `Switch([IsSoftDeleted], , "False", "True", "True", "False")` -> `active`.
+3. **Least-privilege default:** Inbound SCIM provisioning creates memberships at the `viewer` role
+   and never promotes a user to `admin` or `owner` from an inbound payload.
+4. **Immediate offboarding:** Setting `active=false` via `PATCH`/`PUT /scim/v2/Users/{id}` or calling
+   `DELETE /scim/v2/Users/{id}` atomically sets `memberships.scim_active = false`, deletes live
+   Console sessions for that user in that org, voids unused login tokens, broadcasts eviction
+   across instances via `NOTIFY deedglass_identity`, blocks OIDC/magic-link sign-in, and seals an
+   immutable `scim.user_deprovisioned` deed. Removing or deactivating the last active `owner` is
+   refused (`409 mutability`).

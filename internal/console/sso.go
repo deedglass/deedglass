@@ -103,14 +103,15 @@ func (f SessionCreatorFunc) CreateSessionForIdentity(ctx context.Context, w http
 
 // SSOOptions configures the Hospital OIDC SSO Service.
 type SSOOptions struct {
-	Providers      []ProviderConfig // Configured hospital identity providers
-	StateSecret    []byte           // Secret for HMAC-signing state tokens (generated if empty)
-	DigestSalt     []byte           // Salt for zero-PHI safe subject digest calculation
-	SessionCreator SessionCreator   // Optional session hook; if nil, a signed cookie is used
-	HTTPClient     *http.Client     // HTTP client for OIDC token exchange and JWKS fetch (defaults to http.DefaultClient)
-	Logger         *slog.Logger     // Structured logger
-	Now            func() time.Time // Clock for testing
-	MockIdPEnabled bool             // Allows simulated IdP flows for offline testing and air-gapped demo
+	Providers       []ProviderConfig                                      // Configured hospital identity providers
+	StateSecret     []byte                                                // Secret for HMAC-signing state tokens (generated if empty)
+	DigestSalt      []byte                                                // Salt for zero-PHI safe subject digest calculation
+	SessionCreator  SessionCreator                                        // Optional session hook; if nil, a signed cookie is used
+	HTTPClient      *http.Client                                          // HTTP client for OIDC token exchange and JWKS fetch (defaults to http.DefaultClient)
+	Logger          *slog.Logger                                          // Structured logger
+	Now             func() time.Time                                      // Clock for testing
+	MockIdPEnabled  bool                                                  // Allows simulated IdP flows for offline testing and air-gapped demo
+	SCIMActiveCheck func(ctx context.Context, email string) (bool, error) // Optional SCIM active membership check (S08)
 }
 
 // SSOService manages hospital OIDC SSO authentication, token validation, and clinical role mapping.
@@ -923,6 +924,19 @@ func (s *SSOService) handleCallback(w http.ResponseWriter, r *http.Request) erro
 	if email == "" {
 		email = claims.PreferredUsername
 	}
+	if s.opts.SCIMActiveCheck != nil {
+		ok, err := s.opts.SCIMActiveCheck(r.Context(), email)
+		if err != nil {
+			s.log.Error("sso scim check failed", "provider", p.ID, "err", err)
+			http.Error(w, `{"error":"service_unavailable","message":"Unable to verify account provisioning status."}`, http.StatusServiceUnavailable)
+			return nil
+		}
+		if !ok {
+			s.log.Warn("sso blocked deactivated scim account", "provider", p.ID, "safe_subject", s.SafeDigest(p.Issuer, claims.Subject))
+			http.Error(w, `{"error":"access_denied","message":"Your account has been deprovisioned by your organization's identity provider."}`, http.StatusForbidden)
+			return nil
+		}
+	}
 	name := claims.Name
 	if name == "" {
 		name = email
@@ -1008,6 +1022,17 @@ func (s *SSOService) handleSimulate(w http.ResponseWriter, r *http.Request) erro
 	if err != nil {
 		http.Error(w, fmt.Sprintf(`{"error":"access_denied","message":%q}`, err.Error()), http.StatusForbidden)
 		return nil
+	}
+	if s.opts.SCIMActiveCheck != nil {
+		ok, err := s.opts.SCIMActiveCheck(r.Context(), req.Email)
+		if err != nil {
+			http.Error(w, `{"error":"service_unavailable","message":"Unable to verify account provisioning status."}`, http.StatusServiceUnavailable)
+			return nil
+		}
+		if !ok {
+			http.Error(w, `{"error":"access_denied","message":"Your account has been deprovisioned by your organization's identity provider."}`, http.StatusForbidden)
+			return nil
+		}
 	}
 
 	safeDigest := s.SafeDigest(p.Issuer, req.Subject)

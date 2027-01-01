@@ -73,6 +73,8 @@ The CLI trims and lowercases what you type (`ids.Normalize`) before parsing; not
 | `wl_` | `ids.WaitlistID` | A waitlist entry (shared shape with the site waitlist). | no | ADR-014 |
 | `idk_` | `ids.IdempotencyID` | A stored Idempotency-Key response. | no | ADR-014 |
 | `obs_` | `ids.ObserveSessionID` | A watched session: every change Postgres committed on the watched tables while it was open (S50). | yes | ADR-094 |
+| `stk_` | `ids.SCIMTokenID` | A SCIM 2.0 provisioning bearer token record (the secret starts with dgs_scim_). | yes | ADR-121 |
+| `sgrp_` | `ids.SCIMGroupID` | An enterprise IdP directory group synced via SCIM 2.0. | yes | ADR-121 |
 <!-- prefixes:end -->
 
 Not in the table on purpose: `witness_jobs` rows use a bigint identity id (S13). The site

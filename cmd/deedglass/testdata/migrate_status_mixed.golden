@@ -34,5 +34,6 @@ VERSION  NAME                STATE    APPLIED               CHECKSUM
 0031     phi_mode            pending  —                     sha256:6651…54b7
 0032     version_bound_l2    pending  —                     sha256:69d1…5a23
 0033     seal_keys_v2        pending  —                     sha256:8cf6…1dbc
-✓ 8 applied · 25 pending. Run deedglass migrate up to apply them.
+0034     scim_provisioning   pending  —                     sha256:0ce9…af6f
+✓ 8 applied · 26 pending. Run deedglass migrate up to apply them.
 --- stderr

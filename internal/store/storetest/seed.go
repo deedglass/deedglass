@@ -110,6 +110,25 @@ func Rows(sk ids.SealKeyID) []Row {
 		{"memberships", ex(`INSERT INTO deedglass.memberships (id, org_id, user_id, role, status) VALUES ($1, $2, $3, 'viewer', 'invited')
 		    ON CONFLICT (org_id, user_id) DO NOTHING`,
 			func(o *Org) []any { return []any{ids.New[ids.MembershipKind](), o.ID, o.Owner} })},
+		{"scim_tokens", ex(`INSERT INTO deedglass.scim_tokens (id, org_id, name, prefix, token_hash, created_by)
+		    VALUES ($1, $2, 'seed-scim', $3, $4, 'system')`,
+			func(o *Org) []any { return []any{ids.New[ids.SCIMTokenKind](), o.ID, prefix8(), rnd(32)} })},
+		{"scim_groups", func(ctx context.Context, tx pgx.Tx, o *Org) error {
+			grp := ids.New[ids.SCIMGroupKind]()
+			_, err := tx.Exec(ctx, `INSERT INTO deedglass.scim_groups (id, org_id, slug, display_name) VALUES ($1, $2, $3, 'Seed Group')`,
+				grp, o.ID, "grp-"+hex.EncodeToString(rnd(4)))
+			return err
+		}},
+		{"scim_group_members", func(ctx context.Context, tx pgx.Tx, o *Org) error {
+			grp := ids.New[ids.SCIMGroupKind]()
+			if _, err := tx.Exec(ctx, `INSERT INTO deedglass.scim_groups (id, org_id, slug, display_name) VALUES ($1, $2, $3, 'Seed Group')`,
+				grp, o.ID, "grp-"+hex.EncodeToString(rnd(4))); err != nil {
+				return err
+			}
+			_, err := tx.Exec(ctx, `INSERT INTO deedglass.scim_group_members (org_id, group_id, user_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
+				o.ID, grp, o.Owner)
+			return err
+		}},
 		{"sessions", ex(`INSERT INTO deedglass.sessions (id, org_id, user_id, token_hash, csrf_hash, idle_expires_at, expires_at)
 		    VALUES ($1, $2, $3, $4, $5, pg_catalog.now() + interval '1 hour', pg_catalog.now() + interval '1 day')`,
 			func(o *Org) []any { return []any{ids.New[ids.SessionKind](), o.ID, o.Owner, rnd(32), rnd(32)} })},

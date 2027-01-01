@@ -44,6 +44,9 @@ const (
 	Idempotency      = "idk"
 	// S50 (contract §14.2): a watched session of observe mode.
 	ObserveSession = "obs"
+	// S08 (ADR-121): SCIM 2.0 bearer tokens and directory groups.
+	SCIMToken = "stk"
+	SCIMGroup = "sgrp"
 	// Not here on purpose: witness_jobs use a bigint identity id (S13). S36's site waitlist
 	// (Cloudflare D1) reuses wl_.
 )
@@ -89,6 +92,8 @@ var registry = []PrefixInfo{
 	{Waitlist, "Waitlist", "waitlist entry", "A waitlist entry (shared shape with the site waitlist).", false, "ADR-014"},
 	{Idempotency, "Idempotency", "idempotency key", "A stored Idempotency-Key response.", false, "ADR-014"},
 	{ObserveSession, "ObserveSession", "watched session", "A watched session: every change Postgres committed on the watched tables while it was open (S50).", true, "ADR-094"},
+	{SCIMToken, "SCIMToken", "SCIM token", "A SCIM 2.0 provisioning bearer token record (the secret starts with dgs_scim_).", true, "ADR-121"},
+	{SCIMGroup, "SCIMGroup", "SCIM group", "An enterprise IdP directory group synced via SCIM 2.0.", true, "ADR-121"},
 }
 
 var byPrefix = func() map[string]PrefixInfo {
@@ -139,6 +144,8 @@ type (
 	WaitlistKind         struct{}
 	IdempotencyKind      struct{}
 	ObserveSessionKind   struct{}
+	SCIMTokenKind        struct{}
+	SCIMGroupKind        struct{}
 )
 
 func (OrgKind) prefix() string              { return Org }
@@ -170,6 +177,8 @@ func (AdminEventKind) prefix() string       { return AdminEvent }
 func (WaitlistKind) prefix() string         { return Waitlist }
 func (IdempotencyKind) prefix() string      { return Idempotency }
 func (ObserveSessionKind) prefix() string   { return ObserveSession }
+func (SCIMTokenKind) prefix() string        { return SCIMToken }
+func (SCIMGroupKind) prefix() string        { return SCIMGroup }
 
 // Typed ids, one alias per prefix.
 type (
@@ -202,6 +211,8 @@ type (
 	WaitlistID         = ID[WaitlistKind]
 	IdempotencyID      = ID[IdempotencyKind]
 	ObserveSessionID   = ID[ObserveSessionKind]
+	SCIMTokenID        = ID[SCIMTokenKind]
+	SCIMGroupID        = ID[SCIMGroupKind]
 )
 
 // ID is a prefixed ULID of kind K. The zero value means "no id".

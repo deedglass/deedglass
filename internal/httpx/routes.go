@@ -22,9 +22,11 @@ const (
 	AgentKey
 	// SessionOrKey accepts a Console session or an API key.
 	SessionOrKey
+	// SCIMToken accepts a dedicated SCIM 2.0 bearer token for /scim/v2/* routes only (ADR-121).
+	SCIMToken
 )
 
-var authNames = [...]string{"invalid", "public", "session", "agent_key", "session_or_key"}
+var authNames = [...]string{"invalid", "public", "session", "agent_key", "session_or_key", "scim_token"}
 
 func (a Auth) String() string {
 	if int(a) < len(authNames) {
@@ -65,6 +67,7 @@ const (
 	DefaultMaxBody = 1 << 20
 	BodyJSON       = "application/json"
 	BodyForm       = "application/x-www-form-urlencoded"
+	BodySCIM       = "application/scim+json"
 )
 
 // HandlerFunc is a route handler. Returning an *Error renders it; any other error is logged with
@@ -141,7 +144,7 @@ func (rt Route) normalize(catalog map[string]ContractRoute) Route {
 		fail("pattern must be a path starting with /")
 	}
 	if rt.Auth == 0 || int(rt.Auth) >= len(authNames) {
-		fail("Auth is not declared (Public, Session, AgentKey or SessionOrKey)")
+		fail("Auth is not declared (Public, Session, AgentKey, SessionOrKey or SCIMToken)")
 	}
 	if rt.Handler == nil {
 		fail("Handler is nil")

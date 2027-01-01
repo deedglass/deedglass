@@ -48,17 +48,18 @@ func (r Role) Title() string {
 // Principal is who made a request. It is the ONE principal type: S07 aliases it
 // (type Principal = httpx.Principal) and adds helpers; S08 fills the key fields.
 type Principal struct {
-	Kind       string // "user" | "agent_key" | "admin_key" (S23 adds "console")
-	OrgID      ids.OrgID
-	AgentID    ids.AgentID
-	UserID     ids.UserID
-	KeyID      ids.APIKeyID
-	SessionID  ids.SessionID
-	Role       Role
-	Scopes     []string
-	Livemode   bool
-	APIVersion string // the org's pinned version (orgs.api_version)
-	OrgName    string // for messages ("Your role in Acme is Viewer, …"); people only (S07)
+	Kind        string // "user" | "agent_key" | "admin_key" | "scim_token" (S23 adds "console")
+	OrgID       ids.OrgID
+	AgentID     ids.AgentID
+	UserID      ids.UserID
+	KeyID       ids.APIKeyID
+	SCIMTokenID ids.SCIMTokenID
+	SessionID   ids.SessionID
+	Role        Role
+	Scopes      []string
+	Livemode    bool
+	APIVersion  string // the org's pinned version (orgs.api_version)
+	OrgName     string // for messages ("Your role in Acme is Viewer, …"); people only (S07)
 	// MembershipID is the person's membership in OrgID (S07).
 	MembershipID ids.MembershipID
 
@@ -71,9 +72,10 @@ type Principal struct {
 
 // Principal kinds.
 const (
-	KindUser     = "user"
-	KindAgentKey = "agent_key"
-	KindAdminKey = "admin_key"
+	KindUser      = "user"
+	KindAgentKey  = "agent_key"
+	KindAdminKey  = "admin_key"
+	KindSCIMToken = "scim_token"
 	// KindConsole is a person's action through the org's console system agent (S23): AgentID is the
 	// console agent, UserID the person. Only server code builds it; no credential authenticates as it.
 	KindConsole = "console"
@@ -121,6 +123,11 @@ type KeyAuthenticator interface {
 // SessionAuthenticator checks the Console session cookie and CSRF (S07).
 type SessionAuthenticator interface {
 	AuthenticateSession(ctx context.Context, r *http.Request) (Principal, error)
+}
+
+// SCIMAuthenticator checks a SCIM 2.0 provisioning bearer token (S08 / ADR-121).
+type SCIMAuthenticator interface {
+	AuthenticateSCIM(ctx context.Context, bearer string) (Principal, error)
 }
 
 // KeyRequestHook is implemented by a KeyAuthenticator that also reads request headers once a key

@@ -73,6 +73,7 @@ type Service struct {
 	loginIP    *httpx.Limiter
 	loginEmail *httpx.Limiter
 	failIP     *httpx.Limiter
+	scimFail   *failLimiter
 	keys       *KeyAuth
 
 	// failNotify, when set (tests), fails deedglass_identity notifications: the change must roll
@@ -110,6 +111,7 @@ func New(o Options) (*Service, error) {
 		loginIP:    httpx.NewLimiter(LoginPerIP, limitWindow, o.Now),
 		loginEmail: httpx.NewLimiter(LoginPerEmail, limitWindow, o.Now),
 		failIP:     httpx.NewLimiter(FailuresPerIP, limitWindow, o.Now),
+		scimFail:   newFailLimiter(o.Now),
 	}
 	if o.DB != nil {
 		s.pre = o.DB.PreAuth()

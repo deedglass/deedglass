@@ -173,10 +173,11 @@ func newWorld(t testing.TB, mods ...func(*identity.Options)) *world {
 	go func() { defer close(keysDone); w.keys.Run(kctx) }()
 	t.Cleanup(func() { stopKeys(); <-keysDone })
 	// The loopback peer is a trusted proxy, so tests can vary the client address with X-Forwarded-For.
-	w.srv = httpx.New(httpx.Options{Logger: slog.New(httpx.NewRedactingHandler(log.Handler())), Sessions: w.svc, Keys: w.keys, BaseURL: base,
+	w.srv = httpx.New(httpx.Options{Logger: slog.New(httpx.NewRedactingHandler(log.Handler())), Sessions: w.svc, Keys: w.keys, SCIM: w.svc, BaseURL: base,
 		TrustedProxies: []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}})
 	w.srv.Mount(w.svc.Routes()...)
 	w.srv.Mount(w.svc.AgentRoutes()...)
+	w.srv.Mount(w.svc.SCIMRoutes()...)
 	w.srv.Mount(ledger.Routes(w.led)...)
 	w.intents, w.base = identity.NewIntents(e.DB, w.keys, w.clock.Now), base
 	w.srv.Mount(w.svc.IntentRoutes(w.intents)...)

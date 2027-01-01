@@ -226,6 +226,25 @@ func (p PreAuth) APIKey(ctx context.Context, prefix string) (PreAuthKey, error) 
 	return k, notFound(err)
 }
 
+// PreAuthSCIMToken is the SCIM token and org resolved by preauth_scim_token (S08).
+type PreAuthSCIMToken struct {
+	TokenID    ids.SCIMTokenID
+	OrgID      ids.OrgID
+	OrgName    string
+	OrgStatus  string
+	OrgVersion string
+	RevokedAt  *time.Time
+}
+
+// SCIMToken resolves a SHA-256 SCIM bearer hash across orgs (deedglass.preauth_scim_token), or ErrNotFound.
+func (p PreAuth) SCIMToken(ctx context.Context, tokenHash []byte) (PreAuthSCIMToken, error) {
+	var t PreAuthSCIMToken
+	err := p.db.pool.QueryRow(ctx, `SELECT token_id, org_id, org_name, org_status, org_api_version, revoked_at
+	    FROM deedglass.preauth_scim_token($1)`, tokenHash).
+		Scan(&t.TokenID, &t.OrgID, &t.OrgName, &t.OrgStatus, &t.OrgVersion, &t.RevokedAt)
+	return t, notFound(err)
+}
+
 // PreAuthApprovalToken is the emailed approval link behind a token (S22).
 type PreAuthApprovalToken struct {
 	OrgID      ids.OrgID
