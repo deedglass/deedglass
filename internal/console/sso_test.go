@@ -678,3 +678,74 @@ func TestLoadSSOConfig(t *testing.T) {
 		t.Fatalf("expected error for malformed json")
 	}
 }
+
+func TestLoadSSOConfigFromEnv(t *testing.T) {
+	// 1. Disabled by default
+	t.Setenv("DEEDGLASS_OIDC_ENABLED", "")
+	opts, err := LoadSSOConfigFromEnv(nil)
+	if err != nil {
+		t.Fatalf("expected nil error when disabled, got %v", err)
+	}
+	if opts != nil {
+		t.Fatalf("expected nil opts when disabled, got %+v", opts)
+	}
+
+	// 2. Enabled with defaults (Entra ID, fail-closed role mapping)
+	t.Setenv("DEEDGLASS_OIDC_ENABLED", "true")
+	t.Setenv("DEEDGLASS_OIDC_PROVIDER", "")
+	t.Setenv("DEEDGLASS_OIDC_DISPLAY_NAME", "")
+	t.Setenv("DEEDGLASS_OIDC_ISSUER", "https://login.microsoftonline.com/tenant-1/v2.0")
+	t.Setenv("DEEDGLASS_OIDC_CLIENT_ID", "client-123")
+	t.Setenv("DEEDGLASS_OIDC_CLIENT_SECRET", "secret-456")
+	t.Setenv("DEEDGLASS_OIDC_REDIRECT_URI", "https://deedglass.hospital.local/callback")
+	t.Setenv("DEEDGLASS_OIDC_ROLE_MAPPING", "")
+	t.Setenv("DEEDGLASS_OIDC_MOCK", "")
+
+	opts, err = LoadSSOConfigFromEnv(nil)
+	if err != nil {
+		t.Fatalf("LoadSSOConfigFromEnv failed: %v", err)
+	}
+	if opts == nil || len(opts.Providers) != 1 {
+		t.Fatalf("expected 1 provider, got %+v", opts)
+	}
+	p := opts.Providers[0]
+	if p.Type != ProviderEntraID {
+		t.Fatalf("expected default provider %q, got %q", ProviderEntraID, p.Type)
+	}
+	if p.DisplayName != "Hospital Clinical SSO" {
+		t.Fatalf("expected default display name, got %q", p.DisplayName)
+	}
+	if !p.RoleMapping.FailClosed || p.RoleMapping.DefaultRole != httpx.RoleViewer {
+		t.Fatalf("expected fail-closed viewer default role mapping, got %+v", p.RoleMapping)
+	}
+	if opts.MockIdPEnabled {
+		t.Fatalf("expected MockIdPEnabled=false by default")
+	}
+
+	// 3. Enabled with custom provider, mock flag, and secrets
+	t.Setenv("DEEDGLASS_OIDC_ENABLED", "1")
+	t.Setenv("DEEDGLASS_OIDC_PROVIDER", "okta")
+	t.Setenv("DEEDGLASS_OIDC_DISPLAY_NAME", "Hospital Okta")
+	t.Setenv("DEEDGLASS_OIDC_MOCK", "1")
+	t.Setenv("DEEDGLASS_SSO_STATE_SECRET", "state-sec")
+	t.Setenv("DEEDGLASS_SSO_SUBJECT_SALT", "subj-salt")
+	t.Setenv("DEEDGLASS_OIDC_ROLE_MAPPING", `{"groups_claim":"roles","fail_closed":true}`)
+
+	opts, err = LoadSSOConfigFromEnv(nil)
+	if err != nil {
+		t.Fatalf("LoadSSOConfigFromEnv custom failed: %v", err)
+	}
+	p = opts.Providers[0]
+	if p.Type != ProviderOkta || p.DisplayName != "Hospital Okta" {
+		t.Fatalf("unexpected provider: %+v", p)
+	}
+	if !opts.MockIdPEnabled {
+		t.Fatalf("expected MockIdPEnabled=true")
+	}
+	if string(opts.StateSecret) != "state-sec" || string(opts.DigestSalt) != "subj-salt" {
+		t.Fatalf("expected state secret and digest salt overrides")
+	}
+	if p.RoleMapping.GroupsClaim != "roles" || !p.RoleMapping.FailClosed {
+		t.Fatalf("unexpected role mapping: %+v", p.RoleMapping)
+	}
+}

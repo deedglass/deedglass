@@ -3,7 +3,7 @@
     "code": "invalid_api_key",
     "status": 401,
     "type": "authentication_error",
-    "default_message": "The API key isn't valid. Check that you copied all of it (it starts with dg_live_ or dg_test_), or create a new one in Console › Agents.",
+    "default_message": "The API key isn't valid. Check that you copied all of it (it starts with dg_live_ or dg_test_), or create a new one in Console › Agents (or Settings › API keys for org admin keys).",
     "owner": "contract",
     "retryable": false,
     "doc_url": "https://docs.deedglass.com/errors/invalid_api_key"

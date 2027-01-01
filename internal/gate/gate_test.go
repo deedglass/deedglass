@@ -386,6 +386,10 @@ func TestFraming(t *testing.T) {
 	if !strings.Contains(NextStep(&Action{Action: ledger.Action{Status: ledger.StatusDenied, Decision: &ledger.ActionDecision{Code: &budget}}}), "budget") {
 		t.Fatal("budget next step")
 	}
+	unknownTool := string(httpx.CodeToolUnknown)
+	if !strings.Contains(NextStep(&Action{Action: ledger.Action{Status: ledger.StatusDenied, Decision: &ledger.ActionDecision{Code: &unknownTool}}}), "tool name") {
+		t.Fatal("unknown tool next step")
+	}
 	if DenyMessage(&Action{refusal: httpx.E(httpx.CodeAgentStopped)}) == "" || DenyMessage(&Action{}) != "Deedglass refused this action. Nothing was run." {
 		t.Fatal("deny fallbacks")
 	}

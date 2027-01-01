@@ -177,3 +177,35 @@ func TestVerifyClaimBundleInvalidBundleType(t *testing.T) {
 		t.Errorf("expected bundle type 'document' to be invalid for NHCX collection")
 	}
 }
+
+func TestVerifyClaimBundleItemNetCurrencyAndNegativeAmount(t *testing.T) {
+	t.Run("non-INR item net currency rejected", func(t *testing.T) {
+		bundle := sampleValidClaimBundle("claim", 5000.0)
+		claim := bundle["entry"].([]any)[0].(map[string]any)["resource"].(map[string]any)
+		item := claim["item"].([]any)[0].(map[string]any)
+		item["net"] = map[string]any{"value": 5000.0, "currency": "USD"}
+
+		vr, err := VerifyClaimBundle(bundle)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if vr.Valid {
+			t.Errorf("expected bundle with USD item net currency to be invalid")
+		}
+	})
+
+	t.Run("negative item net amount rejected", func(t *testing.T) {
+		bundle := sampleValidClaimBundle("claim", 5000.0)
+		claim := bundle["entry"].([]any)[0].(map[string]any)["resource"].(map[string]any)
+		item := claim["item"].([]any)[0].(map[string]any)
+		item["net"] = map[string]any{"value": -100.0, "currency": "INR"}
+
+		vr, err := VerifyClaimBundle(bundle)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if vr.Valid {
+			t.Errorf("expected bundle with negative item net amount to be invalid")
+		}
+	})
+}

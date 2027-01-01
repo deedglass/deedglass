@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -139,9 +140,9 @@ func BuildClinical(in gate.ApprovalInput) (json.RawMessage, error) {
 	if patientRef != "" {
 		pID := strings.TrimPrefix(patientRef, "Patient/")
 		if resID != "" && resType != "Resource" {
-			ehrLink = fmt.Sprintf("/ehr/patient/%s/%s/%s", pID, resType, resID)
+			ehrLink = fmt.Sprintf("/ehr/patient/%s/%s/%s", url.PathEscape(pID), url.PathEscape(resType), url.PathEscape(resID))
 		} else {
-			ehrLink = fmt.Sprintf("/ehr/patient/%s", pID)
+			ehrLink = fmt.Sprintf("/ehr/patient/%s", url.PathEscape(pID))
 		}
 	}
 

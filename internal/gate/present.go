@@ -216,6 +216,9 @@ func NextStep(a *Action) string {
 		if a.Decision != nil && a.Decision.Code != nil && *a.Decision.Code == "budget_exceeded" {
 			return "Next: wait for the budget to reset, or ask an admin to raise it in Console › Policies."
 		}
+		if a.Decision != nil && a.Decision.Code != nil && *a.Decision.Code == string(httpx.CodeToolUnknown) {
+			return "Next: check the tool name, or add it to the connector's tool list."
+		}
 		return "Next: change the rule in Console › Policies, or ask an admin to run it by hand."
 	case ledger.StatusPendingApproval:
 		return "Next: approve it in Console › Approvals, then run: deedglass actions show " + a.ID + " --wait"

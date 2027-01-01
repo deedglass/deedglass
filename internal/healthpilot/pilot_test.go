@@ -253,6 +253,35 @@ func TestNoBannedWords(t *testing.T) {
 	}
 }
 
+func TestScribeNHCXPriorAuthNoBannedWords(t *testing.T) {
+	modes := []struct {
+		name  string
+		apply func(*Options)
+	}{
+		{"scribe", func(o *Options) { o.Scribe = true }},
+		{"nhcx", func(o *Options) { o.NHCX = true }},
+		{"prior-auth", func(o *Options) { o.PriorAuth = true }},
+	}
+	for _, tc := range modes {
+		t.Run(tc.name, func(t *testing.T) {
+			o := fixed(t, RegionIndia)
+			tc.apply(&o)
+			var out bytes.Buffer
+			o.Out = &out
+			r, err := Run(context.Background(), o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rep, _ := os.ReadFile(r.Files["report"])
+			for name, b := range map[string][]byte{"output": out.Bytes(), "report": rep} {
+				if m := banned.Find(b); m != nil {
+					t.Errorf("%s %s uses the banned word %q", tc.name, name, m)
+				}
+			}
+		})
+	}
+}
+
 func TestReviewPack(t *testing.T) {
 	p := ReviewPack()
 	for _, s := range []string{"# Hospital IT review pack", "```mermaid", "Where data lives", "Threat model", "Security answers",

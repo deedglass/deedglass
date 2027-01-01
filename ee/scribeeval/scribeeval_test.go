@@ -410,6 +410,7 @@ func TestScribeEvalNoFreeTextOrPHI(t *testing.T) {
 	forbiddenTokens := []string{
 		"patient_name", "mrn", "audio_snippet", "transcript_snippet",
 		"doctor_notes", "free_text", "dob", "birth_date", "ssn", "aadhaar",
+		"abha_id", "phone", "email", "address", "clinical_note",
 	}
 
 	for _, token := range forbiddenTokens {

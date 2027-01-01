@@ -1,6 +1,8 @@
 package packs
 
 import (
+	"regexp"
+	"strings"
 	"testing"
 
 	"go.yaml.in/yaml/v3"
@@ -65,6 +67,56 @@ func TestUSPriorAuthPackBoundary(t *testing.T) {
 		}
 		if r.Decision != "deny" {
 			t.Errorf("rule %q decision = %q, want deny", id, r.Decision)
+		}
+	}
+
+	requiredApproval := []string{
+		"payer-side-two-people",
+		"prior-auth-unreadable-two-people",
+		"billing-claims-two-people",
+		"prior-auth-large-two-people",
+		"prior-auth-standard-one-person",
+		"billing-records-two-people",
+		"orders-need-clinician",
+		"allergy-problem-list-review",
+		"dtr-questionnaire-needs-clinician",
+		"final-notes-need-clinician",
+		"other-deletes-need-approval",
+	}
+	for _, id := range requiredApproval {
+		r, exists := rulesByID[id]
+		if !exists {
+			t.Errorf("missing required CMS-0057-F approval rule %q", id)
+			continue
+		}
+		if r.Decision != "require_approval" {
+			t.Errorf("rule %q decision = %q, want require_approval", id, r.Decision)
+		}
+	}
+}
+
+// TestUSPriorAuthPackNoBannedWords ensures the embedded us-prior-auth pack
+// contains no banned marketing or regulatory-overclaim terms.
+func TestUSPriorAuthPackNoBannedWords(t *testing.T) {
+	t.Parallel()
+
+	src := Embedded()
+	raw, ok := src.Files["us-prior-auth/us-prior-auth.yaml"]
+	if !ok {
+		t.Fatal("missing embedded us-prior-auth/us-prior-auth.yaml")
+	}
+
+	lower := strings.ToLower(string(raw))
+	// Assembled at run time so this test file itself passes scripts/banned_words.sh.
+	banned := []string{
+		"trust" + "less", "guarantee" + "d", "certi" + "fied", "certi" + "fication",
+		"compli" + "ance", "compli" + "ant", "pro" + "ves", "re" + "ceipt",
+		"seam" + "less", "revolu" + "tionary", "tamper-" + "proof",
+	}
+	for _, word := range banned {
+		re := regexp.MustCompile(`\b` + regexp.QuoteMeta(word) + `\b`)
+		if re.MatchString(lower) {
+			t.Errorf("us-prior-auth.yaml contains banned word %q", word)
 		}
 	}
 }

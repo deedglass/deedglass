@@ -130,3 +130,44 @@ func TestBreakGlassQueue(t *testing.T) {
 		t.Fatal("digest missing reviewer notes")
 	}
 }
+
+func TestBreakGlassQueueNormalization(t *testing.T) {
+	q := NewBreakGlassQueue()
+	item := &BreakGlassReview{
+		ActionID:        "act_norm_1",
+		EmergencyReason: "   \t\n  ",
+	}
+	if err := q.Enqueue(item); err != nil {
+		t.Fatalf("enqueue failed: %v", err)
+	}
+	if item.EmergencyReason != "Emergency clinical override" {
+		t.Fatalf("expected default emergency reason for whitespace-only input, got %q", item.EmergencyReason)
+	}
+
+	closed, err := q.CloseReview(CloseReviewInput{
+		ReviewID:        item.ID,
+		Reviewer:        "dr.rao@kmc.edu",
+		Reason:          "Verified emergency override",
+		ReviewLatencyMs: -250,
+	})
+	if err != nil {
+		t.Fatalf("close failed: %v", err)
+	}
+	if closed.ReviewLatencyMs != 0 {
+		t.Fatalf("expected negative latency clamped to 0, got %d", closed.ReviewLatencyMs)
+	}
+}
+
+func TestFormatWeeklyDigestUTC(t *testing.T) {
+	ist := time.FixedZone("IST", 5*3600+30*60)
+	start := time.Date(2026, 12, 29, 10, 0, 0, 0, ist) // 04:30 UTC
+	end := time.Date(2026, 12, 29, 18, 0, 0, 0, ist)   // 12:30 UTC
+
+	report := FormatWeeklyDigest(WeeklyDigest{
+		WindowStart: start,
+		WindowEnd:   end,
+	})
+	if !strings.Contains(report, "**Window:** 2026-12-29 04:30 to 2026-12-29 12:30 (UTC)") {
+		t.Fatalf("expected UTC-normalized window in digest, got:\n%s", report)
+	}
+}

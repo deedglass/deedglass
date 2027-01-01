@@ -69,9 +69,14 @@ func TestHealthcarePacksNonClinicalBoundary(t *testing.T) {
 			t.Fatalf("%q declared zero rules", path)
 		}
 
+		seenIDs := make(map[string]struct{}, len(doc.Rules))
 		for _, rule := range doc.Rules {
 			if strings.TrimSpace(rule.ID) == "" {
 				t.Errorf("%q has rule with empty id", path)
+			} else if _, dup := seenIDs[rule.ID]; dup {
+				t.Errorf("%q has duplicate rule id %q", path, rule.ID)
+			} else {
+				seenIDs[rule.ID] = struct{}{}
 			}
 			if strings.TrimSpace(rule.Decision) == "" {
 				t.Errorf("%q rule %q has empty decision", path, rule.ID)
