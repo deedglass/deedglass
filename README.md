@@ -22,6 +22,7 @@ Apache-2.0 open-source core · Self-hosted · Fair Source enterprise control pla
   <a href="https://pkg.go.dev/github.com/deedglass/deedglass/pkg/deedglass"><img alt="Go reference" src="https://pkg.go.dev/badge/github.com/deedglass/deedglass/pkg/deedglass.svg"></a>
   <a href="docs/ATTACK_SUITE.md"><img alt="Attack suite" src="docs/assets/badges/attack-suite.svg"></a>
   <a href="https://scorecard.dev/viewer/?uri=github.com/deedglass/deedglass"><img alt="OpenSSF Scorecard" src="docs/assets/badges/scorecard.svg"></a>
+  <a href="https://www.bestpractices.dev/projects/18805"><img alt="OpenSSF Best Practices" src="https://www.bestpractices.dev/projects/18805/badge"></a>
   <a href="https://github.com/deedglass/deedglass/discussions"><img alt="Discussions" src="docs/assets/badges/discussions.svg"></a>
   <a href="https://www.tensorblock.co/mcp/servers/github-deedglass-deedglass-2f97c84a"><img alt="Indexed on TensorBlock MCP Index" src="https://mcp-index.tensorblock.co/v1/servers/github-deedglass-deedglass-2f97c84a/badge.svg"></a>
 </p>
@@ -81,14 +82,14 @@ npm install -g deedglass                           # or install it from npm
 |---|---|
 | Binaries | archives for macOS, Linux and Windows on the [latest release](https://github.com/deedglass/deedglass/releases/latest), with `checksums.txt` |
 | Go | `go install github.com/deedglass/deedglass/cmd/deedglass@latest` (the CLI, without the Console) |
-| Docker | build the image from a checkout: `make web-build docker` (tags `deedglass:dev`; Node 24 builds the Console) |
+| Docker | `docker pull ghcr.io/deedglass/deedglass:0.16.0` (`linux/amd64`, `linux/arm64`; or build locally with `make web-build docker`, which tags `deedglass:dev`) |
 
 The install script downloads the release archive for your platform, checks its sha256 against the
 release's `checksums.txt` (and the signature, when cosign is installed), and copies `deedglass` into
 `~/.local/bin`; read it first: [`scripts/install.sh`](scripts/install.sh). It downloads from a copy
 of the release on deedglass.com and falls back to GitHub: about 7 s on one network in India, where the
-GitHub-only install took 81-119 s. A public container image is coming; until it's
-published, build the image locally as above. Checksums, signatures and SBOMs:
+GitHub-only install took 81-119 s. The public container image on `ghcr.io` includes the Console
+and `ee/`, or you can build locally as above. Checksums, signatures and SBOMs:
 [`docs/INSTALL.md`](docs/INSTALL.md).
 
 ## Who it's for

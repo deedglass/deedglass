@@ -54,7 +54,14 @@ changelog and shell completions.
 
 ## Docker
 
-There's no public image yet (a public one is coming); build one from a checkout:
+Pull the multi-arch container image (`linux/amd64` and `linux/arm64`, with the Console and `ee/` embedded):
+
+```sh
+docker pull ghcr.io/deedglass/deedglass:0.16.0
+docker run --rm ghcr.io/deedglass/deedglass:0.16.0 version
+```
+
+Or build one from a checkout:
 
 ```sh
 git clone https://github.com/deedglass/deedglass && cd deedglass
@@ -128,6 +135,6 @@ locally; for a shared server, use Linux, macOS or Docker.
 
 ## What it doesn't do
 
-- There's no public container image yet (above), and macOS binaries aren't notarized.
+- macOS binaries aren't notarized.
 - There are no OS packages (deb, rpm), Homebrew tap or Windows installer yet; the install script
   covers macOS and Linux only.

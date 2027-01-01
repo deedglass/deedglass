@@ -25,6 +25,8 @@ function main() {
 const fails = [];
 for (const f of walk(join(site, 'src'))) {
   if (!/\.(mdx?|astro|ts|mjs|json|css)$/.test(f)) continue;
+  // Generated mirror of frozen root CHANGELOG.md historical release notes (e.g. recording removed routes).
+  if (f.replace(site + '/', '') === 'src/content/docs/changelog.md') continue;
   const s = readFileSync(f, 'utf8');
   for (const re of banned) if (re.test(s)) fails.push(`${f.replace(site + '/', '')}: matches ${re}`);
 }

@@ -99,6 +99,7 @@ export const FULL_OUT = [
   { re: /^security\/attack-suite$/, what: 'the attack-suite results', at: '/security/attack-suite/' },
   { re: /^security\/review$/, what: 'the dated security review', at: '/security/review/' },
   { re: /^reference\/engineering(\/|$)/, what: 'the engineering notes', at: '/reference/engineering/' },
+  { re: /^changelog$/, what: 'the release changelog', at: '/changelog/' },
   // mostly code, one page per framework; the table that links them all is in Install in any client
   { re: /^frameworks\//, what: 'the agent framework recipes', at: '/reference/engineering/install-clients/#agent-frameworks' },
 ];
