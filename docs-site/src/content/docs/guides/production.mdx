@@ -10,7 +10,7 @@ import { Aside } from '@astrojs/starlight/components';
 By the end you'll have one Deedglass server in prod mode, behind TLS, with its own Postgres.
 
 <Aside type="tip" title="The cloud kit">
-The repository's `deploy/cloud/` is this guide as files: Caddy with automatic TLS, the image pinned by digest, Postgres reachable only over a Unix socket, encrypted nightly backups with a tested restore, health heartbeats and runbooks. Its `GO_LIVE.md` is the step-by-step list, one command per step. The kit's scripts take only the image on ghcr.io, pinned by digest, and that image is private for now, so the kit needs a registry login with read access to it until the public image ships. Without one, follow this guide with the image you build in step 1.
+The repository's `deploy/cloud/` is this guide as files: Caddy with automatic TLS, the public `ghcr.io/deedglass/deedglass` image pinned by digest, Postgres reachable only over a Unix socket, encrypted nightly backups with a tested restore, health heartbeats and runbooks. Its `GO_LIVE.md` is the step-by-step list, one command per step. To run with a locally built image instead, build and tag it as shown in step 1.
 </Aside>
 
 **Before you start**
@@ -18,9 +18,9 @@ The repository's `deploy/cloud/` is this guide as files: Caddy with automatic TL
 - A VM with Docker, and a Postgres 16, 17 or 18 for Deedglass's own data (the control plane), separate from the databases it watches.
 - A DNS name and a TLS terminator (Caddy, nginx, a load balancer).
 
-## 1. Build the image
+## 1. Pull or build the image
 
-There's no public image yet (a public one is coming), so build it from a checkout with the Console embedded: `make web-build docker`, then tag the result for your registry, for example `docker tag deedglass:dev deedglass:0.2.1` ([Install Deedglass](/get-started/install-deedglass/#docker)). A prod server refuses an image built without `make web-build`. It is one static binary on a distroless base, running as a non-root user, under 45 MB.
+Pull `ghcr.io/deedglass/deedglass:0.16.0` (multi-arch `linux/amd64` and `linux/arm64`, with the Console embedded), or build from a checkout with `make web-build docker` and tag the result for your registry, for example `docker tag deedglass:dev deedglass:0.16.0` ([Install Deedglass](/get-started/install-deedglass/#docker)). A prod server refuses an image built without `make web-build`. It is one static binary on a distroless base, running as a non-root user, under 45 MB.
 
 ## 2. Create the roles
 
@@ -33,8 +33,8 @@ The control plane needs `deedglass_migrator` (owns the schema, runs migrations) 
 ## 4. Migrate, then serve
 
 ```sh test=skip reason="runs against your production database"
-docker run --rm --env-file migrate.env deedglass:0.2.1 migrate up
-docker run -d --name deedglass --env-file deedglass.env -p 127.0.0.1:8080:8080 deedglass:0.2.1
+docker run --rm --env-file migrate.env ghcr.io/deedglass/deedglass:0.16.0 migrate up
+docker run -d --name deedglass --env-file deedglass.env -p 127.0.0.1:8080:8080 ghcr.io/deedglass/deedglass:0.16.0
 ```
 
 Migrations are a separate step with the migrator's URL; the server never holds it.

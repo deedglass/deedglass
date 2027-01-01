@@ -1,7 +1,7 @@
 # Known issues
 
-What doesn't work yet in Deedglass 0.15.0, who it affects and what to do today. None of these
-blocked the 0.15.0 release (2026-10-28). Limits that come from the design, and won't change soon,
+What doesn't work yet in Deedglass 0.16.0, who it affects and what to do today. None of these
+blocked the 0.16.0 release (2026-12-26). Limits that come from the design, and won't change soon,
 are in [`docs/LIMITATIONS.md`](docs/LIMITATIONS.md). To report something new, open an issue:
 [github.com/deedglass/deedglass/issues](https://github.com/deedglass/deedglass/issues).
 
@@ -17,7 +17,6 @@ are in [`docs/LIMITATIONS.md`](docs/LIMITATIONS.md). To report something new, op
 
 | Id | What happens | Who is affected | What to do today |
 |---|---|---|---|
-| KI-014 | There is no public container image yet. | People who deploy with Docker or Kubernetes | Build the image from a checkout: `make web-build docker`. Or use the release binary. |
 | KI-010 | `make demo` runs offline for six of its seven scenes. The Stripe refund scene needs Stripe test mode and Slack (`make demo-live`). | People running the full demo from a checkout | None needed. The scene says it was skipped and why. |
 | KI-008 | Three high npm advisories (`braces`, no fixed release exists) sit in the docs site's build tools. Nothing from them is in the published site or the product (SR-019). | People who build the docs site themselves | None needed. |
 
@@ -46,3 +45,5 @@ These were measured on 0.1.0 and haven't changed since.
   Issue [#11](https://github.com/deedglass/deedglass/issues/11).
 - KI-009: sealing a file (`deedglass deeds seal-file`, `deedglass verify --file`) shipped after
   0.1.0-rc.1.
+- KI-014: the public container image (`ghcr.io/deedglass/deedglass:0.16.0`, `linux/amd64` and `linux/arm64`)
+  shipped with `v0.16.0`.

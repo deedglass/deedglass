@@ -195,16 +195,25 @@ func TestLicenceMetadata(t *testing.T) {
 	}
 }
 
-// ghcrImagePublic is false while ghcr.io/deedglass/deedglass is private (anonymous pulls get 401/403;
-// only the founder can change that). When it is public, set this to true and bring the docker pull
-// lines back to README.md and docs/INSTALL.md.
-const ghcrImagePublic = false
+// ghcrImagePublic is true once ghcr.io/deedglass/deedglass allows anonymous pulls (verified on
+// 0.16.0). When true, README.md, docs/INSTALL.md and guides/production.mdx publish docker pull.
+const ghcrImagePublic = true
 
-// TestNoPrivateImageInstructions: while the image is private, nothing people follow tells them to pull
-// it, and README.md and docs/INSTALL.md say a public image is coming.
+// TestNoPrivateImageInstructions ensures container docs match ghcrImagePublic cleanly.
 func TestNoPrivateImageInstructions(t *testing.T) {
 	if ghcrImagePublic {
-		t.Skip("the image is public")
+		for _, f := range []string{"../README.md", "INSTALL.md", "../docs-site/src/content/docs/guides/production.mdx"} {
+			text := flat(read(t, f))
+			if !strings.Contains(text, "ghcr.io/deedglass/deedglass") {
+				t.Errorf("%s should document ghcr.io/deedglass/deedglass now that the container image is public", f)
+			}
+			for _, stale := range []string{"public container image is coming", "no public image yet", "no public container image yet", "image is private for now"} {
+				if strings.Contains(text, stale) {
+					t.Errorf("%s still says %q after ghcrImagePublic=true", f, stale)
+				}
+			}
+		}
+		return
 	}
 	files := []string{"../README.md", "../AGENTS.md", "../llms-install.md", "../npm/deedglass/README.md", "../scripts/release-notes.sh"}
 	for _, root := range []string{".", "../docs-site/src/content/docs", "../docs-site/src/components", "../integrations", "../.github/ISSUE_TEMPLATE"} {

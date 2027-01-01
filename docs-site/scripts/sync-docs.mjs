@@ -28,6 +28,7 @@ const data = (f) => JSON.parse(readFileSync(join(site, 'src', 'data', f), 'utf8'
 // or repo-only (internal engineering notes nobody outside the repo needs). Nothing is orphaned:
 // check-inventory in scripts/test fails on a docs/*.md file missing from this table.
 export const IMPORTS = {
+  'CHANGELOG.md': 'changelog',
   'docs/INSTALL.md': 'get-started/install-deedglass',
   // 0.15.0: the local app's short tour, linked from the docs home and the install page
   'docs/APP.md': 'get-started/app',
@@ -627,7 +628,7 @@ const GENERATED_SOURCES = [
   [/^security\/limitations(\/|$)/, LIMITS_FILE],
 ];
 function pageDates() {
-  const dates = gitDates(['docs', 'docs-site/src/content/docs', 'docs-site/src/data', 'api/openapi.yaml']);
+  const dates = gitDates(['CHANGELOG.md', 'docs', 'docs-site/src/content/docs', 'docs-site/src/data', 'api/openapi.yaml']);
   const imported = Object.fromEntries(Object.entries({ ...IMPORTS, ...SOURCES }).map(([src, slug]) => [slug, src]));
   const generated = new Set(written);
   const out = {};

@@ -7,7 +7,7 @@ editUrl: false
 For a hospital's IT, security and quality teams reviewing Deedglass before a pilot. Six short pages,
 written to print: architecture and data flow, where data lives, the threat model in summary, answers
 to the usual security questions, the clinical-safety boundary, what it takes to run, and how a pilot
-is measured. True for Deedglass 0.15.0.
+is measured. True for Deedglass 0.16.0.
 
 Print it, or write a copy next to you with `deedglass health pilot --print-review-pack > IT_REVIEW_PACK.md`.
 `deedglass health pilot` also writes it next to its report.
