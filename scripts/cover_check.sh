@@ -132,7 +132,7 @@ echo "== Go -short statement coverage"
 go test -short -count=1 -coverpkg=./internal/...,./pkg/...,./ee/...,./cmd/deedglass/... -coverprofile="$tmp/short.out" ./internal/... ./cmd/deedglass/... ./pkg/... ./ee/... >/dev/null
 summarize_profiles "$SHORT_FLOOR" 1 "$tmp/short.out"
 
-if [ -d sdk/typescript/node_modules/@vitest/coverage-v8 ]; then
+if [ -d sdk/typescript/node_modules/@vitest/coverage-v8 ] && [ -d web/verify/node_modules ]; then
   echo "== web/verify V8 coverage"
   (cd sdk/typescript && npx vitest run --root ../../web/verify --coverage.enabled --coverage.provider=v8 --coverage.include='src/*.ts' --coverage.exclude='src/*.gen.ts' --coverage.reporter=text-summary --coverage.thresholds.statements=85 --coverage.thresholds.lines=90 >/dev/null)
   rm -rf web/verify/coverage
