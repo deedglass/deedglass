@@ -40,7 +40,7 @@ type spec struct {
 // without an id (credentials, memberships) are ordered by their own text, so a tuple moved by an
 // unrelated update cannot reorder the aggregate (the TestOrgIsolation flake, DL-078).
 var acmeRows = []string{"agents", "api_keys", "connectors", "credentials", "policies", "policy_versions",
-	"policy_activations", "actions", "memberships", "orgs"}
+	"policy_activations", "actions", "memberships", "scim_tokens", "orgs"}
 
 func acmeDigest(e *harness.Env, org string) map[string]string {
 	out := map[string]string{}
@@ -109,10 +109,17 @@ func TestOrgIsolation(t *testing.T) {
 	// S50: a watched session (written as the superuser: observe mode is off on the harness's connector).
 	obs := e.CPQuery(`INSERT INTO deedglass.observe_sessions (id, org_id, connector_id, label, opened_by_type)
 	  VALUES ($1, $2, $3, 'fixture', 'system') RETURNING id`, ids.New[ids.ObserveSessionKind]().String(), acme.ID, acme.Conns["postgres"])[0][0]
+	acmeUser := e.CPQuery("SELECT user_id FROM deedglass.memberships WHERE org_id = $1 LIMIT 1", acme.ID)[0][0]
+	acmeSCIMTok := harness.Str(acme.Session.Do("POST", "/v1/scim/tokens", map[string]any{"name": "isolation-acme"}).Map(), "id")
+	globexSCIMSecret := harness.Str(globex.Session.Do("POST", "/v1/scim/tokens", map[string]any{"name": "isolation-globex"}).Map(), "secret")
+	if globexSCIMSecret == "" {
+		t.Fatal("failed to mint globex SCIM token for isolation sweep")
+	}
+	globexSCIM := globex.Admin.WithKey(globexSCIMSecret)
 	dtx := ids.New[ids.DecodedTxKind]().String()
 	bgr := "bgr_" + act
 	acmeIDs := []string{acme.ID, attacker.ID, attacker.KeyID, act, deed, acme.Policy, acme.PolicyV, acme.Conns["orders"], acme.Conns["fs"], member, kid,
-		apr, wh, rpl, anm, sug, obs, bgr}
+		apr, wh, rpl, anm, sug, obs, bgr, acmeUser, acmeSCIMTok}
 	for _, id := range acmeIDs {
 		if id == "" {
 			t.Fatalf("an Acme fixture is missing: %v", acmeIDs)
@@ -169,6 +176,8 @@ func TestOrgIsolation(t *testing.T) {
 		"/v1/observe/sessions/{id}/frames/{dtx}/exclude":        {"id": obs, "dtx": dtx},
 		"/v1/break-glass/{id}":                                  {"id": bgr},
 		"/v1/break-glass/{id}/review":                           {"id": bgr},
+		"/scim/v2/Users/{id}":                                   {"id": acmeUser},
+		"/v1/scim/tokens/{id}":                                  {"id": acmeSCIMTok},
 		"/mcp/{connector}":                                      {"connector": "fs"},
 		"/.well-known/oauth-protected-resource/mcp/{connector}": nil, // public metadata: no org data
 		"/auth/assets/{file}":                                   nil, // public static file
@@ -209,7 +218,7 @@ func TestOrgIsolation(t *testing.T) {
 			if !strings.Contains(p, "{") {
 				if method == "GET" && op.Auth != "public" {
 					lists++
-					for _, c := range clientsFor(op.Auth, agentKey, globex) {
+					for _, c := range clientsFor(op.Auth, agentKey, globexSCIM, globex) {
 						var r harness.Response
 						if p == "/v1/events" {
 							r = c.Peek(p, 2*time.Second) // S24: a stream; read what it sends for a moment
@@ -242,6 +251,13 @@ func TestOrgIsolation(t *testing.T) {
 				if body == nil {
 					body = map[string]any{}
 				}
+			} else if strings.HasPrefix(p, "/scim/") {
+				switch method {
+				case "PATCH":
+					body = map[string]any{"Operations": []map[string]any{{"op": "replace", "path": "displayName", "value": "Probe"}}}
+				case "PUT":
+					body = map[string]any{"displayName": "Probe"}
+				}
 			}
 			// The control: the same request with a fresh id of the same kind that exists nowhere.
 			// Globex must get the same answer for Acme's id as for an id that doesn't exist, so
@@ -252,12 +268,15 @@ func TestOrgIsolation(t *testing.T) {
 				control = strings.ReplaceAll(control, "{"+k+"}", unknownLike(v))
 				sent[v] = true
 			}
-			for _, c := range clientsFor(op.Auth, agentKey, globex) {
+			for _, c := range clientsFor(op.Auth, agentKey, globexSCIM, globex) {
 				r := c.Do(method, path, body)
 				ctl := c.Do(method, control, body)
 				code, ctlCode := r.ErrorCode(), ctl.ErrorCode()
 				if strings.HasPrefix(p, "/mcp/") {
 					code, ctlCode = harness.Str(r.Map(), "error", "data", "code"), harness.Str(ctl.Map(), "error", "data", "code")
+				} else if strings.HasPrefix(p, "/scim/") {
+					code = harness.Str(r.Map(), "status") + ":" + harness.Str(r.Map(), "scimType")
+					ctlCode = harness.Str(ctl.Map(), "status") + ":" + harness.Str(ctl.Map(), "scimType")
 				}
 				switch {
 				case r.Status < 400 || r.Status == 403 || r.Status >= 500:
@@ -322,7 +341,7 @@ func TestOrgIsolation(t *testing.T) {
 }
 
 // clientsFor returns globex's credentials of the kinds the route accepts.
-func clientsFor(auth string, agentKey *harness.Client, g *harness.Org) []*harness.Client {
+func clientsFor(auth string, agentKey, scimClient *harness.Client, g *harness.Org) []*harness.Client {
 	switch auth {
 	case "agent_key":
 		return []*harness.Client{agentKey}
@@ -330,6 +349,8 @@ func clientsFor(auth string, agentKey *harness.Client, g *harness.Org) []*harnes
 		return []*harness.Client{g.Session}
 	case "session_or_key":
 		return []*harness.Client{g.Admin, g.Session}
+	case "scim_token":
+		return []*harness.Client{scimClient}
 	}
 	return nil
 }
