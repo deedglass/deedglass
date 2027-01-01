@@ -278,6 +278,9 @@ policy-test: ## (ci) S12: every starter policy's and every policy pack's cases p
 	$(GO) run ./cmd/deedglass policy test --dir examples/demo/policies --require-coverage --voice
 	$(GO) run ./cmd/deedglass policy test $(foreach d,$(wildcard internal/packs/snapshot/*/pack.yaml),$(dir $(d))$(notdir $(patsubst %/,%,$(dir $(d)))).yaml) --require-coverage --voice
 
+cover-check: ## S07: enforce Go -short unit package floors (>=80% core pure packages, >=64% total -short) and web/verify V8 thresholds (>=85% stmts); pass merged profiles via scripts/cover_check.sh --merge
+	scripts/cover_check.sh --unit
+
 fuzz-policy-short: ## (ci) the same policy and sqlguard fuzz targets, 10 s each (5 s for the tokenizer)
 	$(GO) test ./internal/policy -run '^$$' -fuzz '^FuzzCompile$$' -fuzztime 10s
 	$(GO) test ./internal/policy -run '^$$' -fuzz '^FuzzYAMLReader$$' -fuzztime 10s

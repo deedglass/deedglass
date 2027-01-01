@@ -234,3 +234,96 @@ func TestAssertJurisdiction(t *testing.T) {
 		t.Errorf("expected US route to reject Indian NRCeS profile")
 	}
 }
+
+func TestVerifyCRDAndDTRAndParsers(t *testing.T) {
+	if _, err := VerifyCRDBundle(nil); err == nil {
+		t.Fatal("expected error for nil CRD bundle")
+	}
+	if res, err := VerifyCRDBundle(map[string]any{"resourceType": "Patient"}); err != nil || res.Valid {
+		t.Fatalf("non-Bundle CRD: %+v, %v", res, err)
+	}
+	if res, err := VerifyCRDBundle(map[string]any{"resourceType": "Bundle", "type": "collection"}); err != nil || res.Valid {
+		t.Fatalf("empty CRD bundle: %+v, %v", res, err)
+	}
+	crdValid := map[string]any{
+		"resourceType": "Bundle",
+		"type":         "collection",
+		"entry": []any{
+			map[string]any{"resource": map[string]any{
+				"resourceType": "CoverageEligibilityRequest",
+				"purpose":      []any{"validation"},
+				"patient":      map[string]any{"reference": "Patient/p1"},
+				"insurance":    []any{map[string]any{"coverage": map[string]any{"reference": "Coverage/c1"}}},
+			}},
+			map[string]any{"resource": map[string]any{
+				"resourceType": "Practitioner",
+				"identifier":   []any{map[string]any{"system": NPISystem, "value": "1234567890"}},
+			}},
+		},
+	}
+	if res, err := VerifyCRDBundle(crdValid); err != nil || !res.Valid {
+		t.Fatalf("valid CRD failed: %+v, %v", res, err)
+	}
+	crdBadNPI := map[string]any{
+		"resourceType": "Bundle",
+		"type":         "collection",
+		"entry": []any{
+			map[string]any{"resource": map[string]any{"resourceType": "PractitionerRole", "identifier": []any{map[string]any{"system": "http://hl7.org/fhir/sid/us-npi", "value": "bad"}}}},
+		},
+	}
+	if res, err := VerifyCRDBundle(crdBadNPI); err != nil || res.Valid || res.HasPatient || res.HasCoverage {
+		t.Fatalf("invalid CRD should fail: %+v, %v", res, err)
+	}
+
+	if _, err := VerifyDTRBundle(nil); err == nil {
+		t.Fatal("expected nil DTR bundle error")
+	}
+	if _, err := VerifyDTRQuestionnaireResponse(nil); err == nil {
+		t.Fatal("expected nil DTR QR error")
+	}
+	if res, err := VerifyDTRBundle(map[string]any{"resourceType": "Patient"}); err != nil || res.Valid {
+		t.Fatalf("non-Bundle DTR: %+v, %v", res, err)
+	}
+	if res, err := VerifyDTRBundle(map[string]any{"resourceType": "Bundle", "entry": []any{}}); err != nil || res.Valid {
+		t.Fatalf("empty DTR bundle: %+v, %v", res, err)
+	}
+	dtrQR := map[string]any{
+		"resourceType":  "QuestionnaireResponse",
+		"status":        "completed",
+		"questionnaire": "http://example.org/q/1",
+		"subject":       map[string]any{"reference": "Patient/1"},
+		"item": []any{
+			map[string]any{
+				"answer": []any{map[string]any{"valueString": "yes"}},
+				"item":   []any{map[string]any{"answer": []any{map[string]any{"valueBoolean": true}}}},
+			},
+		},
+	}
+	if res, err := VerifyDTRBundle(dtrQR); err != nil || !res.Valid || !res.RequiresClinicianReview || res.AnswerCount != 2 {
+		t.Fatalf("valid direct QR failed: %+v, %v", res, err)
+	}
+	for _, st := range []string{"in-progress", "entered-in-error", "bad-status"} {
+		qr := map[string]any{"resourceType": "QuestionnaireResponse", "status": st}
+		res, err := VerifyDTRBundle(map[string]any{"resourceType": "Bundle", "entry": []any{map[string]any{"resource": qr}}})
+		if err != nil || res.Valid {
+			t.Fatalf("DTR %s missing required fields accepted: %+v, %v", st, res, err)
+		}
+	}
+	if res, err := VerifyDTRQuestionnaireResponse(map[string]any{
+		"resourceType": "QuestionnaireResponse", "status": "completed", "questionnaire": "urn:q", "subject": map[string]any{"reference": "Patient/1"},
+	}); err != nil || !res.Valid || len(res.Warnings) != 1 {
+		t.Fatalf("empty completed QR warnings = %+v, %v", res, err)
+	}
+	if v, ok := parseAmountFloat("$12.50"); !ok || v != 12.5 {
+		t.Fatalf("parseAmountFloat($12.50) = %v, %v", v, ok)
+	}
+	if v, ok := parseAmountFloat(int64(9)); !ok || v != 9 {
+		t.Fatalf("parseAmountFloat(int64) = %v, %v", v, ok)
+	}
+	if v, ok := parseSequence("42"); !ok || v != 42 {
+		t.Fatalf("parseSequence(42) = %v, %v", v, ok)
+	}
+	if _, ok := parseSequence("nope"); ok {
+		t.Fatal("parseSequence(nope) accepted")
+	}
+}

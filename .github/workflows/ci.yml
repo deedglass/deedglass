@@ -43,6 +43,8 @@ jobs:
         run: go vet ./...
       - name: go test
         run: go test -race -count=1 ./...
+      - name: coverage floor check (S07)
+        run: scripts/cover_check.sh --unit
       - name: ops build (S40, -tags outboundmail; never released)
         run: |
           go vet -tags outboundmail ./...
@@ -144,6 +146,12 @@ jobs:
       - name: vitest with coverage
         working-directory: sdk/typescript
         run: npx vitest run --project unit --coverage
+      - name: browser verifier vitest with coverage (S07)
+        working-directory: sdk/typescript
+        run: |
+          (cd ../../web/verify && npm ci --ignore-scripts --no-audit --no-fund)
+          npx vitest run --root ../../web/verify --coverage.enabled --coverage.provider=v8 --coverage.include='src/*.ts' --coverage.exclude='src/*.gen.ts' --coverage.reporter=text-summary --coverage.thresholds.statements=85 --coverage.thresholds.lines=90
+          rm -rf ../../web/verify/coverage ../../web/verify/node_modules
       - name: build, dependencies, pack golden, publint, attw
         working-directory: sdk/typescript
         run: |
@@ -273,7 +281,13 @@ jobs:
           PSQL: docker exec -i ${{ job.services.postgres.id }} psql
           PGUSER: postgres
           DEEDGLASS_IT_ADMIN_URL: postgres://postgres:deedglass-ci-throwaway@127.0.0.1:5432/postgres?sslmode=disable
+          DEEDGLASS_IT_GOFLAGS: "-coverpkg=./internal/...,./pkg/...,./ee/...,./cmd/deedglass/... -coverprofile=/tmp/cover-it.out"
         run: scripts/integration.sh
+      - name: combined unit + integration Go coverage >= 80% (S07)
+        run: |
+          go test -short -count=1 -coverpkg=./internal/...,./pkg/...,./ee/...,./cmd/deedglass/... -coverprofile=/tmp/cover-short.out ./internal/... ./cmd/deedglass/... ./pkg/... ./ee/... >/dev/null
+          scripts/cover_check.sh --threshold 80.0 --merge /tmp/cover-short.out /tmp/cover-it.out
+          rm -f /tmp/cover-short.out /tmp/cover-it.out
 
   # S18: the V7 attack suite against a real serve process and a real PostgreSQL 18.6. The page
   # check runs first (the committed docs/ATTACK_SUITE.md must match the committed results); the

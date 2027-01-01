@@ -5,6 +5,22 @@ Every notable change to Deedglass, newest first. The format follows
 [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html). Release notes are generated from
 this file by `scripts/release-notes.sh`.
 
+## [0.17.0] - 2027-01-01
+
+Release `0.17.0` strengthens CLI diagnostics, policy guardrails, developer onboarding docs, and automated test coverage gates ahead of `v1.0.0`.
+
+### Added
+
+- **CI & Local Coverage Enforcement (`S07`)**: Added `scripts/cover_check.sh` and `make cover-check` to deduplicate `-coverpkg` statement coverage profiles across packages, enforce `>= 80%` combined Go statement coverage (`unit + integration`) in `integration-pg18`, enforce `>= 80%` statement floors across core non-DB Go packages (`ids`, `config`, `deed`, `deed/archive`, `policy`, `sqlguard`, `orderedjson`, `connector/fhir/pas`, `scan`, `learn`, `httpx`), and enforce `>= 85%` statement / `>= 90%` line V8 coverage on `web/verify` alongside `sdk-ts` (`>= 90%`) and `sdk-python` (`>= 90%`).
+- **Doctor, Play & Agent Script Ergonomics (`S03`)**: Added open-file limit (`limits.open_files`) and active `observe` session checks (`observe.sessions`) to `deedglass doctor`, `deedglass play --print-policy` with offline policy evaluation hints, `deedglass agent-script --step` elapsed timing, and `--paper letter` support on `deedglass report` (`#12`, `#17`, `#18`, `#19`, `#20`).
+- **Catalog, Policy & Governance Docs (`S01`, `S04`, `S05`)**: Added the `mongodb` MCP server entry to `deedglass scan` (`#14`), explicit `TRUNCATE` starter policy cases (`#16`), `ROADMAP.md` (`#21` -> `/roadmap/`), `docs/VERSIONING.md` (`/versioning/`), the `/changelog/` docs route, and OpenSSF Best Practices badge (`passing`) plus updated OpenSSF Scorecard badge (`8.4/10`).
+- **Expanded Unit Coverage (`S07`)**: Added unit tests covering `internal/orderedjson`, `internal/phimode`, `internal/securitypackapi`, `internal/weeklyapi`, `ee/agency`, `internal/connector/fhir/{pas,nhcx}`, `internal/localapi`, `internal/corpus`, `internal/deed/stamp`, and `web/verify` entry/key-fetch wrappers.
+
+### Fixed
+
+- **CLI Exit & Flag Consistency (`S04`)**: Resolved CLI exit-code, empty-input, and flag validation issues (`F8`, `F9`, `F11`, `F12`, `F14`, `F16`), updated the `typeorm` CLI docs URL in `internal/scan/catalog.yaml`, migrated `acme.com` test fixtures to reserved `acme.test` (`#13`), and fixed `GOCOVERDIR` propagation in `guardshell_plugin_test.go`.
+- **Security & Alert Hygiene (`S02`)**: Resolved reported GitHub CodeQL and Dependabot alerts on `main`.
+
 ## [0.16.0] - 2026-12-25
 
 Release `0.16.0` consolidates two months of witness engineering, enterprise identity and clinical workflow hardening, Connect v1, security fixes, and performance improvements since `v0.15.0` (including the previously unreleased `0.15.1` Connect v1 work).

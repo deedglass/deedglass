@@ -195,4 +195,23 @@ func TestInstallRefusals(t *testing.T) {
 	if a2 := (&API{Dir: a.Dir, Run: a.Run}); func() bool { x := Item{ID: Cursor}; a2.install(&x); return x.Install != nil }() {
 		t.Fatal("no home: no install")
 	}
+	noHome := &API{Dir: a.Dir}
+	if c := code(t, post(noHome.installConnect, Cursor, "install")); c != string(httpx.CodeValidationFailed) {
+		t.Errorf("install without home: %s", c)
+	}
+	if c := code(t, post(noHome.undoConnect, Cursor, "undo")); c != string(httpx.CodeValidationFailed) {
+		t.Errorf("undo without home: %s", c)
+	}
+	if c := code(t, post(a.undoConnect, "nope", "undo")); c != string(httpx.CodeNotFound) {
+		t.Errorf("undo unknown id: %s", c)
+	}
+	if c := code(t, post(a.undoConnect, Cursor, "undo")); c != string(httpx.CodeAuthenticationRequired) {
+		t.Errorf("undo no principal: %s", c)
+	}
+	if compact(map[string]any{"x": "<"}) != `{"x":"<"}` || !strings.HasPrefix(shellQuote("a'b"), "'") {
+		t.Fatal("format helpers mismatch")
+	}
+	if a.now().IsZero() {
+		t.Fatal("now zero")
+	}
 }

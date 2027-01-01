@@ -72,11 +72,12 @@ You need Go 1.27, Docker, and Node 24 for the Console and the docs site.
 make dev            # Postgres 18.6 + migrate + serve on 127.0.0.1:8080
 make build          # bin/deedglass
 make ci             # fmt, tidy, vet, race tests, test vectors, banned words, no-cgo build
+make cover-check    # Go unit coverage floors + web/verify V8 thresholds (CI integration-pg18 enforces >= 80% combined Go coverage)
 make integration    # the integration tests on a throwaway Postgres 18
 make help           # every target
 ```
 
-`make ci` must be green before you open a pull request. CI runs the same checks.
+`make ci` must be green before you open a pull request. CI runs the same checks, plus combined Go statement coverage (`>= 80%` across unit + integration suites) alongside the TypeScript (`>= 90%`), Python (`>= 90%`), and browser verifier (`>= 85%` statements) coverage gates.
 
 ## What a change needs
 
