@@ -258,6 +258,7 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 				Err:  fmt.Errorf("Hospital OIDC SSO config invalid: %w", err),
 				Next: "Check the JSON file or DEEDGLASS_SSO_CONFIG environment variable."}
 		}
+		ssoOpts.SCIMActiveCheck = people.IsLoginAllowedByEmail
 		ssoSvc, err = console.NewSSOService(*ssoOpts)
 		if err != nil {
 			return &ExitError{Code: ExitFailure, ErrCode: "sso_init_failed",
@@ -296,9 +297,10 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 			},
 		}
 		ssoOpts := &console.SSOOptions{
-			Providers:      []console.ProviderConfig{pConfig},
-			MockIdPEnabled: serveFlagValues.ssoMock,
-			Logger:         log,
+			Providers:       []console.ProviderConfig{pConfig},
+			MockIdPEnabled:  serveFlagValues.ssoMock,
+			SCIMActiveCheck: people.IsLoginAllowedByEmail,
+			Logger:          log,
 		}
 		if envSecret := os.Getenv("DEEDGLASS_SSO_STATE_SECRET"); envSecret != "" {
 			ssoOpts.StateSecret = []byte(envSecret)
@@ -320,6 +322,7 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 				Next: "Check DEEDGLASS_OIDC_* environment variables."}
 		}
 		if ssoOpts != nil {
+			ssoOpts.SCIMActiveCheck = people.IsLoginAllowedByEmail
 			ssoSvc, err = console.NewSSOService(*ssoOpts)
 			if err != nil {
 				return &ExitError{Code: ExitFailure, ErrCode: "sso_init_failed",
@@ -517,7 +520,7 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 	}
 	api := httpx.New(httpx.Options{
 		Logger: log, Prod: prod, BaseURL: cfg.BaseURL, TrustedProxies: cfg.TrustedProxies,
-		AllowedHosts: allowedHosts, Idempotency: idemStore{db}, Sessions: people, Keys: keys,
+		AllowedHosts: allowedHosts, Idempotency: idemStore{db}, Sessions: people, Keys: keys, SCIM: people,
 	})
 	api.Metrics().Collect(policyMetrics(pol.reg))
 	api.Metrics().Collect(gp.Metrics().Collect)
@@ -667,6 +670,7 @@ func serveRoutes(api *httpx.Server, db *store.DB, ms []migrate.Migration, sk *se
 	}
 	routes = append(routes, people.Routes()...)
 	routes = append(routes, people.AgentRoutes()...)
+	routes = append(routes, people.SCIMRoutes()...)
 	// S09: intent keys, the conformance check, and MCP authorization readiness.
 	routes = append(routes, people.IntentRoutes(identity.NewIntents(db, keys, nil))...)
 	base, err := url.Parse(issuer)

@@ -217,6 +217,33 @@ func elsewhere() []Route {
 	bgClose.Idempotency = IdemOptional
 	bgClose.Extension = "ADR-105"
 	out = append(out, bgGetList, bgGetDigest, bgGetItem, bgClose)
+	// ADR-121 (S08): SCIM 2.0 discovery, Users provisioning, and SCIM token management.
+	scimGet := func(p, id string) Route {
+		return Route{Method: "GET", Pattern: p, OperationID: id, Auth: SCIMToken, Extension: "ADR-121", Handler: stub}
+	}
+	scimW := func(m, p, id string, idem Idem) Route {
+		return Route{Method: m, Pattern: p, OperationID: id, Auth: SCIMToken, Idempotency: idem, BodyType: BodySCIM, Extension: "ADR-121", Handler: stub}
+	}
+	tokCreate := adm("POST", "/v1/scim/tokens", "createSCIMToken", RoleAdmin)
+	tokCreate.Idempotency = IdemOptional
+	tokCreate.Sensitive = true
+	tokCreate.Extension = "ADR-121"
+	tokList := adm("GET", "/v1/scim/tokens", "listSCIMTokens", RoleAdmin)
+	tokList.Extension = "ADR-121"
+	tokRevoke := adm("DELETE", "/v1/scim/tokens/{id}", "revokeSCIMToken", RoleAdmin)
+	tokRevoke.Extension = "ADR-121"
+	out = append(out,
+		scimGet("/scim/v2/ServiceProviderConfig", "getSCIMServiceProviderConfig"),
+		scimGet("/scim/v2/ResourceTypes", "listSCIMResourceTypes"),
+		scimGet("/scim/v2/Schemas", "listSCIMSchemas"),
+		scimGet("/scim/v2/Users", "listSCIMUsers"),
+		scimW("POST", "/scim/v2/Users", "createSCIMUser", IdemNever),
+		scimGet("/scim/v2/Users/{id}", "getSCIMUser"),
+		scimW("PUT", "/scim/v2/Users/{id}", "replaceSCIMUser", 0),
+		scimW("PATCH", "/scim/v2/Users/{id}", "patchSCIMUser", 0),
+		Route{Method: "DELETE", Pattern: "/scim/v2/Users/{id}", OperationID: "deleteSCIMUser", Auth: SCIMToken, Extension: "ADR-121", Handler: stub},
+		tokList, tokCreate, tokRevoke,
+	)
 	return out
 }
 

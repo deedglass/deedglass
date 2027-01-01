@@ -1,6 +1,6 @@
 exit 0
 --- stdout
-◐ Migrating deedglass on 127.0.0.1:55432 as deedglass_migrator · 33 pending
+◐ Migrating deedglass on 127.0.0.1:55432 as deedglass_migrator · 34 pending
 ✓ 0001 foundation          14 ms
 ✓ 0002 identity            38 ms
 ✓ 0003 policy              21 ms
@@ -34,5 +34,6 @@ exit 0
 ✓ 0031 phi_mode            11 ms
 ✓ 0032 version_bound_l2    11 ms
 ✓ 0033 seal_keys_v2        11 ms
-✓ Schema at 0033 · 33 applied in 0.47 s
+✓ 0034 scim_provisioning   11 ms
+✓ Schema at 0034 · 34 applied in 0.48 s
 --- stderr

@@ -31,6 +31,7 @@ type Options struct {
 	AllowedHosts   []string             // optional Host allowlist (e.g. loopback hosts against DNS rebinding)
 	Keys           KeyAuthenticator     // S08
 	Sessions       SessionAuthenticator // S07
+	SCIM           SCIMAuthenticator    // S08 / ADR-121
 	Idempotency    IdemStore            // default: an in-memory store (tests and dev)
 	Metrics        *Metrics             // default: a new registry
 	Now            func() time.Time     // default time.Now
@@ -266,7 +267,8 @@ func checkContentType(ct, want string) error {
 		return fail
 	}
 	mt, params, err := mime.ParseMediaType(ct)
-	if err != nil || mt != want {
+	okType := mt == want || (want == BodySCIM && mt == BodyJSON)
+	if err != nil || !okType {
 		return fail
 	}
 	for k, v := range params {
@@ -290,6 +292,27 @@ func (s *Server) authenticate(rt Route, r *http.Request, ri *reqInfo) error {
 		return nil
 	}
 	bearer, hasBearer, badScheme := bearerToken(r)
+	if rt.Auth == SCIMToken {
+		if badScheme || !hasBearer || s.o.SCIM == nil {
+			return E(CodeAuthenticationRequired, WithHeader("WWW-Authenticate", `Bearer realm="deedglass"`))
+		}
+		p, err := s.o.SCIM.AuthenticateSCIM(r.Context(), bearer)
+		if err != nil {
+			if e := AsError(err); e != nil && e.Status == http.StatusUnauthorized {
+				return withChallenge(e)
+			}
+			return err
+		}
+		if p.Kind != KindSCIMToken || p.OrgID.IsZero() {
+			return s.internal(r, errors.New("httpx: the SCIM authenticator returned an invalid principal"))
+		}
+		if p.OrgStopped {
+			return ErrOrgStopped(p.OrgName)
+		}
+		ri.principal = &p
+		ri.orgID = p.OrgID.String()
+		return nil
+	}
 	keyOK := rt.Auth == AgentKey || rt.Auth == SessionOrKey
 	sessOK := rt.Auth == Session || rt.Auth == SessionOrKey
 	required := func() error {

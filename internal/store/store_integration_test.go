@@ -35,6 +35,7 @@ var (
 		"agents": "SIu", "api_keys": "SIu", "intent_nonces": "SID", "policies": "SIU", "policy_versions": "SI",
 		"policy_activations": "SIu", "usage_counters": "SIUD", "connectors": "SIu", "credentials": "SIUD",
 		"actions": "SIu", "action_events": "SI", "approvals": "SIU", "approval_tokens": "SIUD", "approval_votes": "SI", "undo_plans": "SIu", "observe_sessions": "SIu", "observe_frames": "SIu",
+		"scim_tokens": "SIU", "scim_groups": "SIUD", "scim_group_members": "SID",
 		"idempotency_keys": "SIUD", "seal_keys": "SIu", "deeds": "SI", "admin_events": "SI",
 		"witness_jobs": "SIUD", "decoded_txs": "SI", "decoder_slots": "SIUD", "suggestions": "SIU",
 		"anomalies": "SIU", "replay_jobs": "SIU", "learn_runs": "SIUD", "webhooks": "SIUD", "webhook_deliveries": "SIUD",
@@ -70,8 +71,8 @@ func TestSchemaShape(t *testing.T) {
 	e := storetest.New(t, storetest.Options{})
 	c := e.Admin(t)
 	all := tables(t, c, `SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'deedglass' AND c.relkind = 'r'`)
-	if len(all) != 39 {
-		t.Fatalf("%d tables, want 39 (30 from contract §4 + idempotency_keys + schema_migrations + S22's approval_votes + S23's undo_plans + S27's learn_runs + S29's notification_messages and inbound_replay + S50's observe_sessions and observe_frames): %v", len(all), all)
+	if len(all) != 42 {
+		t.Fatalf("%d tables, want 42 (30 from contract §4 + idempotency_keys + schema_migrations + S22's approval_votes + S23's undo_plans + S27's learn_runs + S29's notification_messages and inbound_replay + S50's observe_sessions and observe_frames + S08's scim_tokens, scim_groups and scim_group_members): %v", len(all), all)
 	}
 	for _, tbl := range all {
 		if _, ok := grants[tbl]; !ok {
@@ -242,8 +243,8 @@ func TestRLSMatrix(t *testing.T) {
 		insertB[r.Table] = r
 	}
 	ot := orgTables(t, e)
-	if len(ot) != 34 { // S29: notification_messages, inbound_replay; S50: observe_sessions, observe_frames
-		t.Fatalf("%d org tables, want 34: %v", len(ot), ot)
+	if len(ot) != 37 { // S29: notification_messages, inbound_replay; S50: observe_sessions, observe_frames; S08: scim_tokens, scim_groups, scim_group_members
+		t.Fatalf("%d org tables, want 37: %v", len(ot), ot)
 	}
 	checked := 0
 	for _, tbl := range ot {

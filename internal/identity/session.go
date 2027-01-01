@@ -153,13 +153,14 @@ func (s *Service) AuthenticateSession(ctx context.Context, r *http.Request) (Pri
 	touch := ses.LastSeenAt == nil || now.Sub(*ses.LastSeenAt) >= TouchEvery
 	read := func(ctx context.Context, tx pgx.Tx) error {
 		var role, mstatus, ostatus, ustatus string
-		err := tx.QueryRow(ctx, `SELECT m.id, m.role, m.status, o.name, o.status, o.api_version, u.status
+		var scimActive bool
+		err := tx.QueryRow(ctx, `SELECT m.id, m.role, m.status, m.scim_active, o.name, o.status, o.api_version, u.status
 		    FROM deedglass.memberships AS m
 		    JOIN deedglass.orgs AS o ON o.id = m.org_id
 		    JOIN deedglass.users AS u ON u.id = m.user_id
 		    WHERE m.org_id = $1 AND m.user_id = $2`, ses.OrgID, ses.UserID).
-			Scan(&p.MembershipID, &role, &mstatus, &p.OrgName, &ostatus, &p.APIVersion, &ustatus)
-		if errors.Is(err, pgx.ErrNoRows) || (err == nil && (mstatus != "active" || ostatus != "active" || ustatus == "disabled")) {
+			Scan(&p.MembershipID, &role, &mstatus, &scimActive, &p.OrgName, &ostatus, &p.APIVersion, &ustatus)
+		if errors.Is(err, pgx.ErrNoRows) || (err == nil && (mstatus != "active" || !scimActive || ostatus != "active" || ustatus == "disabled")) {
 			return errAccessEnded
 		}
 		if err != nil {

@@ -131,6 +131,15 @@ const (
 	// off_request_deed).
 	AdminLockdownOffRequested = "lockdown.off_requested"
 	AdminLockdownAcknowledged = "lockdown.acknowledged"
+
+	// S08 (ADR-121): SCIM 2.0 provisioning. Actor for /scim/v2/* mutations is {system, scim}
+	// or {user, usr_…} for /v1/scim/tokens management; data carries ids and opaque digests only,
+	// never email addresses or raw SCIM bearer tokens.
+	AdminSCIMTokenCreated      = "scim.token_created"
+	AdminSCIMTokenRevoked      = "scim.token_revoked"
+	AdminSCIMUserProvisioned   = "scim.user_provisioned"
+	AdminSCIMUserUpdated       = "scim.user_updated"
+	AdminSCIMUserDeprovisioned = "scim.user_deprovisioned"
 )
 
 // AdminActions lists every admin action this build records. Tests check each name against the
@@ -153,6 +162,7 @@ var AdminActions = []string{
 	AdminFileSealed,
 	AdminObserveSessionSealed, AdminObserveFrameExcluded,
 	AdminLockdownOffRequested, AdminLockdownAcknowledged,
+	AdminSCIMTokenCreated, AdminSCIMTokenRevoked, AdminSCIMUserProvisioned, AdminSCIMUserUpdated, AdminSCIMUserDeprovisioned,
 }
 
 // AdminEventActions are admin events recorded without a deed (AppendAdminEvent): security events

@@ -130,7 +130,7 @@ func TestContractCatalog(t *testing.T) {
 }
 
 func TestAuthNames(t *testing.T) {
-	for _, a := range []Auth{Public, Session, AgentKey, SessionOrKey} {
+	for _, a := range []Auth{Public, Session, AgentKey, SessionOrKey, SCIMToken} {
 		if b, ok := ParseAuth(a.String()); !ok || b != a {
 			t.Errorf("%v round trip", a)
 		}

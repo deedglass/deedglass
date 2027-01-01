@@ -289,20 +289,21 @@ func (s *Service) Preview(ctx context.Context, raw, ip string) (Preview, error) 
 	pv := Preview{Object: "login_preview", Purpose: t.Purpose, Org: PreviewOrg{ID: t.OrgID.String()}, ExpiresAt: httpx.Time(t.ExpiresAt)}
 	err = s.db.OrgReadTx(ctx, t.OrgID, func(ctx context.Context, tx pgx.Tx) error {
 		var mstatus, ostatus string
+		var scimActive bool
 		var invBy *ids.UserID
-		err := tx.QueryRow(ctx, `SELECT u.email, o.name, o.status, m.role, m.status, m.invited_by
+		err := tx.QueryRow(ctx, `SELECT u.email, o.name, o.status, m.role, m.status, m.scim_active, m.invited_by
 		    FROM deedglass.memberships AS m
 		    JOIN deedglass.users AS u ON u.id = m.user_id
 		    JOIN deedglass.orgs AS o ON o.id = m.org_id
 		    WHERE m.org_id = $1 AND m.user_id = $2`, t.OrgID, t.UserID).
-			Scan(&pv.Email, &pv.Org.Name, &ostatus, &pv.Role, &mstatus, &invBy)
+			Scan(&pv.Email, &pv.Org.Name, &ostatus, &pv.Role, &mstatus, &scimActive, &invBy)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return s.linkInvalid()
 		}
 		if err != nil {
 			return err
 		}
-		if ostatus != "active" || !purposeFits(t.Purpose, mstatus) {
+		if ostatus != "active" || !scimActive || !purposeFits(t.Purpose, mstatus) {
 			return s.linkInvalid()
 		}
 		if t.Purpose == PurposeInvite && invBy != nil {

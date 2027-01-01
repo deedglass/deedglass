@@ -97,6 +97,8 @@ tags:
       on all of them, reads included.
   - name: MCP
     description: "MCP authorization readiness: OAuth protected-resource metadata (RFC 9728) and the /mcp endpoints."
+  - name: SCIM
+    description: "Enterprise SCIM 2.0 provisioning (RFC 7643/7644) and org-scoped SCIM bearer token management (ADR-121)."
 paths:
   /v1/health:
     get:
@@ -6553,6 +6555,260 @@ paths:
                   doc_url: https://docs.deedglass.com/errors/validation_failed
         default:
           $ref: "#/components/responses/Error"
+  /scim/v2/ServiceProviderConfig:
+    get:
+      operationId: getSCIMServiceProviderConfig
+      summary: Read SCIM 2.0 service provider capabilities
+      description: RFC 7643 Section 5 discovery document describing supported SCIM capabilities. Requires an org-scoped SCIM bearer token.
+      tags: [SCIM]
+      security: [{bearerAuth: []}]
+      x-deedglass-auth: scim_token
+      x-deedglass-since: "2026-10-01"
+      responses:
+        "200":
+          description: ServiceProviderConfig payload.
+          content:
+            application/scim+json:
+              schema:
+                type: object
+        default:
+          $ref: "#/components/responses/Error"
+  /scim/v2/ResourceTypes:
+    get:
+      operationId: listSCIMResourceTypes
+      summary: List supported SCIM 2.0 resource types
+      description: RFC 7643 Section 6 discovery list naming supported SCIM resources. Requires an org-scoped SCIM bearer token.
+      tags: [SCIM]
+      security: [{bearerAuth: []}]
+      x-deedglass-auth: scim_token
+      x-deedglass-since: "2026-10-01"
+      responses:
+        "200":
+          description: SCIM ResourceTypes list response.
+          content:
+            application/scim+json:
+              schema:
+                $ref: "#/components/schemas/SCIMListResponse"
+        default:
+          $ref: "#/components/responses/Error"
+  /scim/v2/Schemas:
+    get:
+      operationId: listSCIMSchemas
+      summary: List supported SCIM 2.0 schemas
+      description: RFC 7643 Section 7 schema discovery document. Requires an org-scoped SCIM bearer token.
+      tags: [SCIM]
+      security: [{bearerAuth: []}]
+      x-deedglass-auth: scim_token
+      x-deedglass-since: "2026-10-01"
+      responses:
+        "200":
+          description: SCIM Schemas list response.
+          content:
+            application/scim+json:
+              schema:
+                $ref: "#/components/schemas/SCIMListResponse"
+        default:
+          $ref: "#/components/responses/Error"
+  /scim/v2/Users:
+    get:
+      operationId: listSCIMUsers
+      summary: List or filter provisioned users in the org
+      description: Supports strict equality filters `userName eq "..."` and `externalId eq "..."` plus `startIndex` / `count` pagination (clamped to 100).
+      tags: [SCIM]
+      security: [{bearerAuth: []}]
+      x-deedglass-auth: scim_token
+      x-deedglass-since: "2026-10-01"
+      parameters:
+        - {name: filter, in: query, required: false, schema: {type: string, maxLength: 512}}
+        - {name: startIndex, in: query, required: false, schema: {type: integer, minimum: 1}}
+        - {name: count, in: query, required: false, schema: {type: integer, minimum: 0, maximum: 100}}
+      responses:
+        "200":
+          description: SCIM ListResponse of User objects.
+          content:
+            application/scim+json:
+              schema:
+                $ref: "#/components/schemas/SCIMListResponse"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createSCIMUser
+      summary: Provision a user into the organization
+      description: Provisions a user at `viewer` tier and seals `scim.user_provisioned`. Rejects duplicate `userName` or `externalId` with 409 uniqueness.
+      tags: [SCIM]
+      security: [{bearerAuth: []}]
+      x-deedglass-auth: scim_token
+      x-deedglass-since: "2026-10-01"
+      requestBody:
+        required: true
+        content:
+          application/scim+json:
+            schema:
+              $ref: "#/components/schemas/SCIMUser"
+      responses:
+        "201":
+          description: Provisioned SCIM User.
+          content:
+            application/scim+json:
+              schema:
+                $ref: "#/components/schemas/SCIMUser"
+        default:
+          $ref: "#/components/responses/Error"
+  /scim/v2/Users/{id}:
+    get:
+      operationId: getSCIMUser
+      summary: Get one SCIM-provisioned user
+      description: Returns the SCIM User for `id` in this org, or 404.
+      tags: [SCIM]
+      security: [{bearerAuth: []}]
+      x-deedglass-auth: scim_token
+      x-deedglass-since: "2026-10-01"
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: SCIM User resource.
+          content:
+            application/scim+json:
+              schema:
+                $ref: "#/components/schemas/SCIMUser"
+        default:
+          $ref: "#/components/responses/Error"
+    put:
+      operationId: replaceSCIMUser
+      summary: Replace SCIM user attributes
+      description: Updates displayName, externalId, and active status. Setting active=false deletes active sessions and seals `scim.user_deprovisioned`.
+      tags: [SCIM]
+      security: [{bearerAuth: []}]
+      x-deedglass-auth: scim_token
+      x-deedglass-since: "2026-10-01"
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/scim+json:
+            schema:
+              $ref: "#/components/schemas/SCIMUser"
+      responses:
+        "200":
+          description: Updated SCIM User.
+          content:
+            application/scim+json:
+              schema:
+                $ref: "#/components/schemas/SCIMUser"
+        default:
+          $ref: "#/components/responses/Error"
+    patch:
+      operationId: patchSCIMUser
+      summary: Patch SCIM user attributes or active status
+      description: Applies RFC 7644 PatchOp Operations. Deactivating sets `scim_active = false`, deletes sessions, evicts replica caches via NOTIFY, and seals `scim.user_deprovisioned`.
+      tags: [SCIM]
+      security: [{bearerAuth: []}]
+      x-deedglass-auth: scim_token
+      x-deedglass-since: "2026-10-01"
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/scim+json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: Patched SCIM User.
+          content:
+            application/scim+json:
+              schema:
+                $ref: "#/components/schemas/SCIMUser"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteSCIMUser
+      summary: Deprovision a user from the organization
+      description: Removes membership access, deletes active Console sessions, notifies replicas, and seals `scim.user_deprovisioned`.
+      tags: [SCIM]
+      security: [{bearerAuth: []}]
+      x-deedglass-auth: scim_token
+      x-deedglass-since: "2026-10-01"
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "204":
+          description: User deprovisioned.
+        default:
+          $ref: "#/components/responses/Error"
+  /v1/scim/tokens:
+    get:
+      operationId: listSCIMTokens
+      summary: List SCIM provisioning bearer tokens
+      description: Returns metadata for the organization's SCIM bearer tokens (admins and owners only; secrets never returned).
+      tags: [SCIM]
+      security: [{bearerAuth: []}, {sessionCookie: []}]
+      x-deedglass-auth: session_or_key
+      x-deedglass-since: "2026-10-01"
+      parameters:
+        - $ref: "#/components/parameters/DeedglassVersion"
+      responses:
+        "200":
+          description: List of SCIM provisioning tokens.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SCIMTokenList"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createSCIMToken
+      summary: Create a SCIM provisioning bearer token
+      description: Mints an org-scoped `dgs_scim_…` bearer token (secret shown once) and seals `scim.token_created`.
+      tags: [SCIM]
+      security: [{bearerAuth: []}, {sessionCookie: []}]
+      x-deedglass-auth: session_or_key
+      x-deedglass-since: "2026-10-01"
+      parameters:
+        - $ref: "#/components/parameters/DeedglassVersion"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                name: {type: string, minLength: 1, maxLength: 80}
+      responses:
+        "201":
+          description: Newly minted SCIM token with one-time secret.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SCIMToken"
+        default:
+          $ref: "#/components/responses/Error"
+  /v1/scim/tokens/{id}:
+    delete:
+      operationId: revokeSCIMToken
+      summary: Revoke a SCIM provisioning bearer token
+      description: Revokes a SCIM provisioning token immediately across instances via Postgres NOTIFY and seals `scim.token_revoked`.
+      tags: [SCIM]
+      security: [{bearerAuth: []}, {sessionCookie: []}]
+      x-deedglass-auth: session_or_key
+      x-deedglass-since: "2026-10-01"
+      parameters:
+        - $ref: "#/components/parameters/DeedglassVersion"
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: Revoked SCIM token metadata.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SCIMToken"
+        default:
+          $ref: "#/components/responses/Error"
 components:
   securitySchemes:
     bearerAuth:
@@ -10780,3 +11036,42 @@ components:
         llm_monthly_cap_cents: {type: integer, minimum: 0, maximum: 10000}
         digest: {type: object, additionalProperties: false, required: [recipients], properties: {recipients: {type: string, enum: [owners, admins, "off"]}}}
         reason: {type: string, minLength: 3, maxLength: 280, description: One line, 3 to 280 characters. It goes into the deed.}
+    SCIMToken:
+      type: object
+      required: [object, id, name, prefix, created_at]
+      properties:
+        object: {type: string, enum: [scim_token]}
+        id: {type: string}
+        name: {type: string}
+        prefix: {type: string}
+        secret: {type: string}
+        last_used_at: {type: [string, "null"]}
+        revoked_at: {type: [string, "null"]}
+        created_at: {type: string}
+        deed: {type: string}
+    SCIMTokenList:
+      type: object
+      required: [object, data]
+      properties:
+        object: {type: string, enum: [list]}
+        data: {type: array, items: {$ref: "#/components/schemas/SCIMToken"}}
+    SCIMUser:
+      type: object
+      required: [schemas, id, userName, active, meta]
+      properties:
+        schemas: {type: array, items: {type: string}}
+        id: {type: string}
+        externalId: {type: string}
+        userName: {type: string}
+        displayName: {type: string}
+        active: {type: boolean}
+        meta: {type: object}
+    SCIMListResponse:
+      type: object
+      required: [schemas, totalResults, itemsPerPage, startIndex, Resources]
+      properties:
+        schemas: {type: array, items: {type: string}}
+        totalResults: {type: integer}
+        itemsPerPage: {type: integer}
+        startIndex: {type: integer}
+        Resources: {type: array, items: {type: object}}

@@ -47,9 +47,10 @@ func (s *Service) completeSignIn(ctx context.Context, tx pgx.Tx, org ids.OrgID, 
 		}
 	}
 	var mstatus, ostatus string
-	err := tx.QueryRow(ctx, `SELECT m.status, o.status FROM deedglass.memberships AS m JOIN deedglass.orgs AS o ON o.id = m.org_id
-	    WHERE m.org_id = $1 AND m.user_id = $2`, org, user).Scan(&mstatus, &ostatus)
-	if errors.Is(err, pgx.ErrNoRows) || (err == nil && (mstatus != "active" || ostatus != "active")) {
+	var scimActive bool
+	err := tx.QueryRow(ctx, `SELECT m.status, m.scim_active, o.status FROM deedglass.memberships AS m JOIN deedglass.orgs AS o ON o.id = m.org_id
+	    WHERE m.org_id = $1 AND m.user_id = $2`, org, user).Scan(&mstatus, &scimActive, &ostatus)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && (mstatus != "active" || !scimActive || ostatus != "active")) {
 		return SignedIn{}, s.linkInvalid()
 	}
 	if err != nil {
@@ -146,7 +147,7 @@ func lockOrg(ctx context.Context, tx pgx.Tx, org ids.OrgID) (string, error) {
 
 func activeOwners(ctx context.Context, tx pgx.Tx) (int, error) {
 	var n int
-	err := tx.QueryRow(ctx, `SELECT pg_catalog.count(*)::integer FROM deedglass.memberships WHERE role = 'owner' AND status = 'active'`).Scan(&n)
+	err := tx.QueryRow(ctx, `SELECT pg_catalog.count(*)::integer FROM deedglass.memberships WHERE role = 'owner' AND status = 'active' AND scim_active`).Scan(&n)
 	return n, err
 }
 

@@ -34,5 +34,6 @@ VERSION  NAME                STATE    APPLIED               CHECKSUM
 0031     phi_mode            [33mpending[0m  —                     sha256:6651…54b7
 0032     version_bound_l2    [33mpending[0m  —                     sha256:69d1…5a23
 0033     seal_keys_v2        [33mpending[0m  —                     sha256:8cf6…1dbc
-[31m✕[0m 8 applied · 24 pending · 1 doesn't match this build. Run deedglass migrate verify for details.
+0034     scim_provisioning   [33mpending[0m  —                     sha256:0ce9…af6f
+[31m✕[0m 8 applied · 25 pending · 1 doesn't match this build. Run deedglass migrate verify for details.
 --- stderr

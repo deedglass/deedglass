@@ -50,19 +50,30 @@ type OrgEntry struct {
 	StoppedAt  time.Time // zero: not stopped
 }
 
+// SCIMTokenEntry caches a SCIM provisioning token by its 8-char prefix (S08).
+type SCIMTokenEntry struct {
+	TokenID   ids.SCIMTokenID
+	OrgID     ids.OrgID
+	Prefix    string
+	TokenHash [32]byte
+	RevokedAt time.Time // zero: active
+}
+
 // Cache sizes and the hygiene TTL.
 const (
 	keyCacheSize   = 10_000
 	agentCacheSize = 10_000
 	orgCacheSize   = 1_000
+	scimCacheSize  = 2_000
 	cacheTTL       = 60 * time.Second
 )
 
-// Cache holds the three LRUs, the epoch and the bypass flag.
+// Cache holds the LRUs, the epoch and the bypass flag.
 type Cache struct {
 	keys   *lru[string, KeyEntry] // by prefix
 	agents *lru[ids.AgentID, AgentEntry]
 	orgs   *lru[ids.OrgID, OrgEntry]
+	scims  *lru[string, SCIMTokenEntry] // by SCIM prefix
 
 	// mu orders writes: a guarded Put checks the epoch and bypass under it, and an invalidation
 	// bumps the epoch and evicts under it, so no Put can slip between the two.
@@ -84,6 +95,7 @@ func NewCache(now func() time.Time) *Cache {
 		keys:   newLRU[string, KeyEntry](keyCacheSize, cacheTTL, now),
 		agents: newLRU[ids.AgentID, AgentEntry](agentCacheSize, cacheTTL, now),
 		orgs:   newLRU[ids.OrgID, OrgEntry](orgCacheSize, cacheTTL, now),
+		scims:  newLRU[string, SCIMTokenEntry](scimCacheSize, cacheTTL, now),
 	}
 	c.bypass.Store(true)
 	return c
@@ -123,6 +135,7 @@ func (c *Cache) flushLocked() {
 	c.keys.Clear()
 	c.agents.Clear()
 	c.orgs.Clear()
+	c.scims.Clear()
 }
 
 // Key returns the cached key for prefix. Always a miss while bypassed.
@@ -149,12 +162,22 @@ func (c *Cache) Org(id ids.OrgID) (OrgEntry, bool) {
 	return c.orgs.Get(id)
 }
 
+// SCIMToken returns the cached SCIM token for prefix. Always a miss while bypassed.
+func (c *Cache) SCIMToken(prefix string) (SCIMTokenEntry, bool) {
+	if c.bypass.Load() {
+		return SCIMTokenEntry{}, false
+	}
+	return c.scims.Get(prefix)
+}
+
 // Loaded is one database read: the key (when the read was by prefix), its agent and its org.
 type Loaded struct {
-	Prefix string
-	Key    *KeyEntry
-	Agent  *AgentEntry
-	Org    *OrgEntry
+	Prefix     string
+	Key        *KeyEntry
+	Agent      *AgentEntry
+	Org        *OrgEntry
+	SCIMPrefix string
+	SCIM       *SCIMTokenEntry
 }
 
 // PutIfCurrent caches a load that started at epoch e0, but only if nothing was invalidated since
@@ -177,6 +200,9 @@ func (c *Cache) PutIfCurrent(e0 uint64, l Loaded) bool {
 	if l.Org != nil {
 		c.orgs.Put(l.Org.ID, *l.Org)
 	}
+	if l.SCIM != nil && l.SCIMPrefix != "" {
+		c.scims.Put(l.SCIMPrefix, *l.SCIM)
+	}
 	return true
 }
 
@@ -185,6 +211,14 @@ func (c *Cache) InvalidateKey(prefix string) {
 	c.mu.Lock()
 	c.epoch.Add(1)
 	c.keys.Remove(prefix)
+	c.mu.Unlock()
+}
+
+// InvalidateSCIM bumps the epoch and evicts a SCIM token by prefix.
+func (c *Cache) InvalidateSCIM(prefix string) {
+	c.mu.Lock()
+	c.epoch.Add(1)
+	c.scims.Remove(prefix)
 	c.mu.Unlock()
 }
 
