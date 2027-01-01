@@ -96,6 +96,8 @@ type Options struct {
 	Now  func() time.Time // nil: time.Now
 	// Cmd is how the closing commands name the CLI: "deedglass" (the default) or "npx deedglass".
 	Cmd string
+	// NoEvaluateHint suppresses the "try: deedglass policy evaluate ..." hint under live decisions (used by deedglass start).
+	NoEvaluateHint bool
 	// Tail, when set, replaces the closing block (deedglass start prints its own).
 	Tail []string
 }
@@ -111,12 +113,16 @@ type Result struct {
 	Recording  string              `json:"recording"`
 }
 
+// DemoPolicy returns the embedded examples/demo/policies/acme-demo.yaml bytes.
+func DemoPolicy() []byte { return demopolicies.AcmeDemo }
+
 // Decision is one live policy answer.
 type Decision struct {
-	Outcome string `json:"decision"`
-	Rule    string `json:"rule_id"`
-	Message string `json:"message,omitempty"`
-	Verify  string `json:"verify,omitempty"`
+	Outcome  string `json:"decision"`
+	Rule     string `json:"rule_id"`
+	Message  string `json:"message,omitempty"`
+	Verify   string `json:"verify,omitempty"`
+	Evaluate string `json:"evaluate,omitempty"`
 }
 
 const (
@@ -357,11 +363,29 @@ func baseInput(tool, op, side string, args json.RawMessage, now time.Time) polic
 		Args: args, Time: now}
 }
 
-func (r *run) evaluate(c *policy.Compiled, key string, in policy.Input) Decision {
+func (r *run) evaluate(c *policy.Compiled, key, evalCmd string, in policy.Input) Decision {
 	d := policy.Evaluate(r.ctx, c, in, policy.EvalOptions{})
-	out := Decision{Outcome: string(d.Outcome), Rule: d.RuleID, Message: d.Message, Verify: string(d.Verify)}
+	out := Decision{Outcome: string(d.Outcome), Rule: d.RuleID, Message: d.Message, Verify: string(d.Verify), Evaluate: evalCmd}
 	r.res.Decisions[key] = out
 	return out
+}
+
+func evalCommand(tool, sql string) string {
+	cmd := "deedglass policy evaluate --policy acme-demo.yaml --tool " + posixQuote(tool)
+	if sql != "" {
+		cmd += " --sql " + posixQuote(sql)
+	}
+	return cmd
+}
+
+func posixQuote(s string) string {
+	if s != "" && !strings.ContainsFunc(s, func(r rune) bool {
+		return !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') ||
+			r == '.' || r == '_' || r == ':' || r == '/' || r == '-')
+	}) {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 func (r *run) decide(c *policy.Compiled, key, tool, sql string) (Decision, error) {
@@ -373,7 +397,7 @@ func (r *run) decide(c *policy.Compiled, key, tool, sql string) (Decision, error
 	if tool == "postgres.query" {
 		side = "read"
 	}
-	d := r.evaluate(c, key, baseInput(tool, strings.TrimPrefix(tool, "postgres."), side, args, r.o.Now()))
+	d := r.evaluate(c, key, evalCommand(tool, sql), baseInput(tool, strings.TrimPrefix(tool, "postgres."), side, args, r.o.Now()))
 	return d, r.decision(d)
 }
 
@@ -381,7 +405,7 @@ func (r *run) decideUndo(c *policy.Compiled) (Decision, error) {
 	if err := r.row(250*time.Millisecond, "request", "", "postgres.undo: put back the rows that action changed", ""); err != nil {
 		return Decision{}, err
 	}
-	d := r.evaluate(c, "undo", baseInput("postgres.undo", "undo", "write", json.RawMessage(`{}`), r.o.Now()))
+	d := r.evaluate(c, "undo", evalCommand("postgres.undo", ""), baseInput("postgres.undo", "undo", "write", json.RawMessage(`{}`), r.o.Now()))
 	return d, r.decision(d)
 }
 
@@ -401,7 +425,19 @@ func (r *run) decision(d Decision) error {
 	default:
 		text += "\n" + reason(d.Message)
 	}
-	return r.row(350*time.Millisecond, "rule", glyph, text, tagLive)
+	if err := r.row(350*time.Millisecond, "rule", glyph, text, tagLive); err != nil {
+		return err
+	}
+	if r.o.NoEvaluateHint || d.Evaluate == "" || (r.o.Brief && briefKeys[r.n] != "rule") {
+		return nil
+	}
+	hintIndent := bodyIndent + strings.Repeat(" ", keyWidth+2)
+	for _, l := range ui.Wrap(hintIndent+"try: "+d.Evaluate, ui.LayoutWidth(r.o.Width), 0) {
+		if err := r.line(0, r.st.Dim(l)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // reason is a policy message without the "Blocked by policy "x":" lead the rule row already says.

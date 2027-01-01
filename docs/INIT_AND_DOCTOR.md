@@ -110,7 +110,7 @@ deedglass doctor --only db.*
 deedglass doctor --json | jq .summary
 ```
 
-Seventeen checks run in parallel, three seconds each at most. Each line names the check and what it
+Nineteen checks run in parallel, three seconds each at most. Each line names the check and what it
 saw; a warning or a problem has the fix on the next line. Doctor is read-only: its database
 sessions set `default_transaction_read_only`, and it calls only GET routes (a test runs it under
 `log_statement=all` and finds no write).
@@ -175,8 +175,14 @@ default; a warning above it), and it isn't invalidated or missing (a problem).
 <a id="wal-level"></a>
 **wal.level** · Each L2 target has `wal_level=logical`. Fix: set it and restart Postgres.
 
+<a id="observe-sessions"></a>
+**observe.sessions** · Skips when no Postgres connector has `witness.observe.enabled` on. When enabled, checks that each observed connector has an active decoder slot and that no open session has remained open longer than frame retention (30 days).
+
 <a id="disk-space"></a>
 **disk.space** · Free space where you ran doctor: a warning under 2 GiB, a problem under 500 MiB.
+
+<a id="limits-open-files"></a>
+**limits.open_files** · The process soft open-file limit (`RLIMIT_NOFILE`): warns under 4,096 (`ulimit -n 10240` or `LimitNOFILE=10240` fixes it before load tests), and skips on platforms without Unix resource limits.
 
 <a id="version-drift"></a>
 **version.drift** · The CLI and the server share a minor version (a warning when they don't).

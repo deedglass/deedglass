@@ -102,7 +102,7 @@ _deedglass() {
     'org login-link') subs=''; flags='--email' ;;
     'org start-all') subs=''; flags='--reason' ;;
     'org stop-all') subs=''; flags='--reason --yes' ;;
-    'play') subs=''; flags='--fast' ;;
+    'play') subs=''; flags='--fast --print-policy' ;;
     'policy') subs='lint fmt test push activate evaluate replay diff install packs'; flags='' ;;
     'policy packs') subs='list verify'; flags='' ;;
     'protect') subs=''; flags='--client --dry-run --hook-command --project --undo --yes' ;;

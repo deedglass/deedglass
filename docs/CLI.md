@@ -64,7 +64,7 @@ error: `--json` prints the `verification_report` on stdout whatever the result.
 - `deedglass init [--yes] [--client …] [--listen …] [--pg-port …] [--no-smoke] [--stop] [--quiet] [--json]` sets
   up a local Deedglass in Docker and runs three smoke actions; run it again and it says `Nothing to
   change.` [INIT_AND_DOCTOR.md](INIT_AND_DOCTOR.md) has every step.
-- `deedglass doctor [--only db.*] [--quiet] [--json]`: seventeen read-only checks, each with a fix. Exit 1 on a
+- `deedglass doctor [--only db.*] [--quiet] [--json]`: nineteen read-only checks, each with a fix. Exit 1 on a
   problem, 3 when the server refused the API key. In a directory `init` set up, `init` and a clean
   `doctor` end with `Quickstart step N of 5 · next: …`, read from `.deedglass/` and the local Ledger
   (`--quiet` leaves it out).
@@ -171,7 +171,7 @@ builds it. Hidden commands work but aren't in `deedglass help`.
 | `deedglass scan [--dir .] [--postgres-dsn-env VAR] [--format md,html,json,sarif] [--score] [--badge] [--badge-share] [--share] [--ci] [--fail-under A|B|C|D] [--full [--no-seal]] [--json]` | Setup | Show what your agent setup can change | built |
 | `deedglass bench [--rows 10000] [--rules 64] [--json]` | Setup | Run local policy and WAL diff benchmarks | built |
 | `deedglass health pilot [--region global|india] [--fhir-url <url>] [--out deedglass-pilot] [--no-files] [--console-url <url>] [--fast] [--print-review-pack] [--json]` | Setup | Try the hospital pilot on synthetic data | built |
-| `deedglass play [--fast] [--json]` | Setup | Watch the 301 scene offline, no Docker | built |
+| `deedglass play [--fast] [--print-policy] [--json]` | Setup | Watch the 301 scene offline, no Docker | built |
 | `deedglass serve [--migrate] [--sso-config <file>] [--sso-provider <type>] [--sso-issuer <url>]` | Setup | Run the API, the rules and the Console | built |
 | `deedglass migrate up [--database-url <url>] [--dry-run] [--json]` | Setup | Apply database migrations | built |
 | `deedglass migrate status [--database-url <url>] [--json]` | Setup | Show applied and pending migrations | built |

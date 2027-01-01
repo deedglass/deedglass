@@ -230,7 +230,11 @@ func RunWith(ctx context.Context, s *Script, b Backend, o Options, vars map[stri
 				sum.Failed++
 			}
 		}
-		res.Elapsed = o.Now().Sub(t0).Milliseconds()
+		elapsed := o.Now().Sub(t0)
+		res.Elapsed = elapsed.Milliseconds()
+		if o.Step && runErr == nil {
+			r.line(r.st.Dim("· " + stepDuration(elapsed)))
+		}
 		sum.Scenes = append(sum.Scenes, res)
 		if runErr != nil {
 			break
@@ -276,6 +280,16 @@ func Duration(d time.Duration) string {
 		return fmt.Sprintf("%d s", sec)
 	}
 	return fmt.Sprintf("%d m %02d s", sec/60, sec%60)
+}
+
+func stepDuration(d time.Duration) string {
+	if d < 0 {
+		d = 0
+	}
+	if d < time.Minute {
+		return fmt.Sprintf("%.1f s", d.Seconds())
+	}
+	return Duration(d)
 }
 
 func (r *runner) line(s string) {

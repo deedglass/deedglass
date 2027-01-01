@@ -20,7 +20,7 @@ import (
 	"github.com/deedglass/deedglass/internal/store/migrations"
 )
 
-// deedglass doctor (S32 §3.10): seventeen read-only checks. Exit 0 all OK (warnings allowed), 1 any
+// deedglass doctor (S32 §3.10): nineteen read-only checks. Exit 0 all OK (warnings allowed), 1 any
 // problem, 2 doctor itself couldn't run, 3 the server refused the API key.
 
 var doctorValues struct {
@@ -82,7 +82,7 @@ func doctorEnv(e *Env) (*doctor.Env, error) {
 	}
 	cfg, _, cerr := config.Load(opts)
 	d := &doctor.Env{Dir: dir, ConfigErr: cerr, EnvName: "dev", CLIVersion: buildInfo().Version, APIVersion: currentAPIVersion(),
-		Now: time.Now, Statfs: statfsFree, Connect: nil}
+		Now: time.Now, Statfs: statfsFree, OpenFiles: openFilesLimit, Connect: nil}
 	if cfg != nil {
 		d.Prod = cfg.Env == config.Prod
 		d.EnvName = string(cfg.Env)

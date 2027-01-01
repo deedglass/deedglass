@@ -87,6 +87,21 @@ func TestRunLiveParts(t *testing.T) {
 			t.Errorf("output lacks %q\n%s", s, out)
 		}
 	}
+	flat := strings.Join(strings.Fields(out), " ")
+	for _, s := range []string{
+		"try: deedglass policy evaluate --policy acme-demo.yaml --tool postgres.execute --sql 'DROP TABLE public.refunds'",
+		"try: deedglass policy evaluate --policy acme-demo.yaml --tool postgres.undo",
+	} {
+		if !strings.Contains(flat, s) {
+			t.Errorf("output lacks wrapped %q\n%s", s, out)
+		}
+	}
+	if !strings.Contains(r.Decisions["drop"].Evaluate, "--tool postgres.execute --sql 'DROP TABLE public.refunds'") {
+		t.Errorf("drop evaluate = %q", r.Decisions["drop"].Evaluate)
+	}
+	if r.Decisions["undo"].Evaluate != "deedglass policy evaluate --policy acme-demo.yaml --tool postgres.undo" {
+		t.Errorf("undo evaluate = %q", r.Decisions["undo"].Evaluate)
+	}
 }
 
 // Every row says where it comes from: the live policy and seal rows end with "live", the rows
