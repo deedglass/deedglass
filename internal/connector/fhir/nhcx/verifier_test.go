@@ -1,6 +1,7 @@
 package nhcx
 
 import (
+	"encoding/json"
 	"testing"
 )
 
@@ -208,4 +209,34 @@ func TestVerifyClaimBundleItemNetCurrencyAndNegativeAmount(t *testing.T) {
 			t.Errorf("expected bundle with negative item net amount to be invalid")
 		}
 	})
+}
+
+func TestVerifyClaimBundleEdgeCasesAndParsers(t *testing.T) {
+	if _, err := VerifyClaimBundle(nil); err == nil {
+		t.Fatal("expected nil bundle error")
+	}
+	if vr, err := VerifyClaimBundle(map[string]any{"resourceType": "Patient"}); err != nil || vr.Valid {
+		t.Fatalf("non-Bundle: %+v, %v", vr, err)
+	}
+	if vr, err := VerifyClaimBundle(map[string]any{"resourceType": "Bundle", "type": "collection", "entry": []any{}}); err != nil || vr.Valid {
+		t.Fatalf("empty Bundle: %+v, %v", vr, err)
+	}
+	if v, ok := parseSequence(json.Number("3")); !ok || v != 3 {
+		t.Fatalf("parseSequence(json.Number) = %v, %v", v, ok)
+	}
+	if v, ok := parseSequence(int64(4)); !ok || v != 4 {
+		t.Fatalf("parseSequence(int64) = %v, %v", v, ok)
+	}
+	if _, ok := parseSequence("bad"); ok {
+		t.Fatal("parseSequence(bad) accepted")
+	}
+	if v, ok := parseNumeric(json.Number("12.5")); !ok || v != 12.5 {
+		t.Fatalf("parseNumeric(json.Number) = %v, %v", v, ok)
+	}
+	if v, ok := parseNumeric(int64(7)); !ok || v != 7 {
+		t.Fatalf("parseNumeric(int64) = %v, %v", v, ok)
+	}
+	if _, ok := parseNumeric("bad"); ok {
+		t.Fatal("parseNumeric(bad) accepted")
+	}
 }

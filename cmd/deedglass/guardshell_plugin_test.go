@@ -95,7 +95,7 @@ func realDeedglass(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return binDir(t, "DEEDGLASS_IT_CLI=1 exec '"+exe+"' \"$@\"")
+	return binDir(t, "GOCOVERDIR='"+t.TempDir()+"' DEEDGLASS_IT_CLI=1 exec '"+exe+"' \"$@\"")
 }
 
 // TestPluginHookConfig: one PreToolUse hook on Bash, in shell form, that never blocks when it fails.

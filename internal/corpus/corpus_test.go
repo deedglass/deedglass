@@ -206,3 +206,28 @@ func TestDSNFor(t *testing.T) {
 		}
 	}
 }
+
+func TestDescribeWatchedAndMessageChanges(t *testing.T) {
+	if got := Describe(Changes{}); got != "no row changes" {
+		t.Fatalf("empty Describe = %q", got)
+	}
+	got := Describe(Changes{"public.orders": {"update": 2, "insert": 1}, "public.items": {"delete": 3}})
+	if got != "delete 3 in public.items, insert 1 in public.orders, update 2 in public.orders" {
+		t.Fatalf("Describe = %q", got)
+	}
+	sExplicit := Scenario{Tables: []string{"public.orders", "public.extra"}, Watched: []string{"public.orders"}}
+	if w := sExplicit.WatchedTables(); len(w) != 1 || w[0] != "public.orders" {
+		t.Fatalf("WatchedTables explicit = %v", w)
+	}
+	sAll := Scenario{Tables: []string{"public.orders", "public.extra"}}
+	if w := sAll.WatchedTables(); len(w) != 2 {
+		t.Fatalf("WatchedTables fallback = %v", w)
+	}
+	parsed, err := ParseChanges([]string{"BEGIN 1", "message: transactional prefix", "table public.t: INSERT: id=1", "COMMIT 1"})
+	if err != nil || len(parsed) != 1 || parsed[0]["public.t"]["insert"] != 1 {
+		t.Fatalf("ParseChanges with message = %+v, %v", parsed, err)
+	}
+	if _, err := ParseChanges([]string{"BEGIN 1", "table public.t: INSERT: id=1"}); err == nil {
+		t.Fatal("accepted unclosed transaction")
+	}
+}

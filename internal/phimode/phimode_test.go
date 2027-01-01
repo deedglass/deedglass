@@ -1,11 +1,14 @@
 package phimode
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
 	"github.com/deedglass/deedglass/internal/connector"
+	"github.com/deedglass/deedglass/internal/ids"
 	"github.com/deedglass/deedglass/internal/store"
 )
 
@@ -99,4 +102,65 @@ func FuzzPHIModeProject(f *testing.F) {
 			}
 		}
 	})
+}
+
+type stubResolver struct {
+	spec connector.ToolSpec
+	keep connector.PHIKeep
+	err  error
+}
+
+type fakePHIExecutor struct{ keep connector.PHIKeep }
+
+func (f fakePHIExecutor) Execute(_ context.Context, _ connector.Call) (connector.Result, error) {
+	return connector.Result{}, nil
+}
+func (f fakePHIExecutor) PHIKeep(_ connector.ToolSpec) connector.PHIKeep { return f.keep }
+
+func (s stubResolver) Resolve(_ context.Context, _ ids.OrgID, tool string) (connector.Executor, connector.ToolSpec, string, error) {
+	if s.err != nil {
+		return nil, connector.ToolSpec{}, "", s.err
+	}
+	if tool == "with_keeper" {
+		return fakePHIExecutor{keep: s.keep}, s.spec, "", nil
+	}
+	return nil, s.spec, "", nil
+}
+
+func TestKeepFromAndProjectEdgeCases(t *testing.T) {
+	org := ids.New[ids.OrgKind]()
+	fn := KeepFrom(stubResolver{keep: connector.PHIKeep{Args: []string{"id"}, Result: []string{"status"}}})
+	if k := fn(context.Background(), org, "with_keeper"); len(k.Args) != 1 || k.Args[0] != "id" {
+		t.Fatalf("got keep %+v", k)
+	}
+	if k := fn(context.Background(), org, "no_keeper"); len(k.Args) != 0 || len(k.Result) != 0 {
+		t.Fatalf("expected empty keep, got %+v", k)
+	}
+	fnErr := KeepFrom(stubResolver{err: errors.New("not found")})
+	if k := fnErr(context.Background(), org, "any"); len(k.Args) != 0 || len(k.Result) != 0 {
+		t.Fatalf("expected empty keep on resolve error, got %+v", k)
+	}
+
+	// Non-object request JSON, nested claims in WitnessDetail without summary/text, and empty keep in gateway mode.
+	m := Project(store.PHIPending{
+		ID:            "act_edge",
+		Tool:          "fhir.batch",
+		Mode:          "gateway",
+		Request:       json.RawMessage(`["raw-secret"]`),
+		Result:        json.RawMessage(`{"status":200,"body":{"token":"secret-tok"}}`),
+		WitnessDetail: json.RawMessage(`{"object":"witness_detail","detail":"secret detail"}`),
+	}, connector.PHIKeep{Args: []string{"id"}, Result: []string{"status"}})
+	if strings.Contains(string(m.Request)+string(m.Result)+string(m.WitnessDetail), "secret") {
+		t.Fatalf("PHI leaked in edge projection: req=%s res=%s wd=%s", m.Request, m.Result, m.WitnessDetail)
+	}
+	// Empty keep in proxy mode drops both Args and Result fields.
+	mp := Project(store.PHIPending{
+		ID:      "act_proxy",
+		Mode:    "proxy",
+		Request: json.RawMessage(`{"id":"1001","secret":"abc"}`),
+		Result:  json.RawMessage(`{"status":200,"secret":"xyz"}`),
+	}, connector.PHIKeep{})
+	if strings.Contains(string(mp.Request)+string(mp.Result), "1001") {
+		t.Fatalf("proxy mode with empty keep preserved id: %s %s", mp.Request, mp.Result)
+	}
 }

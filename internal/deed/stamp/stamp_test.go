@@ -349,3 +349,29 @@ func TestOpenSSLTokens(t *testing.T) {
 		})
 	}
 }
+
+func TestHeadValidationErrors(t *testing.T) {
+	c := deedtest.NewChain(1, deedtest.ChainOpts{})
+	base := headOf(t, c, 1)
+	cases := map[string]func(*stamp.Head){
+		"bad object":    func(h *stamp.Head) { h.Object = "other" },
+		"bad version":   func(h *stamp.Head) { h.V = 2 },
+		"bad org":       func(h *stamp.Head) { h.Org = "not-an-org" },
+		"bad seq zero":  func(h *stamp.Head) { h.Seq = 0 },
+		"bad deed id":   func(h *stamp.Head) { h.DeedID = "not-a-deed" },
+		"bad body hash": func(h *stamp.Head) { h.BodyHash = "md5:1234" },
+		"bad issued_at": func(h *stamp.Head) { h.IssuedAt = "not-a-timestamp" },
+	}
+	for name, mutate := range cases {
+		t.Run(name, func(t *testing.T) {
+			h := base
+			mutate(&h)
+			if _, err := h.Bytes(); err == nil {
+				t.Fatalf("%s: Bytes() accepted invalid head", name)
+			}
+			if _, err := h.Imprint(); err == nil {
+				t.Fatalf("%s: Imprint() accepted invalid head", name)
+			}
+		})
+	}
+}
