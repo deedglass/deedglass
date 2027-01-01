@@ -40,7 +40,7 @@ type spec struct {
 // without an id (credentials, memberships) are ordered by their own text, so a tuple moved by an
 // unrelated update cannot reorder the aggregate (the TestOrgIsolation flake, DL-078).
 var acmeRows = []string{"agents", "api_keys", "connectors", "credentials", "policies", "policy_versions",
-	"policy_activations", "actions", "memberships", "scim_tokens", "orgs"}
+	"policy_activations", "actions", "memberships", "scim_tokens", "scim_groups", "orgs"}
 
 func acmeDigest(e *harness.Env, org string) map[string]string {
 	out := map[string]string{}
@@ -110,7 +110,11 @@ func TestOrgIsolation(t *testing.T) {
 	obs := e.CPQuery(`INSERT INTO deedglass.observe_sessions (id, org_id, connector_id, label, opened_by_type)
 	  VALUES ($1, $2, $3, 'fixture', 'system') RETURNING id`, ids.New[ids.ObserveSessionKind]().String(), acme.ID, acme.Conns["postgres"])[0][0]
 	acmeUser := e.CPQuery("SELECT user_id FROM deedglass.memberships WHERE org_id = $1 LIMIT 1", acme.ID)[0][0]
-	acmeSCIMTok := harness.Str(acme.Session.Do("POST", "/v1/scim/tokens", map[string]any{"name": "isolation-acme"}).Map(), "id")
+	acmeSCIMRes := acme.Session.Do("POST", "/v1/scim/tokens", map[string]any{"name": "isolation-acme"}).Map()
+	acmeSCIMTok := harness.Str(acmeSCIMRes, "id")
+	acmeSCIMSecret := harness.Str(acmeSCIMRes, "secret")
+	acmeSCIMGrp := harness.Str(acme.Admin.WithKey(acmeSCIMSecret).Do("POST", "/scim/v2/Groups",
+		map[string]any{"displayName": "Clinicians", "externalId": "iso-clinicians"}).Map(), "id")
 	globexSCIMSecret := harness.Str(globex.Session.Do("POST", "/v1/scim/tokens", map[string]any{"name": "isolation-globex"}).Map(), "secret")
 	if globexSCIMSecret == "" {
 		t.Fatal("failed to mint globex SCIM token for isolation sweep")
@@ -119,7 +123,7 @@ func TestOrgIsolation(t *testing.T) {
 	dtx := ids.New[ids.DecodedTxKind]().String()
 	bgr := "bgr_" + act
 	acmeIDs := []string{acme.ID, attacker.ID, attacker.KeyID, act, deed, acme.Policy, acme.PolicyV, acme.Conns["orders"], acme.Conns["fs"], member, kid,
-		apr, wh, rpl, anm, sug, obs, bgr, acmeUser, acmeSCIMTok}
+		apr, wh, rpl, anm, sug, obs, bgr, acmeUser, acmeSCIMTok, acmeSCIMGrp}
 	for _, id := range acmeIDs {
 		if id == "" {
 			t.Fatalf("an Acme fixture is missing: %v", acmeIDs)
@@ -177,6 +181,7 @@ func TestOrgIsolation(t *testing.T) {
 		"/v1/break-glass/{id}":                                  {"id": bgr},
 		"/v1/break-glass/{id}/review":                           {"id": bgr},
 		"/scim/v2/Users/{id}":                                   {"id": acmeUser},
+		"/scim/v2/Groups/{id}":                                  {"id": acmeSCIMGrp},
 		"/v1/scim/tokens/{id}":                                  {"id": acmeSCIMTok},
 		"/mcp/{connector}":                                      {"connector": "fs"},
 		"/.well-known/oauth-protected-resource/mcp/{connector}": nil, // public metadata: no org data

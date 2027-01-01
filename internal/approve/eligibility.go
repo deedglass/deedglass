@@ -88,7 +88,7 @@ func IsSelf(onBehalfOf string, p Person) bool {
 func members(ctx context.Context, tx pgx.Tx, org ids.OrgID) ([]Person, error) {
 	rows, err := tx.Query(ctx, `SELECT u.id, u.email, COALESCE(u.display_name, ''), m.role
 	    FROM deedglass.memberships AS m JOIN deedglass.users AS u ON u.id = m.user_id
-	    WHERE m.org_id = $1 AND m.status = 'active' AND u.status <> 'disabled'`, org)
+	    WHERE m.org_id = $1 AND m.status = 'active' AND m.scim_active AND u.status <> 'disabled'`, org)
 	if err != nil {
 		return nil, err
 	}
@@ -113,15 +113,47 @@ func members(ctx context.Context, tx pgx.Tx, org ids.OrgID) ([]Person, error) {
 	return out, nil
 }
 
-// orgGroups reads approver groups from deedglass.orgs.settings->'groups' (HC-P07).
+// orgGroups reads approver groups for org: SCIM groups in deedglass.scim_groups authoritatively
+// override identically-slugged keys in orgs.settings->'groups' (fail closed even when emptied),
+// while preserving legacy settings->'groups' entries whose slugs have no SCIM group.
 func orgGroups(ctx context.Context, tx pgx.Tx, org ids.OrgID) map[string][]string {
 	var raw []byte
-	err := tx.QueryRow(ctx, `SELECT COALESCE(settings->'groups', '{}'::jsonb) FROM deedglass.orgs WHERE id = $1`, org).Scan(&raw)
-	if err != nil {
-		return nil
+	m := map[string][]string{}
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(settings->'groups', '{}'::jsonb) FROM deedglass.orgs WHERE id = $1`, org).Scan(&raw); err == nil {
+		var legacy map[string][]string
+		_ = json.Unmarshal(raw, &legacy)
+		for k, v := range legacy {
+			m[strings.ToLower(strings.TrimSpace(k))] = v
+		}
 	}
-	var m map[string][]string
-	_ = json.Unmarshal(raw, &m)
+	rows, err := tx.Query(ctx, `SELECT pg_catalog.lower(g.slug), COALESCE(u.id, '')
+	    FROM deedglass.scim_groups AS g
+	    LEFT JOIN deedglass.scim_group_members AS gm ON gm.org_id = g.org_id AND gm.group_id = g.id
+	    LEFT JOIN deedglass.memberships AS m ON m.org_id = gm.org_id AND m.user_id = gm.user_id
+	        AND m.status = 'active' AND m.scim_active
+	    LEFT JOIN deedglass.users AS u ON u.id = m.user_id AND u.status <> 'disabled'
+	    WHERE g.org_id = $1
+	    ORDER BY g.slug, u.id`, org)
+	if err != nil {
+		return m
+	}
+	defer rows.Close()
+	scimOwned := map[string][]string{}
+	for rows.Next() {
+		var slug, uid string
+		if err := rows.Scan(&slug, &uid); err != nil {
+			continue
+		}
+		if _, ok := scimOwned[slug]; !ok {
+			scimOwned[slug] = nil
+		}
+		if uid != "" {
+			scimOwned[slug] = append(scimOwned[slug], uid)
+		}
+	}
+	for slug, memberIDs := range scimOwned {
+		m[slug] = memberIDs
+	}
 	return m
 }
 
@@ -145,12 +177,12 @@ func resolvePersonGroups(groups map[string][]string, userID ids.UserID, email st
 	return out
 }
 
-// member is one active member of the org, or ok false.
+// member is one active, non-SCIM-deactivated member of the org, or ok false.
 func member(ctx context.Context, tx pgx.Tx, org ids.OrgID, user ids.UserID) (Person, bool, error) {
 	var p Person
 	err := tx.QueryRow(ctx, `SELECT u.id, u.email, COALESCE(u.display_name, ''), m.role
 	    FROM deedglass.memberships AS m JOIN deedglass.users AS u ON u.id = m.user_id
-	    WHERE m.org_id = $1 AND m.user_id = $2 AND m.status = 'active' AND u.status <> 'disabled'`, org, user).
+	    WHERE m.org_id = $1 AND m.user_id = $2 AND m.status = 'active' AND m.scim_active AND u.status <> 'disabled'`, org, user).
 		Scan(&p.UserID, &p.Email, &p.Name, &p.Role)
 	if err == pgx.ErrNoRows {
 		return p, false, nil

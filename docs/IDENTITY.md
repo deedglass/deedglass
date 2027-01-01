@@ -375,7 +375,7 @@ Design only, for v2; nothing here is built. The MCP side is in
 
 - **No passwords**, and no password reset. Sign-in needs access to the email inbox (or an operator's
   link).
-- **Hospital SSO and SCIM 2.0 user provisioning are shipped** (`ADR-121` for SCIM 2.0 `/scim/v2/Users` and `/app/sso` for OIDC); GitHub sign-in and `/scim/v2/Groups` follow next.
+- **Hospital SSO and SCIM 2.0 user + group provisioning are shipped** (`ADR-121` for SCIM 2.0 `/scim/v2/Users` + `/scim/v2/Groups` and `/app/sso` for OIDC); GitHub sign-in follows next.
 - **No self-serve signup.** Orgs are created by an operator; people join by invite. The waitlist is
   separate (S36).
 - **Per-instance limits drift** across instances, as above.
@@ -415,3 +415,9 @@ RFC 7643/7644 without manual Console changes:
    across instances via `NOTIFY deedglass_identity`, blocks OIDC/magic-link sign-in, and seals an
    immutable `scim.user_deprovisioned` deed. Removing or deactivating the last active `owner` is
    refused (`409 mutability`).
+5. **SCIM Group Sync & Fail-Closed Approvers (`CH-85`):** Push IdP groups (`Clinicians` ->
+   normalized slug `clinicians`) to `/scim/v2/Groups` via `POST`, `PUT`, or Okta/Entra `PATCH`
+   (`members[value eq "..."]` remove or full-replace). Any `group:<slug>` policy rule reads
+   `deedglass.scim_groups` live, overrides legacy `orgs.settings.groups`, and fails closed with
+   `403 approval_unsatisfiable` (both at request time and mid-flight countersign) whenever group
+   removals or user deactivation drop eligible countersigners below `required`.

@@ -242,6 +242,12 @@ func elsewhere() []Route {
 		scimW("PUT", "/scim/v2/Users/{id}", "replaceSCIMUser", 0),
 		scimW("PATCH", "/scim/v2/Users/{id}", "patchSCIMUser", 0),
 		Route{Method: "DELETE", Pattern: "/scim/v2/Users/{id}", OperationID: "deleteSCIMUser", Auth: SCIMToken, Extension: "ADR-121", Handler: stub},
+		scimGet("/scim/v2/Groups", "listSCIMGroups"),
+		scimW("POST", "/scim/v2/Groups", "createSCIMGroup", IdemNever),
+		scimGet("/scim/v2/Groups/{id}", "getSCIMGroup"),
+		scimW("PUT", "/scim/v2/Groups/{id}", "replaceSCIMGroup", 0),
+		scimW("PATCH", "/scim/v2/Groups/{id}", "patchSCIMGroup", 0),
+		Route{Method: "DELETE", Pattern: "/scim/v2/Groups/{id}", OperationID: "deleteSCIMGroup", Auth: SCIMToken, Extension: "ADR-121", Handler: stub},
 		tokList, tokCreate, tokRevoke,
 	)
 	return out

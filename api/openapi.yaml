@@ -6739,6 +6739,136 @@ paths:
           description: User deprovisioned.
         default:
           $ref: "#/components/responses/Error"
+  /scim/v2/Groups:
+    get:
+      operationId: listSCIMGroups
+      summary: List or filter SCIM approver groups in the org
+      description: Supports strict equality filters `displayName eq "..."` and `externalId eq "..."` plus `startIndex` / `count` pagination (clamped to 100).
+      tags: [SCIM]
+      security: [{bearerAuth: []}]
+      x-deedglass-auth: scim_token
+      x-deedglass-since: "2026-10-01"
+      parameters:
+        - {name: filter, in: query, required: false, schema: {type: string, maxLength: 512}}
+        - {name: startIndex, in: query, required: false, schema: {type: integer, minimum: 1}}
+        - {name: count, in: query, required: false, schema: {type: integer, minimum: 0, maximum: 100}}
+      responses:
+        "200":
+          description: SCIM ListResponse of Group objects.
+          content:
+            application/scim+json:
+              schema:
+                $ref: "#/components/schemas/SCIMListResponse"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createSCIMGroup
+      summary: Create a SCIM approver group
+      description: Creates a SCIM group normalized to a policy approver slug, binds org members, and seals `scim.group_created`.
+      tags: [SCIM]
+      security: [{bearerAuth: []}]
+      x-deedglass-auth: scim_token
+      x-deedglass-since: "2026-10-01"
+      requestBody:
+        required: true
+        content:
+          application/scim+json:
+            schema:
+              $ref: "#/components/schemas/SCIMGroup"
+      responses:
+        "201":
+          description: Created SCIM Group.
+          content:
+            application/scim+json:
+              schema:
+                $ref: "#/components/schemas/SCIMGroup"
+        default:
+          $ref: "#/components/responses/Error"
+  /scim/v2/Groups/{id}:
+    get:
+      operationId: getSCIMGroup
+      summary: Get one SCIM approver group
+      description: Returns the SCIM Group for `id` in this org, or 404.
+      tags: [SCIM]
+      security: [{bearerAuth: []}]
+      x-deedglass-auth: scim_token
+      x-deedglass-since: "2026-10-01"
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: SCIM Group resource.
+          content:
+            application/scim+json:
+              schema:
+                $ref: "#/components/schemas/SCIMGroup"
+        default:
+          $ref: "#/components/responses/Error"
+    put:
+      operationId: replaceSCIMGroup
+      summary: Replace SCIM group metadata and member set
+      description: Atomically replaces displayName, slug, externalId, and member list, and seals `scim.group_updated`.
+      tags: [SCIM]
+      security: [{bearerAuth: []}]
+      x-deedglass-auth: scim_token
+      x-deedglass-since: "2026-10-01"
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/scim+json:
+            schema:
+              $ref: "#/components/schemas/SCIMGroup"
+      responses:
+        "200":
+          description: Replaced SCIM Group.
+          content:
+            application/scim+json:
+              schema:
+                $ref: "#/components/schemas/SCIMGroup"
+        default:
+          $ref: "#/components/responses/Error"
+    patch:
+      operationId: patchSCIMGroup
+      summary: Patch SCIM group metadata or membership
+      description: Applies RFC 7644 PatchOp Operations (including Okta replace and Entra `members[value eq "..."]` remove) atomically and seals `scim.group_updated`.
+      tags: [SCIM]
+      security: [{bearerAuth: []}]
+      x-deedglass-auth: scim_token
+      x-deedglass-since: "2026-10-01"
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/scim+json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: Patched SCIM Group.
+          content:
+            application/scim+json:
+              schema:
+                $ref: "#/components/schemas/SCIMGroup"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteSCIMGroup
+      summary: Delete a SCIM approver group
+      description: Removes a SCIM group and its membership bindings atomically and seals `scim.group_deleted`.
+      tags: [SCIM]
+      security: [{bearerAuth: []}]
+      x-deedglass-auth: scim_token
+      x-deedglass-since: "2026-10-01"
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "204":
+          description: Group deleted.
+        default:
+          $ref: "#/components/responses/Error"
   /v1/scim/tokens:
     get:
       operationId: listSCIMTokens
@@ -11065,6 +11195,24 @@ components:
         userName: {type: string}
         displayName: {type: string}
         active: {type: boolean}
+        meta: {type: object}
+    SCIMGroup:
+      type: object
+      required: [schemas, id, displayName, members, meta]
+      properties:
+        schemas: {type: array, items: {type: string}}
+        id: {type: string}
+        externalId: {type: string}
+        x-deedglass-slug: {type: string}
+        displayName: {type: string}
+        members:
+          type: array
+          items:
+            type: object
+            required: [value]
+            properties:
+              value: {type: string}
+              display: {type: string}
         meta: {type: object}
     SCIMListResponse:
       type: object

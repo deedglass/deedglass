@@ -143,12 +143,34 @@ func (s *Service) Decide(ctx context.Context, in DecideInput) (*Approval, error)
 			return httpx.E(httpx.CodeSelfApproval)
 		}
 		approves := 0
+		voted := make(map[ids.UserID]bool, len(votes))
 		for _, v := range votes {
 			if v.User == in.Approver.UserID {
 				return httpx.E(httpx.CodeAlreadyCountersigned, httpx.Msg(MsgAlreadyCountersigned(x.Required-countApproves(votes))))
 			}
+			voted[v.User] = true
 			if v.Vote == VoteApprove {
 				approves++
+			}
+		}
+		if in.Vote == VoteApprove {
+			all, err := members(ctx, tx, in.Org)
+			if err != nil {
+				return err
+			}
+			allowSelf := org.Settings.SelfCountersign == "allow"
+			onBehalf := deref(x.OnBehalfOf)
+			remaining := 0
+			for _, m := range all {
+				if voted[m.UserID] {
+					continue
+				}
+				if x.Spec.Eligible(m) && (allowSelf || !IsSelf(onBehalf, m)) {
+					remaining++
+				}
+			}
+			if approves+remaining < x.Required {
+				return httpx.E(httpx.CodeApprovalUnsatisfiable, httpx.Msg(MsgUnsatisfiable(x.Required, approves+remaining)))
 			}
 		}
 		// The decision.

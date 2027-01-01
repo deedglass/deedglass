@@ -96,6 +96,24 @@ type SCIMFilter struct {
 // (case-insensitive attr and operator). Every other operator, conjunction, paren, or SQL-like
 // construct fails closed with ErrInvalidSCIMFilter (never interpolated into SQL).
 func ParseSCIMFilter(raw string) (SCIMFilter, error) {
+	f, err := parseSCIMQuotedPredicate(raw, map[string]string{
+		"username":   "userName",
+		"externalid": "externalId",
+	})
+	if err != nil {
+		return SCIMFilter{}, err
+	}
+	if f.Attr == "userName" {
+		if norm, err := NormalizeEmail(f.Value); err != nil {
+			f.Value = strings.ToLower(strings.TrimSpace(f.Value))
+		} else {
+			f.Value = norm
+		}
+	}
+	return f, nil
+}
+
+func parseSCIMQuotedPredicate(raw string, allowed map[string]string) (SCIMFilter, error) {
 	s := strings.TrimSpace(raw)
 	if s == "" {
 		return SCIMFilter{}, ErrInvalidSCIMFilter
@@ -104,14 +122,8 @@ func ParseSCIMFilter(raw string) (SCIMFilter, error) {
 	for i < len(s) && s[i] != ' ' && s[i] != '\t' {
 		i++
 	}
-	attrRaw := s[:i]
-	var attr string
-	switch strings.ToLower(attrRaw) {
-	case "username":
-		attr = "userName"
-	case "externalid":
-		attr = "externalId"
-	default:
+	attr, ok := allowed[strings.ToLower(s[:i])]
+	if !ok {
 		return SCIMFilter{}, ErrInvalidSCIMFilter
 	}
 	rest := strings.TrimLeft(s[i:], " \t")
@@ -157,16 +169,7 @@ func ParseSCIMFilter(raw string) (SCIMFilter, error) {
 	if !closed || strings.TrimSpace(rest[k:]) != "" || b.Len() == 0 {
 		return SCIMFilter{}, ErrInvalidSCIMFilter
 	}
-	val := b.String()
-	if attr == "userName" {
-		norm, err := NormalizeEmail(val)
-		if err != nil {
-			val = strings.ToLower(strings.TrimSpace(val))
-		} else {
-			val = norm
-		}
-	}
-	return SCIMFilter{Attr: attr, Value: val}, nil
+	return SCIMFilter{Attr: attr, Value: b.String()}, nil
 }
 
 // SCIMTokenView is the API representation of a provisioning bearer token.

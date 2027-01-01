@@ -150,7 +150,7 @@ func scimUserFromRow(baseURL string, r store.SCIMUserRow) SCIMUser {
 	return u
 }
 
-// SCIMRoutes returns S08 discovery, /scim/v2/Users CRUD, and /v1/scim/tokens admin routes.
+// SCIMRoutes returns S08/S09 discovery, /scim/v2/Users & /Groups CRUD, and /v1/scim/tokens admin routes.
 func (s *Service) SCIMRoutes() []httpx.Route {
 	const adr = "ADR-121"
 	adminScopes := []string{httpx.ScopeAdmin}
@@ -159,21 +159,29 @@ func (s *Service) SCIMRoutes() []httpx.Route {
 		return httpx.Route{Method: http.MethodGet, Pattern: pattern, OperationID: op, Auth: httpx.SCIMToken,
 			Guard: guard, Extension: adr, Handler: h}
 	}
-	scimWrite := func(method, pattern, op string, idem httpx.Idem, h httpx.HandlerFunc) httpx.Route {
+	scimWrite := func(method, pattern, op string, maxBody int64, idem httpx.Idem, h httpx.HandlerFunc) httpx.Route {
 		return httpx.Route{Method: method, Pattern: pattern, OperationID: op, Auth: httpx.SCIMToken,
-			Idempotency: idem, BodyType: httpx.BodySCIM, MaxBody: 64 << 10, Guard: guard, Extension: adr, Handler: h}
+			Idempotency: idem, BodyType: httpx.BodySCIM, MaxBody: maxBody, Guard: guard, Extension: adr, Handler: h}
 	}
 	return []httpx.Route{
 		scimGet("/scim/v2/ServiceProviderConfig", "getSCIMServiceProviderConfig", s.handleSCIMServiceProviderConfig),
 		scimGet("/scim/v2/ResourceTypes", "listSCIMResourceTypes", s.handleSCIMResourceTypes),
 		scimGet("/scim/v2/Schemas", "listSCIMSchemas", s.handleSCIMSchemas),
 		scimGet("/scim/v2/Users", "listSCIMUsers", s.handleSCIMListUsers),
-		scimWrite(http.MethodPost, "/scim/v2/Users", "createSCIMUser", httpx.IdemNever, s.handleSCIMCreateUser),
+		scimWrite(http.MethodPost, "/scim/v2/Users", "createSCIMUser", 64<<10, httpx.IdemNever, s.handleSCIMCreateUser),
 		scimGet("/scim/v2/Users/{id}", "getSCIMUser", s.handleSCIMGetUser),
-		scimWrite(http.MethodPut, "/scim/v2/Users/{id}", "replaceSCIMUser", 0, s.handleSCIMReplaceUser),
-		scimWrite(http.MethodPatch, "/scim/v2/Users/{id}", "patchSCIMUser", 0, s.handleSCIMPatchUser),
+		scimWrite(http.MethodPut, "/scim/v2/Users/{id}", "replaceSCIMUser", 64<<10, 0, s.handleSCIMReplaceUser),
+		scimWrite(http.MethodPatch, "/scim/v2/Users/{id}", "patchSCIMUser", 64<<10, 0, s.handleSCIMPatchUser),
 		{Method: http.MethodDelete, Pattern: "/scim/v2/Users/{id}", OperationID: "deleteSCIMUser", Auth: httpx.SCIMToken,
 			Guard: guard, Extension: adr, Handler: s.handleSCIMDeleteUser},
+
+		scimGet("/scim/v2/Groups", "listSCIMGroups", s.handleSCIMListGroups),
+		scimWrite(http.MethodPost, "/scim/v2/Groups", "createSCIMGroup", 256<<10, httpx.IdemNever, s.handleSCIMCreateGroup),
+		scimGet("/scim/v2/Groups/{id}", "getSCIMGroup", s.handleSCIMGetGroup),
+		scimWrite(http.MethodPut, "/scim/v2/Groups/{id}", "replaceSCIMGroup", 256<<10, 0, s.handleSCIMReplaceGroup),
+		scimWrite(http.MethodPatch, "/scim/v2/Groups/{id}", "patchSCIMGroup", 256<<10, 0, s.handleSCIMPatchGroup),
+		{Method: http.MethodDelete, Pattern: "/scim/v2/Groups/{id}", OperationID: "deleteSCIMGroup", Auth: httpx.SCIMToken,
+			Guard: guard, Extension: adr, Handler: s.handleSCIMDeleteGroup},
 
 		{Method: http.MethodGet, Pattern: "/v1/scim/tokens", OperationID: "listSCIMTokens", Auth: httpx.SessionOrKey,
 			MinRole: RoleAdmin, Scopes: adminScopes, Purpose: "listing SCIM provisioning tokens", Extension: adr, Handler: s.handleListSCIMTokens},
@@ -260,12 +268,24 @@ func (s *Service) handleSCIMResourceTypes(w http.ResponseWriter, _ *http.Request
 			"location":     s.baseURL() + "/scim/v2/ResourceTypes/User",
 		},
 	}
+	groupRT := map[string]any{
+		"schemas":     []string{scimResTypeSchema},
+		"id":          "Group",
+		"name":        "Group",
+		"endpoint":    "/Groups",
+		"description": "Organization approver groups synchronized from an enterprise IdP.",
+		"schema":      scimGroupSchema,
+		"meta": map[string]string{
+			"resourceType": "ResourceType",
+			"location":     s.baseURL() + "/scim/v2/ResourceTypes/Group",
+		},
+	}
 	return writeSCIMJSON(w, http.StatusOK, map[string]any{
 		"schemas":      []string{scimListSchema},
-		"totalResults": 1,
-		"itemsPerPage": 1,
+		"totalResults": 2,
+		"itemsPerPage": 2,
 		"startIndex":   1,
-		"Resources":    []any{userRT},
+		"Resources":    []any{userRT, groupRT},
 	})
 }
 
@@ -294,12 +314,30 @@ func (s *Service) handleSCIMSchemas(w http.ResponseWriter, _ *http.Request) erro
 			"location":     s.baseURL() + "/scim/v2/Schemas/" + scimUserSchema,
 		},
 	}
+	groupSchema := map[string]any{
+		"schemas":     []string{scimSchemaSchema},
+		"id":          scimGroupSchema,
+		"name":        "Group",
+		"description": "Core RFC 7643 Group schema subset governing fail-closed policy approvers.",
+		"attributes": []map[string]any{
+			{"name": "displayName", "type": "string", "multiValued": false, "required": true, "caseExact": false, "mutability": "readWrite", "uniqueness": "server"},
+			{"name": "externalId", "type": "string", "multiValued": false, "required": false, "caseExact": true, "mutability": "readWrite", "uniqueness": "server"},
+			{"name": "members", "type": "complex", "multiValued": true, "required": false, "subAttributes": []map[string]any{
+				{"name": "value", "type": "string", "multiValued": false, "required": true},
+				{"name": "display", "type": "string", "multiValued": false, "mutability": "readOnly"},
+			}},
+		},
+		"meta": map[string]string{
+			"resourceType": "Schema",
+			"location":     s.baseURL() + "/scim/v2/Schemas/" + scimGroupSchema,
+		},
+	}
 	return writeSCIMJSON(w, http.StatusOK, map[string]any{
 		"schemas":      []string{scimListSchema},
-		"totalResults": 1,
-		"itemsPerPage": 1,
+		"totalResults": 2,
+		"itemsPerPage": 2,
 		"startIndex":   1,
-		"Resources":    []any{userSchema},
+		"Resources":    []any{userSchema, groupSchema},
 	})
 }
 

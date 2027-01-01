@@ -140,6 +140,9 @@ const (
 	AdminSCIMUserProvisioned   = "scim.user_provisioned"
 	AdminSCIMUserUpdated       = "scim.user_updated"
 	AdminSCIMUserDeprovisioned = "scim.user_deprovisioned"
+	AdminSCIMGroupCreated      = "scim.group_created"
+	AdminSCIMGroupUpdated      = "scim.group_updated"
+	AdminSCIMGroupDeleted      = "scim.group_deleted"
 )
 
 // AdminActions lists every admin action this build records. Tests check each name against the
@@ -163,6 +166,7 @@ var AdminActions = []string{
 	AdminObserveSessionSealed, AdminObserveFrameExcluded,
 	AdminLockdownOffRequested, AdminLockdownAcknowledged,
 	AdminSCIMTokenCreated, AdminSCIMTokenRevoked, AdminSCIMUserProvisioned, AdminSCIMUserUpdated, AdminSCIMUserDeprovisioned,
+	AdminSCIMGroupCreated, AdminSCIMGroupUpdated, AdminSCIMGroupDeleted,
 }
 
 // AdminEventActions are admin events recorded without a deed (AppendAdminEvent): security events

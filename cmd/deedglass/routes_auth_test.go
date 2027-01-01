@@ -216,7 +216,7 @@ var rauthIDPrefix = map[string]string{
 	"agents":   ids.Agent, "keys": ids.APIKey, "members": ids.Membership, "policies": ids.Policy,
 	"actions": ids.Action, "approvals": ids.Approval, "webhooks": ids.Webhook, "deeds": ids.Deed,
 	"connectors": ids.Connector, "anomalies": ids.Anomaly, "replays": ids.Replay, "suggestions": ids.Suggestion,
-	"tokens": ids.SCIMToken, "Users": ids.User,
+	"tokens": ids.SCIMToken, "Users": ids.User, "Groups": ids.SCIMGroup,
 }
 
 // rauthPath fills a pattern's wildcards with syntactically valid placeholders, chosen by the
