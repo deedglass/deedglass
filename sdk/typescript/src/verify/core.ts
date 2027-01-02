@@ -22,6 +22,7 @@ export {
   splitLines,
   splitTextLines,
   manyLines,
+  type BundleStatus,
   type Report,
   type Failure,
   type Warning,
@@ -29,6 +30,8 @@ export {
   type VerifyOptions,
 } from './report.js';
 export type { DeedResult, Envelope, Body } from './deed.js';
+export { untarGzip, type TarEntry, type UntarOptions } from './tar.js';
+export { verifyBundle, type BundleVerifyOptions } from './bundle.js';
 
 /** Checks one deed on its own. Resolves with the deed, or rejects with a VerifyError. */
 export function verifyDeed(text: string | Uint8Array, keys: SealKeySet, opts: { strict?: boolean } = {}): Promise<DeedResult> {

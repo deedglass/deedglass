@@ -41,6 +41,16 @@ export interface KeyUse {
   source: string;
 }
 
+/** Bundle verification status matching internal/deed/report.go BundleStatus. */
+export interface BundleStatus {
+  manifest: 'ok' | 'mismatch' | 'invalid';
+  manifest_seal: 'ok' | 'missing' | 'invalid';
+  sealed_by: string | null;
+  sealed_by_keys?: string[];
+  files: number;
+  input: string;
+}
+
 export interface Report {
   object: 'verification_report';
   result: 'valid' | 'invalid' | 'cannot_determine';
@@ -56,7 +66,7 @@ export interface Report {
   keys_pinned: boolean;
   kinds: Record<string, number>;
   verdicts_recorded: Record<string, number>;
-  bundle: null;
+  bundle: BundleStatus | null;
   failures: Failure[];
   warnings: Warning[];
   duration_ms: number;
@@ -240,6 +250,10 @@ export class Verifier {
   fail(f: Failure): void {
     if (this.rep.failures.length < MAX_FAILURES) this.rep.failures.push(f);
     if (!this.opts.all || cannotDetermine(f.code)) this.stopped = true;
+  }
+
+  setBundle(b: BundleStatus | null): void {
+    this.rep.bundle = b;
   }
 
   private async consume(o: Out, input: string, line: number): Promise<void> {

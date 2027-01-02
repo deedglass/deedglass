@@ -31,6 +31,9 @@ MESSAGES: dict[str, tuple[str, str]] = {
     "chain_time_regression": ("Deed {seq} was sealed before deed {prev}.", "Treat the chain as altered from deed {seq}."),
     "unsupported_algorithm": ("Deed {seq} is sealed with an algorithm this verifier can't check ({detail}).", "Check it with a verifier that supports that algorithm."),
     "seal_missing": ("Deed {seq} is missing a seal it must carry ({detail}).", "Treat this deed as altered, or ask the issuer for the deed as it was sealed."),
+    "timestamp_invalid": ("The timestamp of deed {seq} doesn't verify: {detail}.", "Treat this timestamp as unusable, and ask the issuer for the timestamps.json it wrote."),
+    "timestamp_mismatch": ("Deed {seq} doesn't match the head timestamped at {when}: the chain was changed after that time.", "Treat deed {seq} and every later deed as altered, and ask the issuer why."),
+    "chain_tail_missing": ("Deeds after {last} are missing: deed {seq} was timestamped at {when}.", "Ask the issuer for the chain up to deed {seq}. If they can't give it, treat the chain as cut short after that time."),
 }
 
 

@@ -9,6 +9,7 @@ from .bundle import BundleReader, Observed, check_manifest, check_manifest_seal
 from .deed import Deed, genesis, verify_deed
 from .errors import CANNOT_DETERMINE, VerifyError
 from .keys import KeySet, parse_key_set
+from .rfc3161 import Cert, MAX_BUNDLE_TIMESTAMPS, check_timestamps_docs, parse_timestamps_file
 
 VERIFIER = "deedglass-verify (Python) 0.1.0"
 
@@ -56,6 +57,8 @@ class Report:
     kinds: dict[str, int] = field(default_factory=dict)
     keys_used: dict[str, int] = field(default_factory=dict)
     bundle: dict[str, Any] | None = None
+    timestamps: list[dict[str, Any]] = field(default_factory=list)
+    body_hashes: dict[int, str] = field(default_factory=dict)
     failure: VerifyError | None = None
     warnings: list[dict[str, str]] = field(default_factory=list)
     keys_pinned: bool = False
@@ -81,6 +84,7 @@ class Report:
         self.kinds[d.kind] = self.kinds.get(d.kind, 0) + 1
         for k in d.key_ids:
             self.keys_used[k] = self.keys_used.get(k, 0) + 1
+        self.body_hashes[d.seq] = d.body_hash
 
     def to_json(self) -> dict[str, Any]:
         f = self.failure
@@ -89,7 +93,7 @@ class Report:
             msg, nxt = f.message()
             failures.append({"code": f.code, "seq": f.seq, "deed": f.extra.get("deed"), "field": f.field,
                              "message": msg, "next": nxt})
-        return {
+        out: dict[str, Any] = {
             "object": "verification_report",
             "result": self.result,
             "deeds": self.deeds,
@@ -108,6 +112,9 @@ class Report:
             "warnings": self.warnings,
             "verifier": VERIFIER,
         }
+        if self.timestamps:
+            out["timestamps"] = self.timestamps
+        return out
 
 
 def _chain_status(rep: Report, chained: bool) -> None:
@@ -166,7 +173,29 @@ def split_lines(data: bytes) -> list[bytes]:
     return [ln.rstrip(b"\r") for ln in lines]
 
 
-def verify_bundle(rep: Report, f: BinaryIO, keys: KeySet | None, strict: bool) -> KeySet | None:
+def verify_timestamps(rep: Report, docs: list[dict[str, Any]], tsa_roots: list[Cert] | None = None) -> None:
+    """Checks verified timestamps docs against rep's observed chain."""
+    if not docs or rep.failure is not None:
+        return
+    heads, err, warns = check_timestamps_docs(docs, rep.org, rep.first_seq, rep.last_seq, rep.body_hashes, tsa_roots)
+    rep.timestamps = heads
+    for w in warns:
+        if not any(x["code"] == w["code"] and x["message"] == w["message"] for x in rep.warnings):
+            rep.warnings.append(w)
+    if err is not None:
+        rep.failure = err
+        if err.code.startswith("chain_"):
+            rep.chain = "broken"
+
+
+def verify_bundle(
+    rep: Report,
+    f: BinaryIO,
+    keys: KeySet | None,
+    strict: bool,
+    tsa_roots: list[Cert] | None = None,
+    extra_timestamps: list[dict[str, Any]] | None = None,
+) -> KeySet | None:
     """A bundle: deeds stream through the verifier, then the manifest and its seal are compared.
 
     Returns the key set used. Without keys from the caller, the bundle's own keys.json is used (and
@@ -194,24 +223,26 @@ def verify_bundle(rep: Report, f: BinaryIO, keys: KeySet | None, strict: bool) -
         return keys
     st: dict[str, Any] = {"manifest": "mismatch", "manifest_seal": "missing", "sealed_by": None}
     rep.bundle = st
+    ts_docs: list[dict[str, Any]] = list(extra_timestamps or [])
     try:
         manifest_raw, seal_raw = br.finish()
         m = check_manifest(manifest_raw, br, obs)
+        if br.timestamps is not None:
+            ts_docs.insert(0, parse_timestamps_file(br.timestamps, MAX_BUNDLE_TIMESTAMPS, in_bundle=True))
     except VerifyError as e:
         rep.failure = e
         return keys
     st["manifest"] = "ok"
-    if br.timestamps is not None:
-        rep.warnings.append({"code": "timestamps_not_checked", "message": "This bundle carries timestamps.json; this verifier doesn't check timestamps. Use deedglass verify for them."})
     if seal_raw is None:
         rep.warnings.append({"code": "manifest_unsealed", "message": "The bundle manifest is not sealed."})
-        return keys
-    try:
-        st["sealed_by"] = check_manifest_seal(seal_raw, manifest_raw, m["created_at"], keys)
-    except VerifyError as e:
-        if e.code == "bundle_seal_invalid":
-            st["manifest_seal"] = "invalid"
-        rep.failure = e
-        return keys
-    st["manifest_seal"] = "ok"
+    else:
+        try:
+            st["sealed_by"] = check_manifest_seal(seal_raw, manifest_raw, m["created_at"], keys)
+            st["manifest_seal"] = "ok"
+        except VerifyError as e:
+            if e.code == "bundle_seal_invalid":
+                st["manifest_seal"] = "invalid"
+            rep.failure = e
+            return keys
+    verify_timestamps(rep, ts_docs, tsa_roots)
     return keys

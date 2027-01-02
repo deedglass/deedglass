@@ -65,6 +65,7 @@ release-bundles: ## (ci) TY-11, the 2046 test: every release's bundle in testdat
 independent-verifiers: ## TY-10: the Python and JS verifiers (verifiers/, written from spec/) reach the same verdict as this tree's CLI on every release bundle, tampered copies and every deed vector (CI workflow independent-verifiers, not required yet)
 	go build -o .tmp/deedglass-crosscheck ./cmd/deedglass
 	python3 verifiers/crosscheck.py .tmp/deedglass-crosscheck
+	python3 verifiers/test_rfc3161.py
 
 rename-guard: ## (ci) fail on any retired identifier (docs/NAMING.md, ADR-012)
 	@scripts/rename_guard.sh

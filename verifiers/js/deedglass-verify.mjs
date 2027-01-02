@@ -44,6 +44,9 @@ const MESSAGES = {
   chain_time_regression: ['Deed {seq} was sealed before deed {prev}.', 'Treat the chain as altered from deed {seq}.'],
   unsupported_algorithm: ["Deed {seq} is sealed with an algorithm this verifier can't check ({detail}).", 'Check it with a verifier that supports that algorithm.'],
   seal_missing: ['Deed {seq} is missing a seal it must carry ({detail}).', 'Treat this deed as altered, or ask the issuer for the deed as it was sealed.'],
+  timestamp_invalid: ["The timestamp of deed {seq} doesn't verify: {detail}.", 'Treat this timestamp as unusable, and ask the issuer for the timestamps.json it wrote.'],
+  timestamp_mismatch: ["Deed {seq} doesn't match the head timestamped at {when}: the chain was changed after that time.", 'Treat deed {seq} and every later deed as altered, and ask the issuer why.'],
+  chain_tail_missing: ['Deeds after {last} are missing: deed {seq} was timestamped at {when}.', "Ask the issuer for the chain up to deed {seq}. If they can't give it, treat the chain as cut short after that time."],
 };
 
 export class VerifyError extends Error {
@@ -1113,7 +1116,7 @@ export async function verifyDeed(raw, keys, { strict = false } = {}) {
 // ---- reports, chains and loose deeds (§11.2) -----------------------------------------------------------
 
 export function newReport() {
-  return { needsPinned: false, deeds: 0, intact: 0, org: null, first_seq: null, last_seq: null, from: null, to: null, chain: 'not_checked', kinds: {}, keysUsed: {}, bundle: null, failure: null, warnings: [], keys_pinned: false };
+  return { needsPinned: false, deeds: 0, intact: 0, org: null, first_seq: null, last_seq: null, from: null, to: null, chain: 'not_checked', kinds: {}, keysUsed: {}, bodyHashes: new Map(), timestamps: [], bundle: null, failure: null, warnings: [], keys_pinned: false };
 }
 const resultOf = (rep) => (rep.failure === null ? (rep.needsPinned && !rep.keys_pinned ? 'cannot_determine' : 'valid') : CANNOT_DETERMINE.has(rep.failure.code) ? 'cannot_determine' : 'invalid');
 export const exitCode = (rep) => ({ valid: 0, invalid: 1, cannot_determine: 2 })[resultOf(rep)];
@@ -1127,6 +1130,7 @@ function addDeed(rep, d) {
   rep.to = rep.to === null || d.issuedAt > rep.to ? d.issuedAt : rep.to;
   rep.kinds[d.kind] = (rep.kinds[d.kind] ?? 0) + 1;
   for (const k of d.keyIds) rep.keysUsed[k] = (rep.keysUsed[k] ?? 0) + 1;
+  rep.bodyHashes.set(d.seq, d.bodyHash);
 }
 
 export function reportJSON(rep) {
@@ -1136,12 +1140,14 @@ export function reportJSON(rep) {
     const [message, next] = f.message2();
     failures.push({ code: f.code, seq: f.seq, deed: f.f.deed ?? null, field: f.field, message, next });
   }
-  return {
+  const out = {
     object: 'verification_report', result: resultOf(rep), deeds: rep.deeds, intact: rep.intact, org: rep.org,
     first_seq: rep.first_seq, last_seq: rep.last_seq, from: rep.from, to: rep.to, chain: { status: rep.chain },
     seal_keys: Object.keys(rep.keysUsed).sort().map((id) => ({ id, deeds: rep.keysUsed[id] })), keys_pinned: rep.keys_pinned,
     kinds: Object.fromEntries(Object.entries(rep.kinds).sort()), bundle: rep.bundle, failures, warnings: rep.warnings, verifier: VERIFIER,
   };
+  if (rep.timestamps && rep.timestamps.length) out.timestamps = rep.timestamps;
+  return out;
 }
 
 /** One deed on its own: its checks, and the genesis link when its seq is 1. */
@@ -1509,12 +1515,530 @@ async function checkManifestSeal(raw, manifestRaw, createdAt, keys) {
   return s.seal_key_id;
 }
 
+// ---- RFC 3161 ASN.1 DER & X.509 Verification ------------------------------------------------------
+
+class DERError extends Error {}
+
+function bytesEq(a, b) {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+function derTLV(buf, pos, end) {
+  const start = pos;
+  if (pos >= end) throw new DERError('unexpected EOF');
+  const tag = buf[pos++];
+  if ((tag & 0x1f) === 0x1f) throw new DERError('high tag number unsupported');
+  if (pos >= end) throw new DERError('unexpected EOF in length');
+  const lb = buf[pos++];
+  let len;
+  if (lb < 0x80) {
+    len = lb;
+  } else {
+    if (lb === 0x80) throw new DERError('indefinite length disallowed in DER');
+    if (lb === 0xff) throw new DERError('reserved length 0xff');
+    const n = lb & 0x7f;
+    if (n > 4 || pos + n > end) throw new DERError('invalid long-form length');
+    if (buf[pos] === 0) throw new DERError('non-minimal DER length');
+    len = 0;
+    for (let i = 0; i < n; i++) len = len * 256 + buf[pos++];
+    if (len < 128) throw new DERError('non-minimal DER length < 128');
+  }
+  const valEnd = pos + len;
+  if (valEnd > end) throw new DERError('DER length overflows container');
+  return [{ tag, raw: buf.subarray(start, valEnd), content: buf.subarray(pos, valEnd) }, valEnd];
+}
+
+function derOne(buf) {
+  const [tlv, end] = derTLV(buf, 0, buf.length);
+  if (end !== buf.length) throw new DERError('trailing bytes after DER element');
+  return tlv;
+}
+
+function derChildren(tlv, expectedTag = null) {
+  if (expectedTag !== null && tlv.tag !== expectedTag) throw new DERError(`expected 0x${expectedTag.toString(16)}`);
+  if ((tlv.tag & 0x20) === 0) throw new DERError('expected constructed tag');
+  const out = [];
+  for (let p = 0; p < tlv.content.length; ) {
+    const [c, np] = derTLV(tlv.content, p, tlv.content.length);
+    out.push(c);
+    p = np;
+  }
+  return out;
+}
+
+const derSeq = (t) => derChildren(t, 0x30);
+const derSet = (t) => derChildren(t, 0x31);
+const isCtx = (t, num, cons = null) => (t.tag & 0xc0) === 0x80 && (t.tag & 0x1f) === num && (cons === null || Boolean(t.tag & 0x20) === cons);
+
+function derBigInt(tlv) {
+  if (tlv.tag !== 0x02 || tlv.content.length === 0) throw new DERError('invalid INTEGER');
+  const b = tlv.content;
+  if (b.length >= 2 && ((b[0] === 0 && (b[1] & 0x80) === 0) || (b[0] === 0xff && (b[1] & 0x80) !== 0))) {
+    throw new DERError('non-minimal DER INTEGER');
+  }
+  let v = 0n;
+  const neg = (b[0] & 0x80) !== 0;
+  for (const x of b) v = (v << 8n) | BigInt(neg ? x ^ 0xff : x);
+  return neg ? -(v + 1n) : v;
+}
+
+function derBool(tlv) {
+  if (tlv.tag !== 0x01 || tlv.content.length !== 1) throw new DERError('invalid BOOLEAN');
+  if (tlv.content[0] === 0x00) return false;
+  if (tlv.content[0] === 0xff) return true;
+  throw new DERError('non-canonical BOOLEAN');
+}
+
+function derOctets(tlv) {
+  if (tlv.tag !== 0x04) throw new DERError('invalid OCTET STRING');
+  return tlv.content;
+}
+
+function derBits(tlv) {
+  if (tlv.tag !== 0x03 || tlv.content.length < 1) throw new DERError('invalid BIT STRING');
+  const unused = tlv.content[0];
+  if (unused > 7 || (tlv.content.length === 1 && unused !== 0)) throw new DERError('invalid BIT STRING');
+  const p = tlv.content.subarray(1);
+  if (unused && (p[p.length - 1] & ((1 << unused) - 1)) !== 0) throw new DERError('non-zero unused bits');
+  return p;
+}
+
+function derOID(tlv) {
+  if (tlv.tag !== 0x06 || tlv.content.length === 0) throw new DERError('invalid OID');
+  const b = tlv.content;
+  const f = b[0];
+  const arcs = f < 40 ? [0, f] : f < 80 ? [1, f - 40] : [2, f - 80];
+  for (let i = 1; i < b.length; ) {
+    if (b[i] === 0x80) throw new DERError('non-minimal OID VLQ');
+    let v = 0, steps = 0;
+    for (;;) {
+      if (i >= b.length || steps++ >= 5) throw new DERError('invalid OID arc');
+      const o = b[i++];
+      v = (v << 7) | (o & 0x7f);
+      if ((o & 0x80) === 0) break;
+    }
+    arcs.push(v);
+  }
+  return arcs.join('.');
+}
+
+function derTimeMs(tlv) {
+  const s = new TextDecoder('ascii').decode(tlv.content);
+  if (tlv.tag === 0x17) {
+    const m = /^(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})Z$/.exec(s);
+    if (!m) throw new DERError('invalid UTCTime');
+    const yy = Number(m[1]), mo = Number(m[2]), dd = Number(m[3]), hh = Number(m[4]), mi = Number(m[5]), ss = Number(m[6]);
+    const yr = yy < 50 ? 2000 + yy : 1900 + yy;
+    const ms = Date.UTC(yr, mo - 1, dd, hh, mi, ss);
+    const dt = new Date(ms);
+    if (dt.getUTCFullYear() !== yr || dt.getUTCMonth() + 1 !== mo || dt.getUTCDate() !== dd) throw new DERError('invalid UTCTime date');
+    return ms;
+  }
+  if (tlv.tag === 0x18) {
+    const m = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(?:\.(\d+))?Z$/.exec(s);
+    if (!m) throw new DERError('invalid GeneralizedTime');
+    if (m[7] && m[7].endsWith('0')) throw new DERError('non-canonical fractional GeneralizedTime');
+    const yr = Number(m[1]), mo = Number(m[2]), dd = Number(m[3]), hh = Number(m[4]), mi = Number(m[5]), ss = Number(m[6]);
+    const msec = m[7] ? Number((m[7] + '000').slice(0, 3)) : 0;
+    const ms = Date.UTC(yr, mo - 1, dd, hh, mi, ss, msec);
+    const dt = new Date(ms);
+    if (dt.getUTCFullYear() !== yr || dt.getUTCMonth() + 1 !== mo || dt.getUTCDate() !== dd) throw new DERError('invalid GeneralizedTime date');
+    return ms;
+  }
+  throw new DERError('expected ASN.1 Time');
+}
+
+const OID_SIGNED_DATA = '1.2.840.113549.1.7.2';
+const OID_TST_INFO = '1.2.840.113549.1.9.16.1.4';
+const OID_ATTR_CONTENT_TYPE = '1.2.840.113549.1.9.3';
+const OID_ATTR_DIGEST = '1.2.840.113549.1.9.4';
+const OID_ATTR_SIGNING_V1 = '1.2.840.113549.1.9.16.2.12';
+const OID_ATTR_SIGNING_V2 = '1.2.840.113549.1.9.16.2.47';
+const OID_SHA256 = '2.16.840.1.101.3.4.2.1';
+const OID_SHA384 = '2.16.840.1.101.3.4.2.2';
+const OID_SHA512 = '2.16.840.1.101.3.4.2.3';
+const OID_RSA = '1.2.840.113549.1.1.1';
+const OID_RSA_SHA256 = '1.2.840.113549.1.1.11';
+const OID_RSA_SHA384 = '1.2.840.113549.1.1.12';
+const OID_RSA_SHA512 = '1.2.840.113549.1.1.13';
+const OID_EC_PUB = '1.2.840.10045.2.1';
+const OID_ECDSA_SHA256 = '1.2.840.10045.4.3.2';
+const OID_ECDSA_SHA384 = '1.2.840.10045.4.3.3';
+const OID_ECDSA_SHA512 = '1.2.840.10045.4.3.4';
+const OID_ED25519 = '1.3.101.112';
+const OID_P256 = '1.2.840.10045.3.1.7';
+const OID_P384 = '1.3.132.0.34';
+const OID_P521 = '1.3.132.0.35';
+const OID_EXT_KEY_USAGE = '2.5.29.37';
+const OID_BASIC_CONSTRAINTS = '2.5.29.19';
+const OID_KEY_USAGE = '2.5.29.15';
+const OID_SUBJECT_KEY_ID = '2.5.29.14';
+const OID_TIME_STAMPING = '1.3.6.1.5.5.7.3.8';
+
+const DIGEST_NAMES = { [OID_SHA256]: 'SHA-256', [OID_SHA384]: 'SHA-384', [OID_SHA512]: 'SHA-512' };
+const EC_CURVES = { [OID_P256]: ['P-256', 32], [OID_P384]: ['P-384', 48], [OID_P521]: ['P-521', 66] };
+
+function parseAlgId(tlv) {
+  const els = derSeq(tlv);
+  if (els.length < 1 || els.length > 2) throw new DERError('invalid AlgorithmIdentifier');
+  return [derOID(els[0]), els.length === 2 && els[1].tag === 0x06 ? derOID(els[1]) : null];
+}
+
+function parseCertDER(raw) {
+  const top = derSeq(derOne(raw));
+  if (top.length !== 3) throw new DERError('invalid Cert');
+  const tbs = derSeq(top[0]);
+  let idx = 0;
+  if (tbs.length && isCtx(tbs[0], 0, true)) {
+    const v = derChildren(tbs[0]);
+    if (v.length !== 1) throw new DERError('invalid Cert version');
+    derBigInt(v[0]);
+    idx = 1;
+  }
+  if (tbs.length < idx + 6) throw new DERError('truncated TBSCertificate');
+  const serial = derBigInt(tbs[idx]);
+  parseAlgId(tbs[idx + 1]);
+  const issuerRaw = tbs[idx + 2].raw;
+  const val = derSeq(tbs[idx + 3]);
+  if (val.length !== 2) throw new DERError('invalid Validity');
+  const notBefore = derTimeMs(val[0]), notAfter = derTimeMs(val[1]);
+  const subjectRaw = tbs[idx + 4].raw;
+  const spkiTlv = tbs[idx + 5];
+  const spki = derSeq(spkiTlv);
+  if (spki.length !== 2) throw new DERError('invalid SPKI');
+  const [spkiAlg, spkiParam] = parseAlgId(spki[0]);
+  const spkiKey = derBits(spki[1]);
+  let isCA = false, keyCertSign = true, ski = null;
+  const ekus = [];
+  for (const extF of tbs.slice(idx + 6)) {
+    if (isCtx(extF, 3, true)) {
+      const wrap = derChildren(extF);
+      if (wrap.length !== 1) throw new DERError('invalid extensions');
+      for (const ext of derSeq(wrap[0])) {
+        const ee = derSeq(ext);
+        if (ee.length !== 2 && ee.length !== 3) throw new DERError('invalid Extension');
+        const eOid = derOID(ee[0]);
+        if (ee.length === 3) derBool(ee[1]);
+        const ev = derOctets(ee[ee.length - 1]);
+        if (eOid === OID_BASIC_CONSTRAINTS) {
+          const bc = derSeq(derOne(ev));
+          if (bc.length && bc[0].tag === 0x01) isCA = derBool(bc[0]);
+        } else if (eOid === OID_EXT_KEY_USAGE) {
+          for (const u of derSeq(derOne(ev))) ekus.push(derOID(u));
+        } else if (eOid === OID_SUBJECT_KEY_ID) {
+          ski = derOctets(derOne(ev));
+        } else if (eOid === OID_KEY_USAGE) {
+          const ku = derBits(derOne(ev));
+          keyCertSign = Boolean(ku.length && (ku[0] & 0x04));
+        }
+      }
+    }
+  }
+  const [sigAlg] = parseAlgId(top[1]);
+  const sigBytes = derBits(top[2]);
+  return { raw, tbsRaw: top[0].raw, serial, issuerRaw, subjectRaw, notBefore, notAfter, spkiRaw: spkiTlv.raw, spkiAlg, spkiParam, spkiKey, sigAlg, sigBytes, isCA, keyCertSign, ekus, ski };
+}
+
+export function parsePemRoots(pemBytes) {
+  const txt = new TextDecoder('utf-8').decode(pemBytes);
+  const lbl = 'CERT' + 'IFICATE';
+  const re = new RegExp(`-----BEGIN ${lbl}-----\\s*([A-Za-z0-9+/=\\s]+?)\\s*-----END ${lbl}-----`, 'g');
+  const roots = [];
+  let m;
+  while ((m = re.exec(txt)) !== null) {
+    const b64 = m[1].replace(/\s+/g, '');
+    const bin = atob(b64);
+    const buf = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+    roots.push(parseCertDER(buf));
+  }
+  if (!roots.length) throw new Error('no PEM certificates found');
+  return roots;
+}
+
+function derSigToP1363(sig, coordLen) {
+  const els = derSeq(derOne(sig));
+  if (els.length !== 2) return null;
+  const r = derBigInt(els[0]), s = derBigInt(els[1]);
+  if (r <= 0n || s <= 0n) return null;
+  const enc = (v) => {
+    const out = new Uint8Array(coordLen);
+    for (let i = coordLen - 1; i >= 0 && v > 0n; i--) {
+      out[i] = Number(v & 0xffn);
+      v >>= 8n;
+    }
+    return v > 0n ? null : out;
+  };
+  const rb = enc(r), sb = enc(s);
+  if (!rb || !sb) return null;
+  const res = new Uint8Array(coordLen * 2);
+  res.set(rb, 0);
+  res.set(sb, coordLen);
+  return res;
+}
+
+async function verifyDERCertSig(algOid, signerCert, digestName, msg, sig) {
+  if (algOid === OID_ED25519 || signerCert.spkiAlg === OID_ED25519) {
+    if (signerCert.spkiAlg !== OID_ED25519 || signerCert.spkiKey.length !== 32 || sig.length !== 64) return false;
+    return ed25519Verify(signerCert.spkiKey, msg, sig);
+  }
+  const rsaMap = { [OID_RSA_SHA256]: 'SHA-256', [OID_RSA_SHA384]: 'SHA-384', [OID_RSA_SHA512]: 'SHA-512' };
+  const rsaHash = algOid === OID_RSA ? digestName : rsaMap[algOid];
+  if (rsaHash) {
+    if (signerCert.spkiAlg !== OID_RSA || (digestName && rsaHash !== digestName)) return false;
+    try {
+      const kEls = derSeq(derOne(signerCert.spkiKey));
+      if (kEls.length !== 2 || derBigInt(kEls[0]) <= 0n || derBigInt(kEls[1]) < 3n) return false;
+      const ck = await crypto.subtle.importKey('spki', signerCert.spkiRaw, { name: 'RSASSA-PKCS1-v1_5', hash: rsaHash }, false, ['verify']);
+      return await crypto.subtle.verify({ name: 'RSASSA-PKCS1-v1_5' }, ck, sig, msg);
+    } catch { return false; }
+  }
+  const ecMap = { [OID_ECDSA_SHA256]: 'SHA-256', [OID_ECDSA_SHA384]: 'SHA-384', [OID_ECDSA_SHA512]: 'SHA-512' };
+  const ecHash = algOid === OID_EC_PUB ? digestName : ecMap[algOid];
+  if (ecHash) {
+    const curve = EC_CURVES[signerCert.spkiParam];
+    if (signerCert.spkiAlg !== OID_EC_PUB || !curve || (digestName && ecHash !== digestName)) return false;
+    try {
+      const p1363 = derSigToP1363(sig, curve[1]);
+      if (!p1363) return false;
+      const ck = await crypto.subtle.importKey('spki', signerCert.spkiRaw, { name: 'ECDSA', namedCurve: curve[0] }, false, ['verify']);
+      return await crypto.subtle.verify({ name: 'ECDSA', hash: ecHash }, ck, p1363, msg);
+    } catch { return false; }
+  }
+  return false;
+}
+
+async function checkCertChain(cert, intermediates, roots, atMs, depth = 0) {
+  if (depth > 8 || atMs < cert.notBefore || atMs > cert.notAfter) return false;
+  for (const r of roots) {
+    if (bytesEq(cert.raw, r.raw)) return true;
+    if (bytesEq(cert.issuerRaw, r.subjectRaw) && r.isCA && r.keyCertSign && atMs >= r.notBefore && atMs <= r.notAfter) {
+      if (await verifyDERCertSig(cert.sigAlg, r, null, cert.tbsRaw, cert.sigBytes)) return true;
+    }
+  }
+  for (const inter of intermediates) {
+    if (!bytesEq(inter.raw, cert.raw) && bytesEq(cert.issuerRaw, inter.subjectRaw) && inter.isCA && inter.keyCertSign) {
+      if (await verifyDERCertSig(cert.sigAlg, inter, null, cert.tbsRaw, cert.sigBytes)) {
+        if (await checkCertChain(inter, intermediates, roots, atMs, depth + 1)) return true;
+      }
+    }
+  }
+  return false;
+}
+
+async function verifyRFC3161Token(der, imprint, roots) {
+  if (der.length > 65536) throw new Error('token larger than 64 KiB');
+  const ci = derSeq(derOne(der));
+  if (ci.length !== 2 || derOID(ci[0]) !== OID_SIGNED_DATA || !isCtx(ci[1], 0, true)) throw new Error('not CMS SignedData');
+  const sdWrap = derChildren(ci[1]);
+  if (sdWrap.length !== 1) throw new Error('invalid SignedData');
+  const sd = derSeq(sdWrap[0]);
+  if (sd.length < 4) throw new Error('truncated SignedData');
+  const eci = derSeq(sd[2]);
+  if (eci.length !== 2 || derOID(eci[0]) !== OID_TST_INFO || !isCtx(eci[1], 0, true)) throw new Error('not TSTInfo');
+  const ecWrap = derChildren(eci[1]);
+  if (ecWrap.length !== 1) throw new Error('invalid TSTInfo octets');
+  const tstBytes = derOctets(ecWrap[0]);
+
+  const certs = [];
+  let ri = 3;
+  if (ri < sd.length && isCtx(sd[ri], 0, true)) {
+    for (const ct of derChildren(sd[ri])) certs.push(parseCertDER(ct.raw));
+    ri++;
+  }
+  if (ri < sd.length && isCtx(sd[ri], 1, true)) ri++;
+  if (ri !== sd.length - 1) throw new Error('missing SignerInfos');
+  const sis = derSet(sd[ri]);
+  if (sis.length !== 1) throw new Error('expected 1 SignerInfo');
+  const si = derSeq(sis[0]);
+  if (si.length < 6) throw new Error('truncated SignerInfo');
+  derBigInt(si[0]);
+  const sid = si[1];
+  const [digestOid] = parseAlgId(si[2]);
+  const digestName = DIGEST_NAMES[digestOid];
+  if (!digestName) throw new Error('unsupported digest algorithm');
+  if (!isCtx(si[3], 0, true)) throw new Error('signed attributes required');
+  const signedAttrsBytes = new Uint8Array(si[3].raw.length);
+  signedAttrsBytes.set(si[3].raw);
+  signedAttrsBytes[0] = 0x31;
+  const attrTlvs = derChildren(si[3]);
+  const [sigAlgOid] = parseAlgId(si[4]);
+  const sigBytes = derOctets(si[5]);
+
+  const tst = derSeq(derOne(tstBytes));
+  if (tst.length < 5 || derBigInt(tst[0]) !== 1n) throw new Error('invalid TSTInfo');
+  derOID(tst[1]);
+  const mi = derSeq(tst[2]);
+  if (mi.length !== 2) throw new Error('invalid messageImprint');
+  const [miAlg] = parseAlgId(mi[0]);
+  const miHash = derOctets(mi[1]);
+  if (miAlg !== OID_SHA256 || !bytesEq(miHash, imprint)) throw new Error('message imprint mismatch');
+  derBigInt(tst[3]);
+  const genTimeMs = derTimeMs(tst[4]);
+
+  let signer = null;
+  if (isCtx(sid, 0, false)) {
+    for (const c of certs) if (c.ski && bytesEq(c.ski, sid.content)) { signer = c; break; }
+  } else {
+    const se = derSeq(sid);
+    if (se.length !== 2) throw new Error('invalid SignerIdentifier');
+    const ser = derBigInt(se[1]);
+    for (const c of certs) if (bytesEq(c.issuerRaw, se[0].raw) && c.serial === ser) { signer = c; break; }
+  }
+  if (!signer) throw new Error('signer cert missing');
+
+  const wantTstDigest = new Uint8Array(await crypto.subtle.digest(digestName, tstBytes));
+  let gotType = false, gotDigest = false, gotEss = false;
+  for (const at of attrTlvs) {
+    const ae = derSeq(at);
+    if (ae.length !== 2) throw new Error('invalid attribute');
+    const aOid = derOID(ae[0]);
+    const vals = derSet(ae[1]);
+    if (vals.length !== 1) throw new Error('invalid attribute value count');
+    const v = vals[0];
+    if (aOid === OID_ATTR_CONTENT_TYPE) {
+      if (derOID(v) !== OID_TST_INFO) throw new Error('contentType not TSTInfo');
+      gotType = true;
+    } else if (aOid === OID_ATTR_DIGEST) {
+      if (!bytesEq(derOctets(v), wantTstDigest)) throw new Error('messageDigest mismatch');
+      gotDigest = true;
+    } else if (aOid === OID_ATTR_SIGNING_V1 || aOid === OID_ATTR_SIGNING_V2) {
+      const v2 = aOid === OID_ATTR_SIGNING_V2;
+      const sc = derSeq(v);
+      if (!sc.length) throw new Error('empty SigningCertificate');
+      const ids = derSeq(sc[0]);
+      if (!ids.length) throw new Error('empty ESSCertID list');
+      const cid = derSeq(ids[0]);
+      if (!cid.length) throw new Error('empty ESSCertID');
+      let essHashAlg = v2 ? 'SHA-256' : 'SHA-1';
+      let hi = 0;
+      if (v2 && cid[0].tag === 0x30) {
+        const [eo] = parseAlgId(cid[0]);
+        essHashAlg = DIGEST_NAMES[eo] ?? '';
+        if (!essHashAlg) throw new Error('unsupported ESS hash');
+        hi = 1;
+      }
+      if (hi >= cid.length) throw new Error('missing ESS hash');
+      const wantCertHash = derOctets(cid[hi]);
+      const gotCertHash = new Uint8Array(await crypto.subtle.digest(essHashAlg, signer.raw));
+      if (!bytesEq(gotCertHash, wantCertHash)) throw new Error('ESS signing-cert hash mismatch');
+      gotEss = true;
+    }
+  }
+  if (!gotType || !gotDigest || !gotEss) throw new Error('missing required signed attribute');
+  if (!(await verifyDERCertSig(sigAlgOid, signer, digestName, signedAttrsBytes, sigBytes))) throw new Error('TSA signature invalid');
+  if (!signer.ekus.includes(OID_TIME_STAMPING)) throw new Error('missing TimeStamping EKU');
+  if (genTimeMs < signer.notBefore || genTimeMs > signer.notAfter) throw new Error('genTime outside cert validity');
+
+  let pinned = false;
+  if (roots) {
+    if (!(await checkCertChain(signer, certs, roots, genTimeMs))) throw new Error('TSA chain not trusted by --tsa-roots');
+    pinned = true;
+  }
+  return { genTimeMs, pinned };
+}
+
+function fmtIsoMs(ms) { return new Date(ms).toISOString(); }
+function fmtHumanMs(ms) { return new Date(ms).toISOString().replace('T', ' ').replace(/\.\d{3}Z$/, ' UTC'); }
+
+export function parseTimestampsFile(raw, limit = 1 << 20, inBundle = false) {
+  const bad = (detail) => inBundle ? new VerifyError('bundle_invalid', { detail: `This bundle's timestamps.json is not valid (${detail}).` }) : new VerifyError('timestamp_invalid', { seq: null, detail });
+  if (raw.length > limit) throw bad('too large');
+  let doc;
+  try { doc = parseStrict(raw); } catch (e) { throw bad(e.message); }
+  if (jcs(doc) !== new TextDecoder().decode(raw) || typeof doc !== 'object' || !doc || Array.isArray(doc)) throw bad('not canonical JSON');
+  const keys = Object.keys(doc).sort();
+  if (keys.join(',') !== 'heads,object,org,v' || doc.object !== 'head_timestamps' || doc.v !== 1 || !IDS.org.test(doc.org) || !Array.isArray(doc.heads) || doc.heads.length > 100000) throw bad('invalid header');
+  let prevSeq = 0;
+  for (const ent of doc.heads) {
+    if (typeof ent !== 'object' || !ent || Array.isArray(ent) || Object.keys(ent).sort().join(',') !== 'head,rfc3161,scitt') throw bad('invalid entry');
+    const h = ent.head;
+    if (typeof h !== 'object' || !h || Array.isArray(h) || Object.keys(h).sort().join(',') !== 'body_hash,deed_id,issued_at,object,org,seq,v') throw bad('invalid head');
+    if (h.object !== 'chain_head' || h.v !== 1 || h.org !== doc.org || !Number.isSafeInteger(h.seq) || h.seq < 1 || h.seq <= prevSeq || !IDS.deed.test(h.deed_id) || !DIGEST.test(h.body_hash) || !validTime(h.issued_at)) throw bad('invalid head fields');
+    prevSeq = h.seq;
+    if (!Array.isArray(ent.rfc3161) || !Array.isArray(ent.scitt) || (!ent.rfc3161.length && !ent.scitt.length) || ent.rfc3161.length > 8 || ent.scitt.length > 4) throw bad('invalid evidence');
+    for (const t of ent.rfc3161) {
+      if (typeof t !== 'object' || !t || Object.keys(t).sort().join(',') !== 'token,tsa' || typeof t.tsa !== 'string' || !/^https?:\/\/[^@\s]+$/.test(t.tsa) || t.tsa.length > 512) throw bad('invalid rfc3161 entry');
+      const tok = b64urlDecode(t.token);
+      if (!tok || tok.length > 65536) throw bad('invalid token encoding');
+    }
+    for (const r of ent.scitt) {
+      if (typeof r !== 'object' || !r || Object.keys(r).sort().join(',') !== 'inclusion,service,service_key,statement') throw bad('invalid scitt entry');
+    }
+  }
+  return doc;
+}
+
+async function verifyTimestampsDocs(rep, docs, tsaRoots) {
+  if (!docs || !docs.length || rep.failure) return;
+  const heads = [];
+  let unpinTsa = false, hasScitt = false, before = 0;
+  for (const doc of docs) {
+    for (const ent of doc.heads) {
+      const h = ent.head;
+      const imp = new Uint8Array(await crypto.subtle.digest('SHA-256', utf8(jcs(h))));
+      const ev = [];
+      let earliest = null;
+      for (const t of ent.rfc3161) {
+        const der = b64urlDecode(t.token);
+        let res;
+        try {
+          res = await verifyRFC3161Token(der, imp, tsaRoots);
+        } catch (e) {
+          rep.failure = new VerifyError('timestamp_invalid', { seq: h.seq, detail: `the token from ${t.tsa}: ${e.message}` });
+          return;
+        }
+        unpinTsa ||= !res.pinned;
+        if (earliest === null || res.genTimeMs < earliest) earliest = res.genTimeMs;
+        ev.push({ kind: 'rfc3161', source: t.tsa, time: fmtIsoMs(res.genTimeMs), pinned: res.pinned });
+      }
+      if (ent.scitt.length) {
+        hasScitt = true;
+        for (const r of ent.scitt) {
+          const ms = Date.parse(h.issued_at);
+          if (earliest === null) earliest = ms;
+          ev.push({ kind: 'scitt', source: r.service, time: h.issued_at, pinned: false });
+        }
+      }
+      const whenHuman = earliest !== null ? fmtHumanMs(earliest) : h.issued_at;
+      const whenIso = earliest !== null ? fmtIsoMs(earliest) : h.issued_at;
+      let compared = 'not_checked';
+      if (rep.org !== null && rep.first_seq !== null && rep.last_seq !== null) {
+        if (h.org !== rep.org) {
+          rep.failure = new VerifyError('timestamp_invalid', { seq: h.seq, detail: `head org ${h.org} != ${rep.org}` });
+          return;
+        }
+        if (h.seq > rep.last_seq) {
+          rep.failure = new VerifyError('chain_tail_missing', { seq: h.seq, last: rep.last_seq, when: whenHuman });
+          rep.chain = 'broken';
+          return;
+        }
+        if (h.seq < rep.first_seq) { before++; compared = 'before_range'; }
+        else if (rep.bodyHashes.has(h.seq)) {
+          if (rep.bodyHashes.get(h.seq) !== h.body_hash) {
+            rep.failure = new VerifyError('timestamp_mismatch', { seq: h.seq, when: whenHuman });
+            return;
+          }
+          compared = 'matches';
+        }
+      }
+      heads.push({ seq: h.seq, body_hash: h.body_hash, at: whenIso, compared, evidence: ev });
+    }
+  }
+  rep.timestamps = heads;
+  if (unpinTsa) rep.warnings.push({ code: 'tsa_not_pinned', message: 'The TSA chains were checked against themselves, not against roots you trust.' });
+  if (hasScitt) rep.warnings.push({ code: 'service_not_pinned', message: 'The transparency service registration was not checked against --scitt-key in this standalone verifier.' });
+  if (before > 0) rep.warnings.push({ code: 'timestamp_before_range', message: `${before} timestamped head(s) fell before the earliest deed in range.` });
+}
+
 /**
  * An export bundle: deeds stream through the verifier, then the manifest and its seal are compared.
  * input is the .tar.gz as a Uint8Array or a ReadableStream. Without keys, the bundle's own keys.json is
  * used (not pinned: keys inside a bundle come from the exporter). Resolves with a report.
  */
-export async function verifyBundle(input, keys = null, { strict = false, rep = newReport() } = {}) {
+export async function verifyBundle(input, keys = null, { strict = false, rep = newReport(), tsaRoots = null, extraTimestamps = [] } = {}) {
   const inf = new Inflated(input);
   try {
     const tar = new TarReader(inf);
@@ -1527,21 +2051,22 @@ export async function verifyBundle(input, keys = null, { strict = false, rep = n
       files[name] = { bytes: e.size, sha256: await sha256hex(data) };
       return data;
     };
-    let readme, keysBytes;
+    let readme, keysBytes, timestampsBytes = null;
     try {
       readme = await small('README.txt');
       keysBytes = await small('keys.json');
       const next = await bundleEntry(tar, seen, 'timestamps.json', 'deeds.jsonl');
       if (next.name === 'timestamps.json') {
-        const data = (await inf.read(next.size)).slice();
+        timestampsBytes = (await inf.read(next.size)).slice();
         await tar.skipPad(next.size);
-        files['timestamps.json'] = { bytes: next.size, sha256: await sha256hex(data) };
+        files['timestamps.json'] = { bytes: next.size, sha256: await sha256hex(timestampsBytes) };
       } else tar.pending = next;
     } catch (e) {
       if (e instanceof VerifyError) return (rep.failure = e), rep;
       throw e;
     }
     void readme;
+    const tsDocs = [...extraTimestamps];
     if (!keys) {
       try {
         keys = await parseKeySet(keysBytes);
@@ -1585,26 +2110,26 @@ export async function verifyBundle(input, keys = null, { strict = false, rep = n
         await bundleEntry(tar, seen, null);
       }
       mf = await checkManifest(manifestRaw, files, nlines, obs);
+      if (timestampsBytes !== null) tsDocs.unshift(parseTimestampsFile(timestampsBytes, 1 << 20, true));
     } catch (e) {
       if (e instanceof VerifyError) return (rep.failure = e), rep;
       throw e;
     }
     st.manifest = 'ok';
-    if (files['timestamps.json']) {
-      rep.warnings.push({ code: 'timestamps_not_checked', message: "This bundle carries timestamps.json; this verifier doesn't check timestamps. Use deedglass verify for them." });
-    }
     if (sealRaw === null) {
       rep.warnings.push({ code: 'manifest_unsealed', message: 'The bundle manifest is not sealed.' });
-      return rep;
+    } else {
+      try {
+        st.sealed_by = await checkManifestSeal(sealRaw, manifestRaw, mf.created_at, keys);
+        st.manifest_seal = 'ok';
+      } catch (e) {
+        if (!(e instanceof VerifyError)) throw e;
+        if (e.code === 'bundle_seal_invalid') st.manifest_seal = 'invalid';
+        rep.failure = e;
+        return rep;
+      }
     }
-    try {
-      st.sealed_by = await checkManifestSeal(sealRaw, manifestRaw, mf.created_at, keys);
-      st.manifest_seal = 'ok';
-    } catch (e) {
-      if (!(e instanceof VerifyError)) throw e;
-      if (e.code === 'bundle_seal_invalid') st.manifest_seal = 'invalid';
-      rep.failure = e;
-    }
+    await verifyTimestampsDocs(rep, tsDocs, tsaRoots);
     return rep;
   } finally {
     inf.cancel();
@@ -1631,7 +2156,7 @@ function human(rep) {
 }
 
 /** Verifies one path the way the CLI does; returns the report. */
-export async function verifyPath(path, keysPath, strict) {
+export async function verifyPath(path, keysPath, strict, { timestampsPaths = [], tsaRootsPath = null } = {}) {
   const { readFile } = await import('node:fs/promises');
   const rep = newReport();
   rep.needsPinned = strict;
@@ -1646,12 +2171,16 @@ export async function verifyPath(path, keysPath, strict) {
     }
     rep.keys_pinned = true;
   }
+  const tsaRoots = tsaRootsPath ? parsePemRoots(new Uint8Array(await readFile(tsaRootsPath))) : null;
+  const tsDocs = [];
+  for (const tp of timestampsPaths) tsDocs.push(parseTimestampsFile(new Uint8Array(await readFile(tp)), 256 << 20, false));
   const data = new Uint8Array(await readFile(path));
   if (data[0] === 0x1f && data[1] === 0x8b) {
-    await verifyBundle(data, keys, { strict, rep });
+    await verifyBundle(data, keys, { strict, rep, tsaRoots, extraTimestamps: tsDocs });
     keys = rep.keySet ?? keys;
   } else if (path.endsWith('.jsonl')) {
     await verifyLines(rep, splitLines(data), keys, strict);
+    await verifyTimestampsDocs(rep, tsDocs, tsaRoots);
   } else {
     let s = 0, e = data.length;
     while (s < e && [0x20, 0x09, 0x0a, 0x0d].includes(data[s])) s++;
@@ -1663,6 +2192,7 @@ export async function verifyPath(path, keysPath, strict) {
     });
     if (looksJsonl) await verifyLines(rep, lines, keys, strict);
     else await verifyOne(rep, data, keys, strict);
+    await verifyTimestampsDocs(rep, tsDocs, tsaRoots);
   }
   if (keys && [...keys.keys.values()].some((k) => TEST_THUMBPRINTS.has(k.thumbprint))) {
     rep.warnings.push({ code: 'test_keys', message: "These deeds were sealed by Deedglass's published test keys. They mean nothing outside tests." });
@@ -1762,21 +2292,33 @@ async function main(argv) {
     if (i >= 0) args.splice(i, 1);
     return i >= 0;
   };
+  const flags = (n) => {
+    const vals = [];
+    for (;;) {
+      const i = args.indexOf(n);
+      if (i < 0) break;
+      vals.push(args[i + 1]);
+      args.splice(i, 2);
+    }
+    return vals;
+  };
   const vectors = flag('--vectors');
   if (vectors !== undefined) return runVectors(vectors);
   const keysPath = flag('--keys');
+  const tsaRootsPath = flag('--tsa-roots');
+  const timestampsPaths = flags('--timestamps');
   const strict = bool('--strict');
   const json = bool('--json');
   if (args.length !== 1 || args[0].startsWith('-')) {
-    console.error('Usage  node deedglass-verify.mjs <bundle.tar.gz | deeds.jsonl | deed.json> [--keys keys.json] [--strict] [--json]\n       node deedglass-verify.mjs --vectors <testdata/deeds>');
+    console.error('Usage  node deedglass-verify.mjs <bundle.tar.gz | deeds.jsonl | deed.json> [--keys keys.json] [--timestamps timestamps.json] [--tsa-roots roots.pem] [--strict] [--json]\n       node deedglass-verify.mjs --vectors <testdata/deeds>');
     return 2;
   }
   let rep;
   try {
-    rep = await verifyPath(args[0], keysPath, strict);
+    rep = await verifyPath(args[0], keysPath, strict, { timestampsPaths, tsaRootsPath });
   } catch (e) {
-    if (e && e.code === 'ENOENT') {
-      console.error(`✕ Can't read ${e.path}: no such file.`);
+    if (e && (e.code === 'ENOENT' || e instanceof VerifyError || e instanceof Error)) {
+      console.error(`✕ Can't read ${e.path ?? args[0]}: ${e.message}`);
       return 2;
     }
     throw e;

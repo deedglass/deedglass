@@ -173,9 +173,9 @@ def make_cases(repo: str, tmp: str) -> list[Case]:
 
 
 def stamped_cases(repo: str, tmp: str) -> list[Case]:
-    """TY-03: a bundle with timestamps.json (testdata/timestamps). The independent verifiers check
-    the file against the manifest but skip the timestamps themselves, so only bundle-level verdicts
-    are compared; deedglass verify alone checks tokens and inclusion proofs (cmd/deedglass tests)."""
+    """TY-03: a bundle with timestamps.json (testdata/timestamps). Both independent verifiers check
+    the manifest entries, RFC 3161 DER/CMS tokens, and head-to-chain matches (see test_rfc3161.py
+    for pinned --tsa-roots and malformed DER/ESS negative cases)."""
     bundle = os.path.join(repo, "testdata", "timestamps", "stamped.tar.gz")
     keys = os.path.join(repo, "testdata", "deeds", "keys", "test-keys.json")
     cases: list[Case] = [

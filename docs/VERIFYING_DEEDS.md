@@ -139,10 +139,11 @@ can timestamp heads with TSAs and a transparency service you choose (opt-in, TY-
 
 ## 8. Verify in the browser
 
-`web/verify` is the same check as a page: paste a deed or drop `deeds.jsonl`, paste or fetch the
-keys, and press Verify. Everything runs on your machine; nothing is uploaded or stored. It returns
-the same answer as the CLI on every published test vector and on a 500-case corpus of tampered
-deeds. Bundles (`.tar.gz`) are CLI-only for now. The CLI is the reference verifier.
+`web/verify` is the same check as a page: paste a deed or drop `deeds.jsonl` or a `.tar.gz`
+export bundle, paste or fetch the keys, and press Verify. Everything runs on your machine; nothing is
+uploaded or stored. It returns the same answer as the CLI on every published test vector, on every
+release bundle (v1 Ed25519 and v2 dual-sealed manifests), and on a 500-case corpus of tampered deeds.
+The CLI is the reference verifier.
 
 ## 9. FAQ
 

@@ -45,6 +45,8 @@ dist/verify/alg.d.ts
 dist/verify/alg.js
 dist/verify/b64url.d.ts
 dist/verify/b64url.js
+dist/verify/bundle.d.ts
+dist/verify/bundle.js
 dist/verify/chain.d.ts
 dist/verify/chain.js
 dist/verify/core.d.ts
@@ -77,6 +79,8 @@ dist/verify/sha256.d.ts
 dist/verify/sha256.js
 dist/verify/strict.d.ts
 dist/verify/strict.js
+dist/verify/tar.d.ts
+dist/verify/tar.js
 dist/version.d.ts
 dist/version.js
 dist/wrap.d.ts
