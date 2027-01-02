@@ -361,6 +361,7 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
+	var wkInvalidate lazyCallback
 	people.AttachKeys(keys)
 	// 5b. Policies (S12): the registry rides the same LISTEN connection as Stop (deedglass_policy
 	// next to deedglass_identity), so it subscribes before the listener starts.
@@ -421,7 +422,15 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 	ins.wireSuggestions(cfg, pol, queue, log) // S28: suggestions, the digest and their schedule
 	keys.Listener().Listen(store.LearnChannel, ins.facts.Invalidate, func() { ins.facts.Invalidate("") })
 	if oc != nil {
-		keys.Listener().Listen(store.SealKeysChannel, oc.InvalidateOrg, oc.InvalidateAll)
+		keys.Listener().Listen(store.SealKeysChannel,
+			func(org string) {
+				oc.InvalidateOrg(org)
+				wkInvalidate.Call()
+			},
+			func() {
+				oc.InvalidateAll()
+				wkInvalidate.Call()
+			})
 	}
 	// 5f'. Observe mode (S50): watched sessions, their serve job, and the session undo (its
 	// preview and SQL free; one-step undo Pro, checked by licence.go once at start and daily).
@@ -551,6 +560,7 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 		SlotLagAlertBytes: int64(cfg.SlotLagAlertMB) << 20, Log: log})
 	api.Mount(serveRoutes(api, db, ms, sk, led, people, keys, pol, gp, mw, cw, aps, whs, ua, &liveWiring{hub: hub, con: con, ov: ov, ins: ins, obs: oa, spa: spa, wk: wk, local: localWiring(e, people, db),
 		slack: &slacknotify.Handler{Store: slackstore.DB{DB: db}, Conns: cw.reg, Approvals: aps, Log: log}})...)
+	wkInvalidate.Set(api.InvalidateWellKnownKeys)
 	ln = newLimitedListener(ln, cfg.MaxConnections)
 	hs := newHTTPServer(api, log)
 	hs.RegisterOnShutdown(hub.Close) // open event streams end when shutdown starts; clients reconnect elsewhere

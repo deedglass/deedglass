@@ -184,6 +184,7 @@ builds it. Hidden commands work but aren't in `deedglass help`.
 | `deedglass version [--json] [--check [--pre]]` | Setup | Show the client and server versions | built |
 | `deedglass keys gen [--dir <dir>] [--purpose seal|licence] [--org <org_id>] [--alg Ed25519|ML-DSA-65] [--json]` | Setup | Generate a seal key | built |
 | `deedglass keys rotate [--overlap 5m] [--dir <dir>] [--json]` | Setup | Rotate the active seal key | built |
+| `deedglass keys revoke --kid <sk_…> --reason "…" [--org <org>] [--effective <rfc3339>] [--allow-no-active-key] [--json]` | Setup | Revoke a seal key | built |
 | `deedglass keys list [--server <url>] [--json]` | Setup | List seal keys | built |
 | `deedglass licence activate <key> [--json]` | Setup | Turn on a licence key (none needed today) | built |
 | `deedglass licence show [--json]` | Setup | Show this machine's licence, offline | built |
@@ -203,7 +204,7 @@ builds it. Hidden commands work but aren't in `deedglass help`.
 | `deedglass agent stop <name|agt_…> [--reason …] [--json]` | Agents | Stop an agent now | built |
 | `deedglass agent start <name|agt_…> --reason "why it's safe now" [--json]` | Agents | Start a stopped agent | built |
 | `deedglass agent keys create <name|agt_…> [--name "prod runner"] [--mode live|test] [--scope …]... [--json]` | Agents | Create an API key for an agent | built |
-| `deedglass agent keys list <name|agt_…> [--json]` | Agents | List an agent's API keys | built |
+| `deedglass agent keys list <name|agt_…> [--limit 100] [--cursor …] [--all] [--json]` | Agents | List an agent's API keys | built |
 | `deedglass agent keys roll <key_…> [--overlap 24h] [--json]` | Agents | Replace an API key, with an overlap | built |
 | `deedglass agent keys revoke <key_…> [--reason …] [--json]` | Agents | Revoke an API key | built |
 | `deedglass agent intent keygen <name> [--dir .deedglass/intent] [--force] [--json]` | Agents | Generate a signed-intent key pair | built |
@@ -214,7 +215,7 @@ builds it. Hidden commands work but aren't in `deedglass help`.
 | `deedglass org create --name "Acme" --owner-email priya@acme.test [--slug acme] [--print-link] [--admin-key] [--json]` | Agents | Create an org and its owner | built |
 | `deedglass org login-link --email sam@acme.test [--org acme] [--json]` | Agents | Print a one-time sign-in link | built |
 | `deedglass org keys create [--org acme] [--name ci] [--mode live|test] [--json]` | Agents | Create an org admin key | built |
-| `deedglass org keys list [--org acme] [--json]` | Agents | List org admin keys | built |
+| `deedglass org keys list [--org acme] [--limit 100] [--cursor …] [--all] [--json]` | Agents | List org admin keys | built |
 | `deedglass org keys revoke <key_…> [--org acme] [--reason …] [--json]` | Agents | Revoke an org admin key | built |
 | `deedglass org stop-all [--reason …] [--yes] [--json]` | Agents | Stop every agent in the org | built |
 | `deedglass org start-all [--org acme] --reason "why it's safe now" [--json]` | Agents | Start every agent not stopped one by one | built |
@@ -313,12 +314,13 @@ builds it. Hidden commands work but aren't in `deedglass help`.
 
 ## Seal keys
 
-`deedglass keys gen | rotate | list` manage the keys deeds are sealed with (`docs/SEAL_KEYS.md`).
+`deedglass keys gen | rotate | revoke | list` manage the keys deeds are sealed with (`docs/SEAL_KEYS.md`).
 
 | Command | Needs | Output | Exit |
 |---|---|---|---|
 | `keys gen [--dir <dir>]` | nothing (offline) | the key id, the file (0600), its thumbprint, and the `export DEEDGLASS_SEAL_KEY_FILE=…` line | 0; 1 when the file can't be written |
 | `keys rotate [--overlap 5m] [--dir <dir>]` | `DEEDGLASS_DATABASE_URL` | the new active key, when each old key retires, and what to restart | 0; 1 when the database refuses (the new file is removed); 2 for an overlap outside 1s to 168h |
+| `keys revoke --kid <sk_…> --reason "…" [--org <org>] [--effective <rfc3339>] [--allow-no-active-key]` | `DEEDGLASS_DATABASE_URL` | revoked key status, `revoked_at`, and optional `seal_key.revoked` deed | 0; 1 when sole active key (without `--allow-no-active-key`) or not found; 2 for bad flags or future `--effective` |
 | `keys list` | `DEEDGLASS_DATABASE_URL` | every key, newest first, with status, activation, retirement and thumbprint | 0; 1 when the database is unreachable |
 | `keys list --server <url>` | nothing | the server's public `keys.json`, checked like a verifier does | 0; 1 when unreachable or a key is unsafe |
 

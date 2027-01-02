@@ -2597,9 +2597,9 @@ paths:
       operationId: listAgentKeys
       summary: List an agent's API keys
       description: >-
-        The agent's keys, newest first, revoked and expired ones included (at most 100). The secret
-        is never shown. A Console session (viewer and up) or an org admin key; agent keys get 403
-        `insufficient_scope`.
+        Cursor-paginated list of the agent's keys, newest first, revoked and expired ones included
+        (`limit` 1–200, default 100). The secret is never shown. A Console session (viewer and up) or
+        an org admin key; agent keys get 403 `insufficient_scope`.
       tags: [Agents]
       security: [{bearerAuth: []}, {sessionCookie: []}]
       x-deedglass-auth: session_or_key
@@ -2607,9 +2607,18 @@ paths:
       parameters:
         - $ref: "#/components/parameters/DeedglassVersion"
         - $ref: "#/components/parameters/AgentId"
+        - name: limit
+          in: query
+          required: false
+          description: Page size, 1–200 (default 100).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+        - $ref: "#/components/parameters/Cursor"
       responses:
         "200":
-          description: The keys, in one page.
+          description: A page of keys (`has_more` and `next_cursor` for pagination).
           headers:
             Deedglass-Request-Id:
               $ref: "#/components/headers/DeedglassRequestId"
@@ -2925,16 +2934,25 @@ paths:
     get:
       operationId: listAdminKeys
       summary: List the org's admin keys
-      description: Newest first, revoked ones included (at most 100). The secret is never shown. Admins and owners, in the Console only.
+      description: Cursor-paginated list of the org's admin keys, newest first, revoked ones included (`limit` 1–200, default 100). The secret is never shown. Admins and owners, in the Console only.
       tags: [Agents]
       security: [{sessionCookie: []}]
       x-deedglass-auth: session
       x-deedglass-since: "2026-10-01"
       parameters:
         - $ref: "#/components/parameters/DeedglassVersion"
+        - name: limit
+          in: query
+          required: false
+          description: Page size, 1–200 (default 100).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+        - $ref: "#/components/parameters/Cursor"
       responses:
         "200":
-          description: The admin keys, in one page.
+          description: A page of admin keys (`has_more` and `next_cursor` for pagination).
           content:
             application/json:
               schema:

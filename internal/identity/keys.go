@@ -23,10 +23,12 @@ import (
 
 // Key limits.
 const (
-	MaxActiveKeys     = 10
-	MaxKeyName        = 64
-	DefaultRollWindow = 24 * time.Hour
-	MaxRollWindow     = 7 * 24 * time.Hour
+	MaxActiveKeys       = 10
+	MaxKeyName          = 64
+	KeyListLimitDefault = 100
+	KeyListLimitMax     = 200
+	DefaultRollWindow   = 24 * time.Hour
+	MaxRollWindow       = 7 * 24 * time.Hour
 )
 
 // APIKey is the api_key object.
@@ -234,37 +236,81 @@ func (s *Service) CreateAdminKey(ctx context.Context, a Actor, org ids.OrgID, in
 	return res, err
 }
 
-// ListAgentKeys returns an agent's keys, newest first, revoked ones included (at most 100).
+// ListAgentKeys returns the first page of an agent's keys, newest first, revoked ones included (up to 100).
 func (s *Service) ListAgentKeys(ctx context.Context, org ids.OrgID, agentID string) ([]APIKey, error) {
+	keys, _, err := s.ListAgentKeysPage(ctx, org, agentID, KeyListLimitDefault, "")
+	return keys, err
+}
+
+// ListAgentKeysPage returns one cursor-paginated page of an agent's keys, newest first (by id DESC).
+func (s *Service) ListAgentKeysPage(ctx context.Context, org ids.OrgID, agentID string, limit int, afterID string) ([]APIKey, bool, error) {
+	if limit < 1 {
+		limit = KeyListLimitDefault
+	} else if limit > KeyListLimitMax {
+		limit = KeyListLimitMax
+	}
+	if afterID != "" && ids.Check(ids.APIKey, afterID) != nil {
+		return nil, false, httpx.ErrValidation("cursor", "`cursor` isn't a cursor this API issued. Pass the next_cursor value from the previous page unchanged.")
+	}
 	var out []APIKey
 	err := s.db.OrgReadTx(ctx, org, func(ctx context.Context, tx pgx.Tx) error {
 		if _, err := getAgent(ctx, tx, org, agentID); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT `+keyCols+` FROM deedglass.api_keys AS k WHERE k.org_id = $1 AND k.agent_id = $2
-		    ORDER BY k.id DESC LIMIT 100`, org, agentID)
+		rows, err := tx.Query(ctx, `SELECT `+keyCols+` FROM deedglass.api_keys AS k
+		    WHERE k.org_id = $1 AND k.agent_id = $2 AND ($3 = '' OR k.id < $3::text)
+		    ORDER BY k.id DESC LIMIT $4`, org, agentID, afterID, limit+1)
 		if err != nil {
 			return err
 		}
 		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (APIKey, error) { return scanKey(r) })
 		return err
 	})
-	return out, err
+	if err != nil {
+		return nil, false, err
+	}
+	more := len(out) > limit
+	if more {
+		out = out[:limit]
+	}
+	return out, more, nil
 }
 
-// ListAdminKeys returns the org's admin keys, newest first (at most 100).
+// ListAdminKeys returns the first page of the org's admin keys, newest first (up to 100).
 func (s *Service) ListAdminKeys(ctx context.Context, org ids.OrgID) ([]APIKey, error) {
+	keys, _, err := s.ListAdminKeysPage(ctx, org, KeyListLimitDefault, "")
+	return keys, err
+}
+
+// ListAdminKeysPage returns one cursor-paginated page of the org's admin keys, newest first (by id DESC).
+func (s *Service) ListAdminKeysPage(ctx context.Context, org ids.OrgID, limit int, afterID string) ([]APIKey, bool, error) {
+	if limit < 1 {
+		limit = KeyListLimitDefault
+	} else if limit > KeyListLimitMax {
+		limit = KeyListLimitMax
+	}
+	if afterID != "" && ids.Check(ids.APIKey, afterID) != nil {
+		return nil, false, httpx.ErrValidation("cursor", "`cursor` isn't a cursor this API issued. Pass the next_cursor value from the previous page unchanged.")
+	}
 	var out []APIKey
 	err := s.db.OrgReadTx(ctx, org, func(ctx context.Context, tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT `+keyCols+` FROM deedglass.api_keys AS k WHERE k.org_id = $1 AND k.agent_id IS NULL
-		    ORDER BY k.id DESC LIMIT 100`, org)
+		rows, err := tx.Query(ctx, `SELECT `+keyCols+` FROM deedglass.api_keys AS k
+		    WHERE k.org_id = $1 AND k.agent_id IS NULL AND ($2 = '' OR k.id < $2::text)
+		    ORDER BY k.id DESC LIMIT $3`, org, afterID, limit+1)
 		if err != nil {
 			return err
 		}
 		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (APIKey, error) { return scanKey(r) })
 		return err
 	})
-	return out, err
+	if err != nil {
+		return nil, false, err
+	}
+	more := len(out) > limit
+	if more {
+		out = out[:limit]
+	}
+	return out, more, nil
 }
 
 // GetKey returns one key, or store.ErrNotFound.

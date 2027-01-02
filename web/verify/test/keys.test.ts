@@ -94,4 +94,12 @@ describe('Wycheproof Ed25519 (testdata/wycheproof)', () => {
     expect(diffs).toEqual([]);
     expect(n).toBeGreaterThan(100);
   });
+
+  it('rejects a retired-then-revoked key with seal_key_revoked even before retired_at', async () => {
+    const raw = JSON.parse(readText('testdata/deeds/keys/test-keys.json'));
+    const r = raw.keys.find((k: any) => k.status === 'revoked');
+    r.retired_at = '2026-10-02T09:30:00.000Z';
+    const ks = await parseKeySet(JSON.stringify(raw));
+    expect(ks.validAt(r.id, Date.parse('2026-10-02T09:00:00.000Z'))).toBe('seal_key_revoked');
+  });
 });

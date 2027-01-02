@@ -281,4 +281,5 @@ const (
 	CodeIllegalTransition = "DG004"
 	CodeLastOwner         = "DG005"
 	CodeApprovalVote      = "DG006" // reserved for S22's approval-vote guard
+	CodeSoleActiveSealKey = "DG009"
 )

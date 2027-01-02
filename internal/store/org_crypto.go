@@ -133,6 +133,45 @@ func RotateOrgSealKey(ctx context.Context, tx pgx.Tx, org ids.OrgID, id, alg str
 	return created, retired, nil
 }
 
+// RevokeOrgSealKey revokes an org-owned seal key inside tx (OrgTx), returning ErrNotFound for
+// unknown, cross-org, or global keys and ErrSoleActiveSealKey unless allowNoActive is true.
+func RevokeOrgSealKey(ctx context.Context, tx pgx.Tx, org ids.OrgID, id string, effective *time.Time, reason string, allowNoActive bool) (SealKeyRevokeResult, error) {
+	if _, err := tx.Exec(ctx, `SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('deedglass/org-seal-keys/' || $1::text, 0))`, org); err != nil {
+		return SealKeyRevokeResult{}, err
+	}
+	row, err := scanSealKey(tx.QueryRow(ctx, `SELECT `+sealKeyCols+` FROM deedglass.seal_keys WHERE org_id = $1 AND id = $2 FOR UPDATE`, org, id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return SealKeyRevokeResult{}, ErrNotFound
+	}
+	if err != nil {
+		return SealKeyRevokeResult{}, err
+	}
+	var rem int
+	if err := tx.QueryRow(ctx, `SELECT pg_catalog.count(*)::integer FROM deedglass.seal_keys
+	    WHERE org_id = $1 AND alg = $2 AND status = 'active' AND revoked_at IS NULL AND id <> $3`, org, row.Alg, id).Scan(&rem); err != nil {
+		return SealKeyRevokeResult{}, err
+	}
+	if row.Status == deed.KeyRevoked || row.RevokedAt != nil {
+		return SealKeyRevokeResult{Row: row, AlreadyRevoked: true, RemainingActive: rem}, nil
+	}
+	if row.Status == deed.KeyActive && rem == 0 && !allowNoActive {
+		return SealKeyRevokeResult{}, ErrSoleActiveSealKey
+	}
+	updated, err := scanSealKey(tx.QueryRow(ctx, `UPDATE deedglass.seal_keys
+	    SET status = 'revoked',
+	        revoked_at = COALESCE(pg_catalog.date_trunc('milliseconds', $3::timestamptz), pg_catalog.date_trunc('milliseconds', pg_catalog.clock_timestamp())),
+	        revocation_reason = NULLIF($4, '')
+	    WHERE org_id = $1 AND id = $2
+	    RETURNING `+sealKeyCols, org, id, effective, reason))
+	if err != nil {
+		return SealKeyRevokeResult{}, err
+	}
+	if err := NotifySealKeys(ctx, tx, org.String()); err != nil {
+		return SealKeyRevokeResult{}, err
+	}
+	return SealKeyRevokeResult{Row: updated, RemainingActive: rem}, nil
+}
+
 // GetOrgCryptoSecret reads org's wrapped PHI salt row inside tx, returning ErrNotFound when absent.
 func GetOrgCryptoSecret(ctx context.Context, tx pgx.Tx, org ids.OrgID) (OrgCryptoSecretRow, error) {
 	var r OrgCryptoSecretRow

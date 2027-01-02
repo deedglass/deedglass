@@ -19,17 +19,18 @@ const (
 
 	// S08: agents, API keys and Stop. Actors: {user, usr_…}, {api_key, key_…} for org admin keys,
 	// or {system, operator} for database-direct CLI commands.
-	AdminAgentCreated   = "agent.created"   // → agt; data: name, labels, budgets
-	AdminAgentUpdated   = "agent.updated"   // → agt; data: the changed fields and new labels/budgets
-	AdminAgentSuspended = "agent.suspended" // → agt
-	AdminAgentResumed   = "agent.resumed"   // → agt
-	AdminAgentStopped   = "agent.stopped"   // → agt
-	AdminAgentStarted   = "agent.started"   // → agt; the reason is required
-	AdminOrgStoppedAll  = "org.stopped_all" // → org; data: agents_affected
-	AdminOrgStartedAll  = "org.started_all" // → org; the reason is required
-	AdminAPIKeyCreated  = "api_key.created" // → key; data: key, mode, scopes
-	AdminAPIKeyRolled   = "api_key.rolled"  // → the new key; data: from, to, overlap_s
-	AdminAPIKeyRevoked  = "api_key.revoked" // → key
+	AdminAgentCreated   = "agent.created"    // → agt; data: name, labels, budgets
+	AdminAgentUpdated   = "agent.updated"    // → agt; data: the changed fields and new labels/budgets
+	AdminAgentSuspended = "agent.suspended"  // → agt
+	AdminAgentResumed   = "agent.resumed"    // → agt
+	AdminAgentStopped   = "agent.stopped"    // → agt
+	AdminAgentStarted   = "agent.started"    // → agt; the reason is required
+	AdminOrgStoppedAll  = "org.stopped_all"  // → org; data: agents_affected
+	AdminOrgStartedAll  = "org.started_all"  // → org; the reason is required
+	AdminAPIKeyCreated  = "api_key.created"  // → key; data: key, mode, scopes
+	AdminAPIKeyRolled   = "api_key.rolled"   // → the new key; data: from, to, overlap_s
+	AdminAPIKeyRevoked  = "api_key.revoked"  // → key
+	AdminSealKeyRevoked = "seal_key.revoked" // → seal_key; data: kid, alg, revoked_at, effective_at
 
 	// S09: signed intents. Same actors as S08.
 	AdminAgentIntentKeyAdded   = "agent.intent_key_added"    // → agt; data: kid
@@ -152,7 +153,7 @@ var AdminActions = []string{
 	AdminOrgCreated, AdminOrgUpdated, AdminMemberInvited, AdminMemberJoined, AdminMemberRoleChanged,
 	AdminMemberRemoved, AdminLoginLinkIssued,
 	AdminAgentCreated, AdminAgentUpdated, AdminAgentSuspended, AdminAgentResumed, AdminAgentStopped, AdminAgentStarted,
-	AdminOrgStoppedAll, AdminOrgStartedAll, AdminAPIKeyCreated, AdminAPIKeyRolled, AdminAPIKeyRevoked,
+	AdminOrgStoppedAll, AdminOrgStartedAll, AdminAPIKeyCreated, AdminAPIKeyRolled, AdminAPIKeyRevoked, AdminSealKeyRevoked,
 	AdminAgentIntentKeyAdded, AdminAgentIntentKeyRemoved, AdminAgentIntentMode,
 	AdminPolicyActivated, AdminPolicyDeactivated,
 	AdminConnectorCreated, AdminConnectorUpdated, AdminConnectorDeleted, AdminConnectorCredentialsUpdated,

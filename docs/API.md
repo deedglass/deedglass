@@ -840,7 +840,7 @@ Responses use 2-space indentation and end with a newline.
 | Body on GET, HEAD and DELETE | None, unless the endpoint says otherwise; sending one is 413 `request_too_large`. |
 | Request time | 30 s by default; 5 s for health, version and the OpenAPI document. Past it, 504 `timeout`. |
 | Request headers | 64 KiB. |
-| `limit` on lists | 1 to 100, default 20 (25 on the Insights lists). |
+| `limit` on lists | 1 to 100, default 20 (25 on the Insights lists; 1 to 200, default 100 on agent and org key lists). |
 | `Idempotency-Key` | 1 to 255 printable ASCII characters. |
 | `X-Request-Id` | 64 printable ASCII characters (longer values are ignored). |
 

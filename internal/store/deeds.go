@@ -170,6 +170,16 @@ func (r SealKeyRow) Record() deed.KeyRecord {
 // ErrSealKeyConflict: the public key is already registered under another id.
 var ErrSealKeyConflict = errors.New("store: this public key is registered under another seal key id")
 
+// ErrSoleActiveSealKey: revoking the sole remaining active seal key requires explicit confirmation.
+var ErrSoleActiveSealKey = errors.New("store: revoking this key leaves no active seal key")
+
+// SealKeyRevokeResult describes the outcome of revoking a global or org seal key.
+type SealKeyRevokeResult struct {
+	Row             SealKeyRow
+	AlreadyRevoked  bool
+	RemainingActive int
+}
+
 const sealKeyCols = `id, alg, public_key, thumbprint, status, activated_at, retired_at, revoked_at, created_at`
 
 func scanSealKey(row pgx.Row) (SealKeyRow, error) {
@@ -271,4 +281,30 @@ func (db *DB) RotateSealKey(ctx context.Context, id string, pub []byte, overlap 
 // --alg ML-DSA-65), in one transaction.
 func (db *DB) AddPQSealKey(ctx context.Context, id string, pub []byte, overlap time.Duration) (SealKeyRow, []SealKeyRow, error) {
 	return db.rotateGlobalSealKey(ctx, id, deed.AlgMLDSA65, pub, overlap, true)
+}
+
+// RevokeGlobalSealKey marks a deployment-wide seal key revoked at effective (default now),
+// refusing when it is the sole active key of its algorithm unless allowNoActive is true.
+// Re-revoking an already revoked key preserves its earliest revoked_at and mutates nothing.
+func (db *DB) RevokeGlobalSealKey(ctx context.Context, id string, effective *time.Time, reason string, allowNoActive bool) (SealKeyRevokeResult, error) {
+	var res SealKeyRevokeResult
+	err := pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		var r SealKeyRow
+		err := tx.QueryRow(ctx, `SELECT already_revoked, remaining_active, `+sealKeyCols+`
+		    FROM deedglass.revoke_global_seal_key($1, $2, $3, $4)`, id, effective, reason, allowNoActive).
+			Scan(&res.AlreadyRevoked, &res.RemainingActive, &r.ID, &r.Alg, &r.PublicKey, &r.Thumbprint,
+				&r.Status, &r.ActivatedAt, &r.RetiredAt, &r.RevokedAt, &r.CreatedAt)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if SQLState(err) == CodeSoleActiveSealKey {
+			return ErrSoleActiveSealKey
+		}
+		if err != nil {
+			return err
+		}
+		res.Row = r
+		return nil
+	})
+	return res, err
 }

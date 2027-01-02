@@ -39,15 +39,16 @@ type Options struct {
 
 // Server is the HTTP pipeline: the global stages, the router and every mounted route.
 type Server struct {
-	o        Options
-	log      *slog.Logger
-	mux      *http.ServeMux
-	routes   []Route
-	literal  []string // mounted literal paths, for did-you-mean
-	contract map[string]ContractRoute
-	metrics  *Metrics
-	draining atomic.Bool
-	inFlight atomic.Int64
+	o            Options
+	log          *slog.Logger
+	mux          *http.ServeMux
+	routes       []Route
+	literal      []string // mounted literal paths, for did-you-mean
+	contract     map[string]ContractRoute
+	metrics      *Metrics
+	draining     atomic.Bool
+	inFlight     atomic.Int64
+	wkInvalidate atomic.Pointer[func()]
 }
 
 // New returns a server with no routes mounted.
