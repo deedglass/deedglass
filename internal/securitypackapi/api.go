@@ -213,7 +213,7 @@ func (a *API) build(w http.ResponseWriter, r *http.Request) error {
 			return env.MarshalCanonical()
 		},
 		Keys: func(ctx context.Context) (json.RawMessage, error) {
-			ks, err := a.Ledger.SealKeySet(ctx)
+			ks, err := a.Ledger.SealKeySetForOrg(ctx, org)
 			if err != nil {
 				return nil, err
 			}

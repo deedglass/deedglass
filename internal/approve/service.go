@@ -101,6 +101,7 @@ type Options struct {
 	Logger     *slog.Logger
 	Clock      func() time.Time
 	BreakGlass *BreakGlassQueue
+	PHISalt    func(ctx context.Context, org ids.OrgID) ([]byte, error)
 }
 
 // Service is approvals (S22). It implements gate.Approvals and gate.ApprovalHooks; every way a
@@ -237,7 +238,16 @@ func (s *Service) Prepare(ctx context.Context, in gate.ApprovalInput, d policy.D
 		return gate.PreparedApproval{}, err
 	}
 	if phiMode {
-		phiSnapshot(&snap, in)
+		var phiSalt []byte
+		if s.o.PHISalt != nil {
+			phiSalt, err = s.o.PHISalt(ctx, in.Org)
+			if err != nil {
+				return gate.PreparedApproval{}, err
+			}
+		}
+		if err := phiSnapshotWithSalt(&snap, in, phiSalt); err != nil {
+			return gate.PreparedApproval{}, err
+		}
 	}
 	if list, err := s.o.Ledger.ListActions(ctx, in.Org, ledger.ActionFilter{Agent: in.Agent.String(), States: []string{"sealed"}},
 		ledger.Page{Limit: MaxRecent}); err == nil {

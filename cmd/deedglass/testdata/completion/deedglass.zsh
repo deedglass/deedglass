@@ -216,7 +216,7 @@ _deedglass() {
       subs=( 'gen:Generate a seal key' 'rotate:Rotate the active seal key' 'list:List seal keys' )
       ;;
     'keys gen')
-      flags=( '--dir:directory for the key file (default .deedglass/keys)' '--purpose:seal (a deed seal key), licence (an lk_ key that signs licence tokens, never deeds) or packs (the key that signs the policy-packs index)' )
+      flags=( '--alg:with --org\: Ed25519 or ML-DSA-65' '--dir:directory for the key file (default .deedglass/keys)' '--org:provision a wrapped per-org seal key in Postgres (requires DEEDGLASS_VAULT_KEY)' '--purpose:seal (a deed seal key), licence (an lk_ key that signs licence tokens, never deeds) or packs (the key that signs the policy-packs index)' )
       ;;
     'keys rotate')
       flags=( '--alg:Ed25519 (replace the seal key) or ML-DSA-65 (add a post-quantum key beside it)' '--dir:directory for the new key file (default\: next to DEEDGLASS_SEAL_KEY_FILE, else .deedglass/keys)' '--overlap:how long the old key keeps sealing (1s to 168h)' )
@@ -312,7 +312,7 @@ _deedglass() {
       subs=( 'readiness:Check how a security review would see your setup' 'build:Build the sealed security review pack' 'verify:Check a security review pack offline' )
       ;;
     'serve')
-      flags=( '--migrate:dev only\: apply pending migrations first (DEEDGLASS_MIGRATE_DATABASE_URL)' '--sso-client-id:Hospital OIDC SSO client ID' '--sso-client-secret:Hospital OIDC SSO client secret' '--sso-config:path to hospital OIDC SSO configuration JSON (or DEEDGLASS_SSO_CONFIG)' '--sso-display-name:Hospital OIDC SSO display name on sign-in screen' '--sso-issuer:Hospital OIDC SSO issuer URL' '--sso-mock:Enable simulated IdP mock for air-gapped demo and testing' '--sso-provider:Hospital OIDC SSO provider type\: entra_id, okta, google, or generic' '--sso-redirect-url:Hospital OIDC SSO redirect URI' )
+      flags=( '--migrate:dev only\: apply pending migrations first (DEEDGLASS_MIGRATE_DATABASE_URL)' '--per-org-seal-keys:generate and seal with per-org Ed25519 keys wrapped by DEEDGLASS_VAULT_KEY' '--sso-client-id:Hospital OIDC SSO client ID' '--sso-client-secret:Hospital OIDC SSO client secret' '--sso-config:path to hospital OIDC SSO configuration JSON (or DEEDGLASS_SSO_CONFIG)' '--sso-display-name:Hospital OIDC SSO display name on sign-in screen' '--sso-issuer:Hospital OIDC SSO issuer URL' '--sso-mock:Enable simulated IdP mock for air-gapped demo and testing' '--sso-provider:Hospital OIDC SSO provider type\: entra_id, okta, google, or generic' '--sso-redirect-url:Hospital OIDC SSO redirect URI' )
       ;;
     'slack')
       subs=( 'manifest:Print the Slack app manifest' )

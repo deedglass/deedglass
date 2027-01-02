@@ -24,8 +24,8 @@ func TestServeRoutesMatchOpenAPI(t *testing.T) {
 	for _, err := range httpx.CheckSpec(apiSpec(), api.Routes()) {
 		t.Error(err)
 	}
-	if len(api.Routes()) != 164 {
-		t.Fatalf("serve mounts %d routes, want 164 (S03 + keys.json in S04 + the six Ledger routes in S06 + 16 in S07 + 17 in S08 + 9 in S09 + 12 in S12 + 3 in S13 + 1 in S14 + 1 in S15 + 9 in S16 + 1 in S17 + 2 in S20 + 15 in S22 + 2 in S23 + 3 in S24 + 1 in S25 + 12 in S27 + 5 in S28 + 1 in S29 + 1 in S30 + 1 in S38 + 7 in S50 + 2 in S51 + 5 in S52 + 6 in S53 + 4 in ADR-105 + 18 in ADR-121)", len(api.Routes()))
+	if len(api.Routes()) != 165 {
+		t.Fatalf("serve mounts %d routes, want 165 (S03 + keys.json in S04 + the six Ledger routes + /v1/deeds/keys.json in S06/S10 + 16 in S07 + 17 in S08 + 9 in S09 + 12 in S12 + 3 in S13 + 1 in S14 + 1 in S15 + 9 in S16 + 1 in S17 + 2 in S20 + 15 in S22 + 2 in S23 + 3 in S24 + 1 in S25 + 12 in S27 + 5 in S28 + 1 in S29 + 1 in S30 + 1 in S38 + 7 in S50 + 2 in S51 + 5 in S52 + 6 in S53 + 4 in ADR-105 + 18 in ADR-121)", len(api.Routes()))
 	}
 }
 

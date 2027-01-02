@@ -160,7 +160,7 @@
     ],
     "next": [
       "Check that Postgres is running and that migrations ran (deedglass migrate up).",
-      "Check that Postgres is running, or run deedglass init for a local stack."
+      "Check DEEDGLASS_DATABASE_URL."
     ]
   },
   {
@@ -771,6 +771,16 @@
       2
     ],
     "messages": null
+  },
+  {
+    "code": "org_seal_key_failed",
+    "exit": [
+      1
+    ],
+    "messages": null,
+    "next": [
+      "Check the org exists and run: deedglass migrate up."
+    ]
   },
   {
     "code": "pack_cases_failed",

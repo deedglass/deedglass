@@ -92,7 +92,7 @@ echo "$denied"
 grep -q "permission denied for table deeds" <<<"$denied" || { echo "FAIL: deedglass_app could UPDATE deeds" >&2; exit 1; }
 norls="$(q -d deedglass -Atc "SELECT string_agg(relname, ',' ORDER BY relname) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE nspname = 'deedglass' AND relkind = 'r' AND NOT relrowsecurity")"
 echo "tables without RLS: $norls"
-[ "$norls" = "schema_migrations,seal_keys" ] || { echo "FAIL: tables without RLS: $norls" >&2; exit 1; }
+[ "$norls" = "schema_migrations" ] || { echo "FAIL: tables without RLS: $norls" >&2; exit 1; }
 
 echo "== control plane: Go integration suites"
 go test -tags integration -count=1 -timeout 25m ${DEEDGLASS_IT_GOFLAGS:-} ${DEEDGLASS_IT_PKGS:-./internal/store/... ./internal/gate/... ./internal/ledger/... ./internal/identity/... ./internal/sqlguard/ ./internal/vault/ ./internal/connector/postgres/ ./internal/decoder/ ./internal/approve/ ./internal/notify/... ./internal/learn/ ./internal/scan/ ./internal/doctor/ ./internal/setup/ ./cmd/deedglass/}

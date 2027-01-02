@@ -84,3 +84,16 @@ func NotifyLearn(ctx context.Context, tx pgx.Tx, org string) error {
 	_, err := tx.Exec(ctx, `SELECT pg_catalog.pg_notify('deedglass_learn', $1)`, org)
 	return err
 }
+
+// SealKeysChannel is the NOTIFY channel for per-org seal key and PHI secret updates (S10/S12).
+// Payload is the org id; replicas drop that org's cached signer and unwrap lazily on next write.
+const SealKeysChannel = "deedglass_sealkeys"
+
+// NotifySealKeys sends org on deedglass_sealkeys inside tx: delivered only if the change commits.
+func NotifySealKeys(ctx context.Context, tx pgx.Tx, org string) error {
+	if len(org) > MaxNotifyPayload || tx == nil {
+		return errors.New("store: a seal-keys notification needs a transaction and an org id")
+	}
+	_, err := tx.Exec(ctx, `SELECT pg_catalog.pg_notify('deedglass_sealkeys', $1)`, org)
+	return err
+}

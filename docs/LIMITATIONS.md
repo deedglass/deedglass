@@ -8,7 +8,10 @@ What Deedglass does not do, stated plainly. Start with the known limits in v1; t
 - **L2 needs database settings.** `wal_level=logical`, a replication slot, and `REPLICA IDENTITY FULL` on watched tables. Some managed services need a flag or a restart (`docs/CLOUD_COMPATIBILITY.md`).
 - **L2 sees only the WAL.** Effects outside it (pg_net, foreign data wrappers, NOTIFY), unlogged and temp tables, sequences and other databases are not witnessed. DDL can be blocked by policy beforehand, but it is not witnessed or undone.
 - **L1 is the target's own view.** "Stripe says the refund exists" is not "the refund was a good idea".
-- **Seal keys are per deployment.** One set of seal keys signs every org's deeds. Per-org seal keys are v2.
+- **Per-org seal keys are opt-in (`seal.per_org_keys: true` or `deedglass keys gen --org`).**
+  Without that setting, one server key set signs every org's deeds and publishes at
+  `/.well-known/deedglass/keys.json`; with per-org keys enabled, each org holds wrapped keys in
+  Postgres (`GET /v1/deeds/keys.json`) and fails closed without global fallback.
 - **No test or live mode for connectors.** `dg_test_` and `dg_live_` API keys are recorded on each action (`livemode`) but not enforced yet (S08 section below).
 - **COSE is an encoding, not a transparency log.** The optional COSE_Sign1 output is a signed statement from your Deedglass instance. It is not an RFC 9942 transparency-log entry. Records themselves are not anchored in any external log; opt-in head timestamps can anchor the chain's head ([Head timestamps](#head-timestamps)).
 - **Deeds hold digests, not payloads.** A deed shows that a request with a given digest was handled. You need the original request to match it.
@@ -649,7 +652,9 @@ it refuses rather than guess:
 - **Payloads are held until the action is sealed and checked.** An action waiting for approval, a
   read-back or a Proven check keeps its request and result as sent; the serve job replaces them a few
   seconds after ([PHI_MODE.md](PHI_MODE.md)).
-- **Digests of short values can be guessed.** They aren't salted per org yet.
+- **Short-code guessing inside a single org:** Without `DEEDGLASS_VAULT_KEY`, leaf projections use
+  unsalted `sha256:` digests. With `DEEDGLASS_VAULT_KEY`, `phi_mode` keys minimized leaf values per
+  org (`hmac-sha256:`); archived pre-v0.18 unsalted records remain readable.
 - **The decoder's row images aren't covered.** Use `witness.sensitive_columns` for the Postgres
   connector's Proven check and observe mode.
 - **Turning it off doesn't bring payloads back**, and the setting is API-only (`PATCH /v1/org`) for

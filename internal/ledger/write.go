@@ -669,7 +669,7 @@ func (l *Ledger) SealAction(ctx context.Context, tx pgx.Tx, actionID string) (*d
 // event) from the caller's clock (S27 §3.2). The deed's issued_at is still the database clock under
 // the chain lock: when Deedglass sealed, which for simulated history is later than the decision.
 func (l *Ledger) SealActionAt(ctx context.Context, tx pgx.Tx, actionID string, at time.Time) (*deed.Envelope, error) {
-	if l.sealer == nil {
+	if l.sealer == nil && l.orgCrypto == nil {
 		return nil, ErrNoSigner
 	}
 	snap, st, err := snapshot(ctx, tx, actionID)
@@ -680,7 +680,11 @@ func (l *Ledger) SealActionAt(ctx context.Context, tx pgx.Tx, actionID string, a
 	if err != nil {
 		return nil, err
 	}
-	env, err := l.sealer.Seal(ctx, store.DeedTx(tx), d)
+	sealer, err := l.sealerForOrgTx(ctx, tx, d.Body.Org)
+	if err != nil {
+		return nil, err
+	}
+	env, err := sealer.Seal(ctx, store.DeedTx(tx), d)
 	if err != nil {
 		return nil, err
 	}
@@ -703,7 +707,7 @@ func (l *Ledger) SealActionAt(ctx context.Context, tx pgx.Tx, actionID string, a
 // action's events and publishes deed.sealed. The original deed is never touched. detail (the
 // stored diff) may be nil; its digest goes into the deed, the detail itself into witness_detail.
 func (l *Ledger) SealAmendment(ctx context.Context, tx pgx.Tx, actionID string, w deed.WitnessSection, detail any) (*deed.Envelope, error) {
-	if l.sealer == nil {
+	if l.sealer == nil && l.orgCrypto == nil {
 		return nil, ErrNoSigner
 	}
 	var (
@@ -743,7 +747,11 @@ func (l *Ledger) SealAmendment(ctx context.Context, tx pgx.Tx, actionID string, 
 	if err != nil {
 		return nil, err
 	}
-	env, err := l.sealer.Seal(ctx, store.DeedTx(tx), d)
+	sealer, err := l.sealerForOrgTx(ctx, tx, orig.Body.Org)
+	if err != nil {
+		return nil, err
+	}
+	env, err := sealer.Seal(ctx, store.DeedTx(tx), d)
 	if err != nil {
 		return nil, err
 	}
@@ -815,7 +823,7 @@ func (l *Ledger) AppendAdminEvent(ctx context.Context, tx pgx.Tx, e AdminEvent) 
 // RecordAdmin seals an admin deed (deed.ForAdmin) for e, inserts the admin_events row that names
 // it, and publishes deed.sealed, all in the caller's org transaction.
 func (l *Ledger) RecordAdmin(ctx context.Context, tx pgx.Tx, e AdminEvent) (*deed.Envelope, error) {
-	if l.sealer == nil {
+	if l.sealer == nil && l.orgCrypto == nil {
 		return nil, ErrNoSigner
 	}
 	if !reAdminAction.MatchString(e.Action) || !knownAdminAction(e.Action) {
@@ -862,7 +870,11 @@ func (l *Ledger) RecordAdmin(ctx context.Context, tx pgx.Tx, e AdminEvent) (*dee
 	if err != nil {
 		return nil, err
 	}
-	env, err := l.sealer.Seal(ctx, store.DeedTx(tx), d)
+	sealer, err := l.sealerForOrgTx(ctx, tx, org)
+	if err != nil {
+		return nil, err
+	}
+	env, err := sealer.Seal(ctx, store.DeedTx(tx), d)
 	if err != nil {
 		return nil, err
 	}

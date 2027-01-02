@@ -52,6 +52,8 @@ func RoutesWith(l *Ledger, wait Waiter) []httpx.Route {
 			Scopes: []string{ScopeActionsRead}, Handler: h.getAction},
 		{Method: "GET", Pattern: "/v1/deeds", OperationID: "listDeeds", Auth: httpx.SessionOrKey, MinRole: httpx.RoleViewer,
 			Scopes: []string{ScopeDeedsRead}, Handler: h.listDeeds},
+		{Method: "GET", Pattern: "/v1/deeds/keys.json", OperationID: "listOrgSealKeys", Auth: httpx.SessionOrKey, MinRole: httpx.RoleViewer,
+			Scopes: []string{ScopeDeedsRead}, Extension: "ADR-122", Handler: h.listOrgSealKeys},
 		{Method: "GET", Pattern: "/v1/deeds/{id}", OperationID: "getDeed", Auth: httpx.SessionOrKey, MinRole: httpx.RoleViewer,
 			Scopes: []string{ScopeDeedsRead}, Handler: h.getDeed},
 		{Method: "POST", Pattern: "/v1/deeds/files", OperationID: "sealFile", Auth: httpx.SessionOrKey, MinRole: httpx.RoleAdmin,
@@ -205,6 +207,22 @@ func (h handlers) getAction(w http.ResponseWriter, r *http.Request) error {
 	return httpx.WriteJSON(w, http.StatusOK, d)
 }
 
+func (h handlers) listOrgSealKeys(w http.ResponseWriter, r *http.Request) error {
+	o, err := org(r)
+	if err != nil {
+		return err
+	}
+	if len(r.URL.Query()) > 0 {
+		return httpx.ErrValidation(firstKey(r), "This endpoint takes no query parameters.")
+	}
+	ks, err := h.l.OrgKeySet(r.Context(), o)
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Cache-Control", "private, max-age=60")
+	return httpx.WriteJSON(w, http.StatusOK, ks)
+}
+
 func (h handlers) listDeeds(w http.ResponseWriter, r *http.Request) error {
 	o, err := org(r)
 	if err != nil {
@@ -250,7 +268,8 @@ func (h handlers) getDeed(w http.ResponseWriter, r *http.Request) error {
 	hd.Set("Cache-Control", "private, max-age=31536000, immutable")
 	hd.Set("Vary", "Accept")
 	if strings.Contains(r.Header.Get("Accept"), "application/cose") {
-		if h.l.signer == nil {
+		signer, pq, serr := h.l.signersForOrg(r.Context(), o)
+		if serr != nil {
 			return httpx.E(httpx.CodeValidationFailed, httpx.Param("Accept"),
 				httpx.Msg("COSE output is not enabled on this server. Request application/json."), withStatus(http.StatusNotAcceptable))
 		}
@@ -264,10 +283,10 @@ func (h handlers) getDeed(w http.ResponseWriter, r *http.Request) error {
 			at = t.Add(time.Second)
 		}
 		var b []byte
-		if env.Body.V == deed.VersionV2 && h.l.pq != nil {
-			b, err = deed.EncodeCOSEAlg(env, h.l.pq, h.l.issuer, at) // ML-DSA-65, alg −49 (ADR-109)
+		if env.Body.V == deed.VersionV2 && pq != nil {
+			b, err = deed.EncodeCOSEAlg(env, pq, h.l.issuer, at) // ML-DSA-65, alg −49 (ADR-109)
 		} else {
-			b, err = deed.EncodeCOSE(env, h.l.signer, h.l.issuer, at)
+			b, err = deed.EncodeCOSE(env, signer, h.l.issuer, at)
 		}
 		if err != nil {
 			return err

@@ -182,6 +182,9 @@ func CreateOrg(ctx context.Context, db *store.DB, led *ledger.Ledger, name, slug
 		if err := store.ScopeSystemTxToOrg(ctx, tx, o.ID); err != nil {
 			return err
 		}
+		if err := led.EnsureOrgCrypto(ctx, tx, o.ID); err != nil {
+			return err
+		}
 		sum := sha256.Sum256([]byte(name))
 		env, err := led.RecordAdmin(ctx, tx, ledger.AdminEvent{Action: ledger.AdminOrgCreated, Actor: operator(), Target: orgRef(o.ID),
 			Data: map[string]any{"name_digest": "sha256:" + hex.EncodeToString(sum[:]), "owner": u.ID.String()}})

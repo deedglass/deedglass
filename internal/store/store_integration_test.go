@@ -24,7 +24,7 @@ var ctx = context.Background()
 
 // The spec's table (S02 §3.6): which tables carry system_scope, and the app role's grants.
 var (
-	globals  = []string{"orgs", "schema_migrations", "seal_keys", "users", "waitlist"}
+	globals  = []string{"orgs", "schema_migrations", "users", "waitlist"}
 	sysScope = []string{"agents", "api_keys", "approval_tokens", "approvals", "decoded_txs", "decoder_slots",
 		"idempotency_keys", "memberships", "orgs", "replay_jobs", "sessions", "usage_counters", "users",
 		"waitlist", "webhook_deliveries"}
@@ -36,7 +36,7 @@ var (
 		"policy_activations": "SIu", "usage_counters": "SIUD", "connectors": "SIu", "credentials": "SIUD",
 		"actions": "SIu", "action_events": "SI", "approvals": "SIU", "approval_tokens": "SIUD", "approval_votes": "SI", "undo_plans": "SIu", "observe_sessions": "SIu", "observe_frames": "SIu",
 		"scim_tokens": "SIU", "scim_groups": "SIUD", "scim_group_members": "SID",
-		"idempotency_keys": "SIUD", "seal_keys": "SIu", "deeds": "SI", "admin_events": "SI",
+		"idempotency_keys": "SIUD", "seal_keys": "SIu", "org_crypto_secrets": "SIU", "deeds": "SI", "admin_events": "SI",
 		"witness_jobs": "SIUD", "decoded_txs": "SI", "decoder_slots": "SIUD", "suggestions": "SIU",
 		"anomalies": "SIU", "replay_jobs": "SIU", "learn_runs": "SIUD", "webhooks": "SIUD", "webhook_deliveries": "SIUD",
 		"waitlist": "SI", "schema_migrations": "S",
@@ -71,8 +71,8 @@ func TestSchemaShape(t *testing.T) {
 	e := storetest.New(t, storetest.Options{})
 	c := e.Admin(t)
 	all := tables(t, c, `SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'deedglass' AND c.relkind = 'r'`)
-	if len(all) != 42 {
-		t.Fatalf("%d tables, want 42 (30 from contract §4 + idempotency_keys + schema_migrations + S22's approval_votes + S23's undo_plans + S27's learn_runs + S29's notification_messages and inbound_replay + S50's observe_sessions and observe_frames + S08's scim_tokens, scim_groups and scim_group_members): %v", len(all), all)
+	if len(all) != 43 {
+		t.Fatalf("%d tables, want 43 (42 in S08 + S10's org_crypto_secrets): %v", len(all), all)
 	}
 	for _, tbl := range all {
 		if _, ok := grants[tbl]; !ok {
@@ -83,11 +83,11 @@ func TestSchemaShape(t *testing.T) {
 	    WHERE n.nspname = 'deedglass' AND c.relkind = 'r'
 	      AND NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attname = 'org_id' AND NOT a.attisdropped)`)
 	if !slices.Equal(noOrg, globals) {
-		t.Errorf("tables without org_id = %v, want exactly the five globals %v", noOrg, globals)
+		t.Errorf("tables without org_id = %v, want exactly the four globals %v", noOrg, globals)
 	}
 	noRLS := tables(t, c, `SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 	    WHERE n.nspname = 'deedglass' AND c.relkind = 'r' AND NOT c.relrowsecurity`)
-	if !slices.Equal(noRLS, []string{"schema_migrations", "seal_keys"}) {
+	if !slices.Equal(noRLS, []string{"schema_migrations"}) {
 		t.Errorf("tables without RLS = %v", noRLS)
 	}
 	missing := tables(t, c, `SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -107,9 +107,12 @@ func TestSchemaShape(t *testing.T) {
 		t.Errorf("%d policies not scoped TO deedglass_app", n)
 	}
 	// Every foreign key between two org tables includes org_id on both sides, at the same position.
+	// Exception: deeds_seal_key_id_fkey intentionally allows deeds to reference either an org-owned
+	// key OR a deployment-global key (seal_keys.org_id IS NULL), guarded by trigger deeds_seal_key_scope.
 	bad := tables(t, c, `SELECT con.conname FROM pg_constraint con
 	    JOIN pg_class src ON src.oid = con.conrelid JOIN pg_namespace n ON n.oid = src.relnamespace
 	    WHERE con.contype = 'f' AND n.nspname = 'deedglass'
+	      AND con.conname <> 'deeds_seal_key_id_fkey'
 	      AND EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = con.conrelid AND a.attname = 'org_id')
 	      AND EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = con.confrelid AND a.attname = 'org_id')
 	      AND NOT EXISTS (
@@ -119,6 +122,10 @@ func TestSchemaShape(t *testing.T) {
 	        WHERE sa.attname = 'org_id' AND da.attname = 'org_id')`)
 	if len(bad) > 0 {
 		t.Errorf("foreign keys between org tables without org_id: %v", bad)
+	}
+	if n := count(t, c, `SELECT count(*) FROM pg_trigger
+	    WHERE tgrelid = 'deedglass.deeds'::regclass AND tgfoid = 'deedglass.deeds_seal_key_scope_check()'::regprocedure`); n != 1 {
+		t.Errorf("deeds_seal_key_scope trigger count = %d, want 1", n)
 	}
 	// Append-only tables: a row trigger on UPDATE and DELETE, a statement trigger on UPDATE, DELETE
 	// and TRUNCATE, all calling forbid_mutation.
@@ -243,8 +250,8 @@ func TestRLSMatrix(t *testing.T) {
 		insertB[r.Table] = r
 	}
 	ot := orgTables(t, e)
-	if len(ot) != 37 { // S29: notification_messages, inbound_replay; S50: observe_sessions, observe_frames; S08: scim_tokens, scim_groups, scim_group_members
-		t.Fatalf("%d org tables, want 37: %v", len(ot), ot)
+	if len(ot) != 39 { // S08: scim_tokens, scim_groups, scim_group_members; S10: seal_keys (org-scoped), org_crypto_secrets
+		t.Fatalf("%d org tables, want 39: %v", len(ot), ot)
 	}
 	checked := 0
 	for _, tbl := range ot {

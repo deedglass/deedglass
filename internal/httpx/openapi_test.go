@@ -32,6 +32,8 @@ func elsewhere() []Route {
 		out = append(out, Route{Method: "GET", Pattern: op.pattern, OperationID: op.id, Auth: SessionOrKey,
 			MinRole: RoleViewer, Scopes: []string{op.scope}, Handler: stub})
 	}
+	out = append(out, Route{Method: "GET", Pattern: "/v1/deeds/keys.json", OperationID: "listOrgSealKeys", Auth: SessionOrKey,
+		MinRole: RoleViewer, Scopes: []string{"deeds:read"}, Extension: "ADR-122", Handler: stub})
 	// S07: people.
 	pub := func(m, p, id string) Route {
 		r := Route{Method: m, Pattern: p, OperationID: id, Auth: Public, Handler: stub}

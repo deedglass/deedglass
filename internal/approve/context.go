@@ -223,22 +223,32 @@ func scrubValue(v any) any {
 // PHINote is the args note in a PHI-mode org's approval snapshot.
 const PHINote = "PHI mode is on, so argument values are shown as digests. Ids the connector names are shown as they are."
 
-// phiSnapshot makes a snapshot fit for a PHI-mode org (HC-P09): the arguments keep their names
-// and the connector's identifier arguments, every other value is a digest, and the connector's
-// sections (which can quote the request) are left out. The snapshot never changes once stored
-// (DG006), so this happens before it is written.
+// phiSnapshot makes a snapshot fit for a PHI-mode org (HC-P09) with unsalted digests.
 func phiSnapshot(snap *Snapshot, in gate.ApprovalInput) {
-	var ids []string
+	_ = phiSnapshotWithSalt(snap, in, nil)
+}
+
+func phiSnapshotWithSalt(snap *Snapshot, in gate.ApprovalInput, salt []byte) error {
+	var argNames []string
 	if k, ok := in.Exec.(connector.PHIKeeping); ok {
-		ids = k.PHIKeep(in.Call.Tool).Args
+		argNames = k.PHIKeep(in.Call.Tool).Args
 	}
-	snap.Args = phi.MinimizeArgs(in.Args, ids)
+	if len(salt) > 0 {
+		b, err := phi.MinimizeArgsWithSalt(salt, in.Args, argNames)
+		if err != nil {
+			return err
+		}
+		snap.Args = b
+	} else {
+		snap.Args = phi.MinimizeArgs(in.Args, argNames)
+	}
 	if len(snap.Args) == 0 {
 		snap.Args = json.RawMessage(`null`)
 	}
 	note := PHINote
 	snap.ArgsNote = &note
 	snap.Sections = map[string]json.RawMessage{}
+	return nil
 }
 
 // digestOf is sha256 of the snapshot's JCS form.

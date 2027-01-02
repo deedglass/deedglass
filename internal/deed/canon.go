@@ -65,13 +65,23 @@ func canonicalBytes(b []byte) ([]byte, error) {
 	return c, nil
 }
 
+// CanonicalPayload returns RFC 8785 JCS(raw) for arbitrary JSON payloads (fractions and negative
+// numbers allowed).
+func CanonicalPayload(raw []byte) ([]byte, error) {
+	c, err := jcs.Transform(raw)
+	if err != nil {
+		return nil, fmt.Errorf("deed: payload is not valid JSON: %w", err)
+	}
+	return c, nil
+}
+
 // DigestJSON is the payload digest (request_digest, result_digest, detail_digest, data_digest):
 // "sha256:" + hex(SHA-256(JCS(raw))) with plain RFC 8785. Payloads may hold fractions and negative
 // numbers, so the strict integer rule does not apply; JCS still refuses invalid JSON.
 func DigestJSON(raw []byte) (string, error) {
-	c, err := jcs.Transform(raw)
+	c, err := CanonicalPayload(raw)
 	if err != nil {
-		return "", fmt.Errorf("deed: payload is not valid JSON: %w", err)
+		return "", err
 	}
 	return Digest(c), nil
 }

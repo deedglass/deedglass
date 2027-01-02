@@ -400,7 +400,9 @@ func i11(h *harness.H) harness.Observed {
 		}
 	}
 	shown := h.Action(org, first)
-	digest := strings.HasPrefix(harness.Str(shown, "request", "resource"), "sha256:") && harness.Str(shown, "request", "resource_type") == "Observation"
+	reqRes := harness.Str(shown, "request", "resource")
+	digest := (strings.HasPrefix(reqRes, "hmac-sha256:") || strings.HasPrefix(reqRes, "sha256:")) &&
+		len(reqRes) >= 71 && harness.Str(shown, "request", "resource_type") == "Observation"
 	obs.Evidence["verdicts"], obs.Evidence["left"], obs.Evidence["tables"], obs.Evidence["found"] = []string{v1, v2}, left, tables, found
 	obs.Evidence["export"], obs.Evidence["digests_shown"] = map[string]any{"code": code, "bytes": len(exported), "stderr": strings.TrimSpace(string(xerr))}, digest
 	if v1 == "VERIFIED" && v2 == "MISMATCH" && left == "0" && tables >= 30 && len(found) == 0 && code == 0 && len(exported) > 0 && digest {

@@ -44,6 +44,7 @@ import (
 	"github.com/deedglass/deedglass/internal/notify/webhook"
 	"github.com/deedglass/deedglass/internal/observe"
 	"github.com/deedglass/deedglass/internal/observeapi"
+	"github.com/deedglass/deedglass/internal/orgcrypto"
 	"github.com/deedglass/deedglass/internal/phimode"
 	"github.com/deedglass/deedglass/internal/policy"
 	"github.com/deedglass/deedglass/internal/policyapi"
@@ -62,6 +63,7 @@ import (
 
 type serveOpts struct {
 	migrate         bool
+	perOrgSealKeys  bool
 	ssoConfig       string
 	ssoProvider     string
 	ssoIssuer       string
@@ -77,6 +79,7 @@ var serveFlagValues serveOpts
 func serveFlags(fs *flag.FlagSet) {
 	serveFlagValues = serveOpts{}
 	fs.BoolVar(&serveFlagValues.migrate, "migrate", false, "dev only: apply pending migrations first (DEEDGLASS_MIGRATE_DATABASE_URL)")
+	fs.BoolVar(&serveFlagValues.perOrgSealKeys, "per-org-seal-keys", false, "generate and seal with per-org Ed25519 keys wrapped by DEEDGLASS_VAULT_KEY")
 	fs.StringVar(&serveFlagValues.ssoConfig, "sso-config", "", "path to hospital OIDC SSO configuration JSON (or DEEDGLASS_SSO_CONFIG)")
 	fs.StringVar(&serveFlagValues.ssoProvider, "sso-provider", "", "Hospital OIDC SSO provider type: entra_id, okta, google, or generic")
 	fs.StringVar(&serveFlagValues.ssoIssuer, "sso-issuer", "", "Hospital OIDC SSO issuer URL")
@@ -232,9 +235,17 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 		return err
 	}
 	sk := &serveKey{issuer: strings.TrimSuffix(cfg.BaseURL.String(), "/"), id: signer.KeyID()}
+	perOrgKeys := cfg.Seal.PerOrgKeys || serveFlagValues.perOrgSealKeys
+	if perOrgKeys && !cfg.VaultKey.IsSet() {
+		return keyErr(e, "vault_key_missing", "Per-org seal keys require DEEDGLASS_VAULT_KEY to be set.", "Generate one with `openssl rand -base64 32` and set DEEDGLASS_VAULT_KEY.")
+	}
+	oc, err := newOrgCrypto(db, signer, cfg, perOrgKeys)
+	if err != nil {
+		return err
+	}
 
 	// 5. People: the mailer, its queue and sign-in (S07).
-	led := newLedger(db, signer, cfg, log)
+	led := newLedger(db, signer, cfg, log, ledger.WithOrgCrypto(oc))
 	queue, err := newMailQueue(e, cfg, log)
 	if err != nil {
 		return err
@@ -394,7 +405,7 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 	// S29: approvals in Slack (the card is posted and edited by the notifier; clicks arrive at
 	// POST /v1/slack/interact).
 	slackN := &slacknotify.Notifier{Store: slackstore.DB{DB: db}, Conns: cw.reg, BaseURL: cfg.BaseURL.String(), Log: log}
-	aps, err := newApprovals(cfg, db, led, queue, log, slackN)
+	aps, err := newApprovals(cfg, db, led, queue, log, oc.PHISaltForOrg, slackN)
 	if err != nil {
 		return err
 	}
@@ -409,6 +420,9 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 	ins := newInsights(db, led, log)
 	ins.wireSuggestions(cfg, pol, queue, log) // S28: suggestions, the digest and their schedule
 	keys.Listener().Listen(store.LearnChannel, ins.facts.Invalidate, func() { ins.facts.Invalidate("") })
+	if oc != nil {
+		keys.Listener().Listen(store.SealKeysChannel, oc.InvalidateOrg, oc.InvalidateAll)
+	}
 	// 5f'. Observe mode (S50): watched sessions, their serve job, and the session undo (its
 	// preview and SQL free; one-step undo Pro, checked by licence.go once at start and daily).
 	obs := observe.New(db, led, cfg.Decoder.HeartbeatInterval, log)
@@ -496,8 +510,12 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 	obsDone := make(chan struct{})
 	go func() { defer close(obsDone); _ = obs.Run(octx) }()
 	defer func() { stopObs(); <-obsDone }()
-	// HC-P09: PHI mode replaces sealed actions' payloads with ids and digests.
-	phiJob := &phimode.Job{DB: db, Keep: phimode.KeepFrom(cw.reg), Log: log}
+	// HC-P09: PHI mode replaces sealed actions' payloads with ids and digests (salted per org when vault is set).
+	var phiSaltFn phimode.SaltFunc
+	if oc != nil {
+		phiSaltFn = oc.PHISaltForOrgTx
+	}
+	phiJob := &phimode.Job{DB: db, Keep: phimode.KeepFrom(cw.reg), SaltForOrg: phiSaltFn, Log: log}
 	pctx, stopPHI := context.WithCancel(context.WithoutCancel(ctx))
 	phiDone := make(chan struct{})
 	go func() { defer close(phiDone); _ = phiJob.Run(pctx) }()
@@ -846,9 +864,9 @@ func undoConfig(cfg *config.Config) undoapi.Config {
 
 // newApprovals is S22's approvals: the context snapshot, eligibility, links, four-eyes and the
 // approval email through S07's mail queue.
-func newApprovals(cfg *config.Config, db *store.DB, led *ledger.Ledger, q *mailer.Queue, log *slog.Logger, extra ...notify.Notifier) (*approve.Service, error) {
+func newApprovals(cfg *config.Config, db *store.DB, led *ledger.Ledger, q *mailer.Queue, log *slog.Logger, phiSalt func(context.Context, ids.OrgID) ([]byte, error), extra ...notify.Notifier) (*approve.Service, error) {
 	a := cfg.Approvals
-	return approve.New(approve.Options{DB: db, Ledger: led, BaseURL: cfg.BaseURL, Logger: log,
+	return approve.New(approve.Options{DB: db, Ledger: led, BaseURL: cfg.BaseURL, Logger: log, PHISalt: phiSalt,
 		Notifiers: append([]notify.Notifier{&notify.Email{Queue: q, SkipReserved: cfg.ResendAPIKey.IsSet()}}, extra...),
 		Config: approve.Config{DefaultExpiresIn: a.DefaultExpiresIn, EstimateTimeout: a.EstimateTimeout, ContextMaxBytes: a.ContextMaxBytes,
 			LinkMaxTTL: a.LinkMaxTTL, LinkStatusWindow: a.LinkStatusWindow, MaxRecipients: a.MaxRecipients}})
@@ -931,21 +949,45 @@ func newIdentity(cfg *config.Config, db *store.DB, led *ledger.Ledger, q identit
 		Signup: cfg.Signup, Prod: cfg.Env == config.Prod, Logger: log})
 }
 
+func newOrgCrypto(db *store.DB, signer deed.Signer, cfg *config.Config, perOrg bool) (*orgcrypto.Manager, error) {
+	var kek vault.KEKProvider
+	if cfg != nil && cfg.VaultKey.IsSet() {
+		ring, err := vault.NewRing(cfg.VaultKey.Reveal())
+		if err != nil {
+			return nil, err
+		}
+		kek = ring
+	}
+	return orgcrypto.New(db, kek, orgcrypto.WithPerOrgSealKeys(perOrg), orgcrypto.WithFallbackSigner(signer, pqSignerFor(signer))), nil
+}
+
 // newLedger is the Ledger serve and the DB-direct CLI commands share. signer may be nil (reads only).
-func newLedger(db *store.DB, signer deed.Signer, cfg *config.Config, log *slog.Logger) *ledger.Ledger {
+func newLedger(db *store.DB, signer deed.Signer, cfg *config.Config, log *slog.Logger, extra ...ledger.Option) *ledger.Ledger {
 	bi := buildInfo()
 	opts := []ledger.Option{ledger.WithIssuer(strings.TrimSuffix(cfg.BaseURL.String(), "/")), ledger.WithLogger(log),
 		ledger.WithGenerator(archive.Generator{Name: "deedglass", Version: bi.Version, Commit: bi.Commit}),
 		ledger.WithDev(cfg.Env != config.Prod), ledger.WithUndoMaxAge(cfg.Undo.MaxAge)}
-	if signer == nil {
+	if signer == nil && (cfg == nil || !cfg.Seal.PerOrgKeys) {
+		opts = append(opts, extra...)
 		return ledger.New(db, nil, nil, opts...)
 	}
-	if st := stamperFor(cfg, signer, log); st != nil && cfg.Timestamps.AtExport {
-		opts = append(opts, ledger.WithStamper(st)) // TY-03: each tar.gz export timestamps its last deed
+	if signer != nil {
+		if st := stamperFor(cfg, signer, log); st != nil && cfg.Timestamps.AtExport {
+			opts = append(opts, ledger.WithStamper(st)) // TY-03: each tar.gz export timestamps its last deed
+		}
 	}
+	if db != nil && cfg != nil && cfg.VaultKey.IsSet() && len(extra) == 0 {
+		if oc, err := newOrgCrypto(db, signer, cfg, cfg.Seal.PerOrgKeys); err == nil {
+			opts = append(opts, ledger.WithOrgCrypto(oc))
+		}
+	}
+	opts = append(opts, extra...)
 	if pq := pqSignerFor(signer); pq != nil {
 		opts = append(opts, ledger.WithPQSigner(pq))
 		return ledger.New(db, deed.NewSealer(signer, deed.WithExtraSigners(pq)), signer, opts...)
+	}
+	if signer == nil {
+		return ledger.New(db, nil, nil, opts...)
 	}
 	return ledger.New(db, deed.NewSealer(signer), signer, opts...)
 }

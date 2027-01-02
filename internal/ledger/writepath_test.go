@@ -53,8 +53,8 @@ func TestOneWritePath(t *testing.T) {
 		}
 		if rel == "internal/store/notify.go" {
 			for _, m := range channel.FindAllSubmatch(b, -1) {
-				if string(m[1]) != "deedglass_identity" && string(m[1]) != "deedglass_policy" && string(m[1]) != "deedglass_jobs" && string(m[1]) != "deedglass_learn" {
-					t.Errorf("%s notifies %s; it is the door for deedglass_identity, deedglass_policy, deedglass_jobs and deedglass_learn only", rel, m[1])
+				if string(m[1]) != "deedglass_identity" && string(m[1]) != "deedglass_policy" && string(m[1]) != "deedglass_jobs" && string(m[1]) != "deedglass_learn" && string(m[1]) != "deedglass_sealkeys" {
+					t.Errorf("%s notifies %s; it is the door for deedglass_identity, deedglass_policy, deedglass_jobs, deedglass_learn and deedglass_sealkeys only", rel, m[1])
 				}
 			}
 		}

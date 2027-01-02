@@ -47,13 +47,13 @@ func Digest(b []byte) string {
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
-// SealKey inserts a random seal key (global) and returns its id.
+// SealKey inserts a random seal key (global) via SECURITY DEFINER helper and returns its id.
 func SealKey(t testing.TB, ctx context.Context, tx pgx.Tx) ids.SealKeyID {
 	t.Helper()
 	pub := make([]byte, 32)
 	_, _ = rand.Read(pub)
 	id := ids.New[ids.SealKeyKind]()
-	if _, err := tx.Exec(ctx, `INSERT INTO deedglass.seal_keys (id, public_key, thumbprint) VALUES ($1, $2, $3)`,
+	if _, err := tx.Exec(ctx, `SELECT id FROM deedglass.register_global_seal_key($1, 'Ed25519', $2, $3)`,
 		id, pub, Digest(pub)); err != nil {
 		t.Fatalf("seal key: %v", err)
 	}
@@ -358,6 +358,17 @@ func Rows(sk ids.SealKeyID) []Row {
 		{"inbound_replay", ex(`INSERT INTO deedglass.inbound_replay (org_id, source, digest, expires_at)
 		    VALUES ($1, 'slack', $2, pg_catalog.now() + interval '10 minutes')`,
 			func(o *Org) []any { return []any{o.ID, Digest(rnd(8))} })},
+		// S10: per-org seal key row & wrapped PHI digest salt row for RLS matrix & purge checks.
+		{"seal_keys", func(ctx context.Context, tx pgx.Tx, o *Org) error {
+			pub := rnd(32)
+			_, err := tx.Exec(ctx, `INSERT INTO deedglass.seal_keys (id, org_id, alg, public_key, thumbprint, wrapped_private_key, kek_id)
+			    VALUES ($1, $2, 'Ed25519', $3, $4, $5, 'kek:0123456789ab')`,
+				ids.New[ids.SealKeyKind](), o.ID, pub, Digest(pub), rnd(60))
+			return err
+		}},
+		{"org_crypto_secrets", ex(`INSERT INTO deedglass.org_crypto_secrets (org_id, phi_salt_wrapped, kek_id)
+		    VALUES ($1, $2, 'kek:0123456789ab') ON CONFLICT (org_id) DO NOTHING`,
+			func(o *Org) []any { return []any{o.ID, rnd(60)} })},
 	}
 }
 

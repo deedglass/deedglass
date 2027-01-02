@@ -276,11 +276,11 @@ func TestPHIModeLive(t *testing.T) {
 
 	// What the API shows now: verdicts and identifiers, digests for every value.
 	code, body = call(admin, "GET", "/v1/actions/"+pending.ID, "")
-	if code != 200 || !strings.Contains(body, `"id": "note-1"`) || !strings.Contains(body, `"text": "sha256:`) {
+	if code != 200 || !strings.Contains(body, `"id": "note-1"`) || !strings.Contains(body, `"text": "hmac-sha256:`) {
 		t.Fatalf("the cancelled action: %d %s", code, body)
 	}
 	code, body = call(admin, "GET", "/v1/actions/"+ok.ID+"?expand[]=witness.detail", "")
-	if code != 200 || !strings.Contains(body, `"verdict": "VERIFIED"`) || !strings.Contains(body, `"patient": "sha256:`) {
+	if code != 200 || !strings.Contains(body, `"verdict": "VERIFIED"`) || !strings.Contains(body, `"patient": "hmac-sha256:`) {
 		t.Fatalf("the checked create: %d %s", code, body)
 	}
 	t.Logf("GET /v1/actions/%s after minimizing:\n%s", ok.ID, body)

@@ -241,7 +241,56 @@ func (l *Ledger) resolveRange(ctx context.Context, org ids.OrgID, r Range) (from
 	return from, to, nil
 }
 
-// keySet is every registered seal key as a KeySet (the server's own keys), or only those in want.
+// keySetForOrg builds a KeySet scoped cleanly to org's tenant seal keys (plus any global key IDs
+// referenced in want for historical pre-0035 deeds), never mixing in another org's keys.
+func (l *Ledger) keySetForOrg(ctx context.Context, org ids.OrgID, want map[string]bool) (*deed.KeySet, error) {
+	orgRows, err := l.db.OrgSealKeys(ctx, org)
+	if err != nil {
+		return nil, err
+	}
+	seen := make(map[string]bool, len(orgRows))
+	recs := make([]deed.KeyRecord, 0, len(orgRows))
+	for _, r := range orgRows {
+		if want == nil || want[r.ID] {
+			recs = append(recs, r.Record())
+			seen[r.ID] = true
+		}
+	}
+	needGlobal := want == nil && len(orgRows) == 0
+	for id := range want {
+		if !seen[id] {
+			needGlobal = true
+			break
+		}
+	}
+	if needGlobal {
+		globalRows, err := l.db.SealKeys(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range globalRows {
+			if want == nil || want[r.ID] {
+				recs = append(recs, r.Record())
+			}
+		}
+	}
+	return deed.NewKeySet(l.issuer, recs)
+}
+
+// OrgKeySet returns ONLY the public seal keys owned by org (GET /v1/deeds/keys.json).
+func (l *Ledger) OrgKeySet(ctx context.Context, org ids.OrgID) (*deed.KeySet, error) {
+	rows, err := l.db.OrgSealKeys(ctx, org)
+	if err != nil {
+		return nil, err
+	}
+	recs := make([]deed.KeyRecord, 0, len(rows))
+	for _, r := range rows {
+		recs = append(recs, r.Record())
+	}
+	return deed.NewKeySet(l.issuer, recs)
+}
+
+// keySet is every registered global seal key as a KeySet (the server's own keys), or only those in want.
 func (l *Ledger) keySet(ctx context.Context, want map[string]bool) (*deed.KeySet, error) {
 	rows, err := l.db.SealKeys(ctx)
 	if err != nil {
@@ -265,7 +314,20 @@ func (l *Ledger) HeadSeq(ctx context.Context, org ids.OrgID) (int64, error) {
 	return n, err
 }
 
-// SealKeySet is the server's registered seal keys as keys.json publishes them, limited to ids when
+// SealKeySetForOrg returns the registered seal keys verifying org's deeds (preferring org's
+// own tenant keys and including any global keys referenced in ids for pre-0035 deeds).
+func (l *Ledger) SealKeySetForOrg(ctx context.Context, org ids.OrgID, ids ...string) (*deed.KeySet, error) {
+	var want map[string]bool
+	if len(ids) > 0 {
+		want = map[string]bool{}
+		for _, id := range ids {
+			want[id] = true
+		}
+	}
+	return l.keySetForOrg(ctx, org, want)
+}
+
+// SealKeySet is the server's registered global seal keys as keys.json publishes them, limited to ids when
 // it is non-empty (S47 deeds share carries the one key that sealed the deed).
 func (l *Ledger) SealKeySet(ctx context.Context, ids ...string) (*deed.KeySet, error) {
 	var want map[string]bool

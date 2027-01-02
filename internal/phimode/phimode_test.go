@@ -163,4 +163,32 @@ func TestKeepFromAndProjectEdgeCases(t *testing.T) {
 	if strings.Contains(string(mp.Request)+string(mp.Result), "1001") {
 		t.Fatalf("proxy mode with empty keep preserved id: %s %s", mp.Request, mp.Result)
 	}
+
+	// Per-org salted projection emits hmac-sha256: and yields distinct outputs for identical inputs.
+	saltA := []byte("0123456789abcdef0123456789abcdef")
+	saltB := []byte("fedcba9876543210fedcba9876543210")
+	if _, err := ProjectWithSalt(store.PHIPending{ID: "act_short"}, connector.PHIKeep{}, []byte("short")); err == nil {
+		t.Fatal("ProjectWithSalt accepted <16B salt")
+	}
+	sample := store.PHIPending{
+		ID:      "act_salted",
+		Tool:    "fhir.create",
+		Mode:    "gateway",
+		Request: json.RawMessage(`{"id":"obs-1","code":"E11.9","note":"Penicillin allergy"}`),
+		Result:  json.RawMessage(`{"status":201,"body":{"blood_type":"A+"}}`),
+	}
+	mA, err := ProjectWithSalt(sample, connector.PHIKeep{Args: []string{"id"}, Result: []string{"status"}}, saltA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mB, err := ProjectWithSalt(sample, connector.PHIKeep{Args: []string{"id"}, Result: []string{"status"}}, saltB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(mA.Request), `"hmac-sha256:`) || string(mA.Request) == string(mB.Request) {
+		t.Fatalf("salted PHI projection failed isolation: A=%s B=%s", mA.Request, mB.Request)
+	}
+	if !strings.Contains(string(mA.Result), `"hmac-sha256:`) || string(mA.Result) == string(mB.Result) {
+		t.Fatalf("salted PHI result failed isolation: A=%s B=%s", mA.Result, mB.Result)
+	}
 }

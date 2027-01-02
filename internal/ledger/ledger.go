@@ -6,12 +6,23 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/deedglass/deedglass/internal/deed"
 	"github.com/deedglass/deedglass/internal/deed/archive"
 	"github.com/deedglass/deedglass/internal/deed/stamp"
 	"github.com/deedglass/deedglass/internal/gate/lifecycle"
+	"github.com/deedglass/deedglass/internal/ids"
 	"github.com/deedglass/deedglass/internal/store"
 )
+
+// OrgCrypto resolves per-organization seal keys and cryptographic secrets inside transactions
+// (S10). When nil or when an org uses global deployment keys, Ledger uses l.sealer / l.signer.
+type OrgCrypto interface {
+	EnsureOrgTx(ctx context.Context, tx pgx.Tx, org ids.OrgID) error
+	SealerForOrgTx(ctx context.Context, tx pgx.Tx, org ids.OrgID) (*deed.Sealer, deed.Signer, error)
+	SignersForOrg(ctx context.Context, org ids.OrgID) (deed.Signer, deed.AlgSigner, error)
+}
 
 // DefaultRetentionDays is how long action payloads are kept when orgs.retention_days is NULL.
 const DefaultRetentionDays = 90
@@ -55,15 +66,16 @@ const (
 // Ledger reads and writes one deployment's history. A Ledger without a sealer and signer serves
 // reads, CheckChain and dry-run prunes; writes return ErrNoSigner.
 type Ledger struct {
-	db     *store.DB
-	sealer *deed.Sealer
-	signer deed.Signer
-	pq     deed.AlgSigner // ADR-109: the ML-DSA-65 key, for COSE exports of v2 deeds (nil without one)
-	issuer string
-	gen    archive.Generator
-	log    *slog.Logger
-	now    func() time.Time
-	dev    bool
+	db        *store.DB
+	sealer    *deed.Sealer
+	signer    deed.Signer
+	pq        deed.AlgSigner // ADR-109: the ML-DSA-65 key, for COSE exports of v2 deeds (nil without one)
+	orgCrypto OrgCrypto      // S10: per-org seal keys (when configured)
+	issuer    string
+	gen       archive.Generator
+	log       *slog.Logger
+	now       func() time.Time
+	dev       bool
 	// undoMaxAge is undo.max_age (S23), for the undo object's eligible flag.
 	undoMaxAge time.Duration
 	// stamper timestamps an export's last deed (TY-03, timestamps.at_export); nil: no timestamps.
@@ -103,6 +115,9 @@ func WithPQSigner(s deed.AlgSigner) Option { return func(l *Ledger) { l.pq = s }
 // WithDev marks a dev deployment (DEEDGLASS_ENV=dev): Prune accepts cutoffs under 24 hours.
 func WithDev(dev bool) Option { return func(l *Ledger) { l.dev = dev } }
 
+// WithOrgCrypto attaches S10's per-organization cryptographic key resolver/manager.
+func WithOrgCrypto(oc OrgCrypto) Option { return func(l *Ledger) { l.orgCrypto = oc } }
+
 // New returns a Ledger over db. sealer and signer may be nil for a read-only Ledger.
 func New(db *store.DB, sealer *deed.Sealer, signer deed.Signer, opts ...Option) *Ledger {
 	l := &Ledger{db: db, sealer: sealer, signer: signer, issuer: "http://127.0.0.1:8080",
@@ -127,3 +142,47 @@ func (l *Ledger) SignerKeyID() string {
 
 // DB is the store this Ledger reads and writes.
 func (l *Ledger) DB() *store.DB { return l.db }
+
+// EnsureOrgCrypto provisions per-org seal keys/PHI salts when WithOrgCrypto is enabled.
+func (l *Ledger) EnsureOrgCrypto(ctx context.Context, tx pgx.Tx, org ids.OrgID) error {
+	if l == nil || l.orgCrypto == nil {
+		return nil
+	}
+	return l.orgCrypto.EnsureOrgTx(ctx, tx, org)
+}
+
+func (l *Ledger) sealerForOrgTx(ctx context.Context, tx pgx.Tx, org string) (*deed.Sealer, error) {
+	if l.orgCrypto != nil {
+		oid, err := ids.Parse[ids.OrgKind](org)
+		if err != nil {
+			return nil, err
+		}
+		sealer, _, err := l.orgCrypto.SealerForOrgTx(ctx, tx, oid)
+		if err != nil {
+			return nil, err
+		}
+		if sealer != nil {
+			return sealer, nil
+		}
+	}
+	if l.sealer == nil {
+		return nil, ErrNoSigner
+	}
+	return l.sealer, nil
+}
+
+func (l *Ledger) signersForOrg(ctx context.Context, org ids.OrgID) (deed.Signer, deed.AlgSigner, error) {
+	if l.orgCrypto != nil {
+		s, pq, err := l.orgCrypto.SignersForOrg(ctx, org)
+		if err != nil {
+			return nil, nil, err
+		}
+		if s != nil {
+			return s, pq, nil
+		}
+	}
+	if l.signer == nil {
+		return nil, nil, ErrNoSigner
+	}
+	return l.signer, l.pq, nil
+}
