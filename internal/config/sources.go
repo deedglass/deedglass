@@ -251,7 +251,7 @@ const devFile = "dev-secrets.json"
 // devSecrets fills a missing vault key and pepper in dev from .deedglass/dev-secrets.json,
 // creating it with 32 random bytes each when it doesn't exist. Prod never gets here.
 func (l *loader) devSecrets(c *Config) {
-	needVault, needPepper := !c.VaultKey.IsSet(), !c.APIKeyPepper.IsSet()
+	needVault, needPepper := !c.HasVault(), !c.APIKeyPepper.IsSet()
 	if !needVault && !needPepper {
 		return
 	}

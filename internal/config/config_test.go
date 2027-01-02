@@ -812,3 +812,62 @@ func TestSSOProdEnvAndSecretRedaction(t *testing.T) {
 		}
 	}
 }
+
+func TestKMSConfigAndSettingsValidation(t *testing.T) {
+	// Prod AWS KMS loads without DEEDGLASS_VAULT_KEY when KMS fields are valid.
+	awsProd, ws, err := Load(LoadOptions{
+		FS: fstest.MapFS{},
+		Env: map[string]string{
+			"DEEDGLASS_ENV":            "prod",
+			"DEEDGLASS_DATABASE_URL":   "postgres://deedglass_app:pw@db.hospital.internal:5432/deedglass?sslmode=require",
+			"DEEDGLASS_BASE_URL":       "https://deedglass.hospital.internal",
+			"DEEDGLASS_API_KEY_PEPPER": key32,
+			"DEEDGLASS_KMS_PROVIDER":   "aws",
+			"DEEDGLASS_KMS_KEY_ID":     "alias/deedglass-root",
+			"DEEDGLASS_AWS_REGION":     "us-east-1",
+			"DEEDGLASS_KMS_ENDPOINT":   "https://kms-fips.us-east-1.amazonaws.com",
+		},
+	})
+	if err != nil || len(ws) != 0 || !awsProd.HasVault() {
+		t.Fatalf("prod AWS config err=%v ws=%v hasVault=%v", err, ws, awsProd != nil && awsProd.HasVault())
+	}
+
+	// YAML vault.* section overrides defaults cleanly, while env overrides YAML.
+	fsys := fstest.MapFS{"deedglass.yaml": {Data: []byte("vault:\n  kms_provider: vault\n  kms_key_id: yaml-key\n  vault_addr: https://vault.hospital.internal:8200\n  vault_mount: custom/transit\n")}}
+	vCfg, _, err := Load(LoadOptions{
+		FS: fsys,
+		Env: map[string]string{
+			"DEEDGLASS_ENV":            "prod",
+			"DEEDGLASS_DATABASE_URL":   "postgres://deedglass_app:pw@db.hospital.internal:5432/deedglass?sslmode=require",
+			"DEEDGLASS_BASE_URL":       "https://deedglass.hospital.internal",
+			"DEEDGLASS_API_KEY_PEPPER": key32,
+			"DEEDGLASS_VAULT_TOKEN":    "hvs.VAULT_CANARY_TOKEN_1234",
+			"DEEDGLASS_KMS_KEY_ID":     "env-wins-key",
+		},
+	})
+	if err != nil || vCfg.Vault.KMSKeyID != "env-wins-key" || vCfg.Vault.VaultMount != "custom/transit" {
+		t.Fatalf("vault settings merge: err=%v cfg=%+v", err, vCfg)
+	}
+
+	// Invalid KMS combinations fail cleanly with exact field keys.
+	badCases := []struct {
+		name string
+		env  map[string]string
+		want string
+	}{
+		{"bad provider", map[string]string{"DEEDGLASS_KMS_PROVIDER": "unknown"}, "DEEDGLASS_KMS_PROVIDER"},
+		{"aws missing key", map[string]string{"DEEDGLASS_KMS_PROVIDER": "aws", "DEEDGLASS_AWS_REGION": "us-east-1"}, "DEEDGLASS_KMS_KEY_ID"},
+		{"aws missing region", map[string]string{"DEEDGLASS_KMS_PROVIDER": "aws", "DEEDGLASS_KMS_KEY_ID": "k"}, "DEEDGLASS_AWS_REGION"},
+		{"prod http endpoint", map[string]string{"DEEDGLASS_ENV": "prod", "DEEDGLASS_DATABASE_URL": "postgres://u:p@127.0.0.1/d", "DEEDGLASS_BASE_URL": "https://x.test", "DEEDGLASS_API_KEY_PEPPER": key32, "DEEDGLASS_KMS_PROVIDER": "aws", "DEEDGLASS_KMS_KEY_ID": "k", "DEEDGLASS_AWS_REGION": "us-east-1", "DEEDGLASS_KMS_ENDPOINT": "http://kms.local"}, "DEEDGLASS_KMS_ENDPOINT"},
+		{"vault missing addr+token", map[string]string{"DEEDGLASS_KMS_PROVIDER": "vault", "DEEDGLASS_KMS_KEY_ID": "k"}, "DEEDGLASS_VAULT_TOKEN"},
+		{"bad vault mount", map[string]string{"DEEDGLASS_KMS_MOUNT_UNUSED": "", "DEEDGLASS_VAULT_MOUNT": "../etc"}, "DEEDGLASS_VAULT_MOUNT"},
+		{"bad vault addr", map[string]string{"DEEDGLASS_VAULT_ADDR": "not-a-url"}, "DEEDGLASS_VAULT_ADDR"},
+	}
+	for _, tc := range badCases {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, _, err := Load(LoadOptions{Dir: t.TempDir(), Env: tc.env}); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("%s: err=%v want %q", tc.name, err, tc.want)
+			}
+		})
+	}
+}

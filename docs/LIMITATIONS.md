@@ -118,7 +118,7 @@ If an MCP gateway, an approval tool or a proxy already sits in front of your age
 - **Go can't reliably zero memory.** The vault zeroes the data keys and decrypted bytes it holds, but the garbage collector may have copied them, and HTTP header values are strings ([VAULT.md](VAULT.md)).
 - **A vault key plus a database dump reads every credential.** Rotation can't un-leak a key: rotate *and* replace the upstream credentials.
 - **The vault doesn't protect against a compromised Deedglass process** or the upstream service itself, and it has no rollback protection: restoring an older, consistent credential row brings the older credential back.
-- **No KMS yet.** The key ring lives in `DEEDGLASS_VAULT_KEY`; a KMS-backed key provider is v2.
+- **With local ring custody (`DEEDGLASS_KMS_PROVIDER=local`), a key plus a database dump reads every credential.** Use `aws` or `vault` external KMS key custody ([VAULT.md](VAULT.md#using-an-external-kms-aws-kms-or-hashicorp-vault-transit)) in production; KMS outages `>4s` fail closed (`kms_unavailable`) without executing upstream calls.
 - **Egress sees addresses, not intent.** Misuse of an allowed API is policy's job ([NETWORK_EGRESS.md](NETWORK_EGRESS.md)).
 - **No HTTP proxy support** for connector traffic, and no per-connector trust roots for private APIs (v2).
 - **A REST write without a read-back stays at L0:** a service that answers 200 without saving is `L0 · VERIFIED`. Add a `readback` to the tool to reach L1 ([WITNESS.md](WITNESS.md)).

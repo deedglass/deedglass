@@ -40,7 +40,9 @@ func ErrVaultUnavailable(cause error) *Error {
 	case errors.As(cause, &uk):
 		detail = uk.Error()
 	case errors.Is(cause, vault.ErrNoVault):
-		detail = "DEEDGLASS_VAULT_KEY isn't set on this server, so no credential can be opened. Set it and restart."
+		detail = "DEEDGLASS_VAULT_KEY isn't set on this server (and no external KMS provider is configured), so no credential can be opened. Set it and restart."
+	case errors.Is(cause, vault.ErrKMSUnavailable):
+		detail = "The external KMS provider didn't answer cleanly (kms_unavailable). Check connectivity, credentials, and retry."
 	case !errors.Is(cause, vault.ErrIntegrity):
 		detail = "The credential couldn't be read from the database. Check the server log, then retry."
 	}

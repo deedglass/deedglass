@@ -38,18 +38,18 @@ func openVault(ctx context.Context, e *Env, sign bool) (*vaultSession, error) {
 	if err := cfg.Require(config.NeedDatabase | config.NeedVault); errors.As(err, &ps) {
 		return nil, configProblems(e, ps, warnings)
 	}
-	ring, err := vault.NewRing(cfg.VaultKey.Reveal())
-	if err != nil {
-		return nil, failNext(e, ExitUsage, "config_invalid", "DEEDGLASS_VAULT_KEY can't be read.", "Run deedglass config print for the problem.")
+	log := slog.New(slog.DiscardHandler)
+	if e.Globals.Verbose > 0 {
+		log = slog.New(vault.NewRedactingHandler(httpx.NewLogger(e.Stderr, false, cfg.LogLevel).Handler()))
+	}
+	kek, err := newKEKProvider(ctx, cfg, log)
+	if err != nil || kek == nil {
+		return nil, failNext(e, ExitUsage, "config_invalid", "Vault key or KMS configuration can't be read.", "Run deedglass config print for the problem.")
 	}
 	db, err := store.Open(ctx, cfg.DatabaseURL, store.Options{MaxConns: 4})
 	if err != nil {
 		return nil, failNext(e, ExitUsage, "database_unreachable", "Can't reach the database in DEEDGLASS_DATABASE_URL.",
 			"Check that Postgres is running and that migrations ran (deedglass migrate up).")
-	}
-	log := slog.New(slog.DiscardHandler)
-	if e.Globals.Verbose > 0 {
-		log = slog.New(vault.NewRedactingHandler(httpx.NewLogger(e.Stderr, false, cfg.LogLevel).Handler()))
 	}
 	o := vault.StoreOptions{Logger: log, Prod: cfg.Env == config.Prod}
 	if sign {
@@ -60,7 +60,7 @@ func openVault(ctx context.Context, e *Env, sign bool) (*vaultSession, error) {
 		}
 		o.Ledger = newLedger(db, signer, cfg, log)
 	}
-	return &vaultSession{cfg: cfg, db: db, vs: vault.NewStore(db, ring, o)}, nil
+	return &vaultSession{cfg: cfg, db: db, vs: vault.NewStore(db, kek, o)}, nil
 }
 
 func runVaultStatus(ctx context.Context, e *Env, args []string) error {

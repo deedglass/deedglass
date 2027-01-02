@@ -36,5 +36,6 @@ VERSION  NAME                        STATE    APPLIED               CHECKSUM
 0033     seal_keys_v2                [33mpending[0m  —                     sha256:8cf6…1dbc
 0034     scim_provisioning           [33mpending[0m  —                     sha256:0ce9…af6f
 0035     org_seal_keys_and_phi_salt  [33mpending[0m  —                     sha256:9042…bd4e
-[31m✕[0m 8 applied · 26 pending · 1 doesn't match this build. Run deedglass migrate verify for details.
+0036     kms_kek_provider            [33mpending[0m  —                     sha256:2c89…8b2b
+[31m✕[0m 8 applied · 27 pending · 1 doesn't match this build. Run deedglass migrate verify for details.
 --- stderr

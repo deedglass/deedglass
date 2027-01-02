@@ -878,8 +878,8 @@ func newWebhooks(cfg *config.Config, db *store.DB, led *ledger.Ledger, cw *conne
 	w := cfg.Webhooks
 	o := webhook.Options{DB: db, Ledger: led, Egress: cw.egress, Logger: log,
 		Config: webhook.Config{Timeout: w.Timeout, MaxAttempts: w.MaxAttempts, DisableAfter: w.DisableAfter, MaxEndpoints: w.MaxEndpoints}}
-	if cw.ring != nil {
-		o.KEK = cw.ring
+	if cw.kek != nil {
+		o.KEK = cw.kek
 	}
 	return webhook.New(o)
 }
@@ -950,13 +950,9 @@ func newIdentity(cfg *config.Config, db *store.DB, led *ledger.Ledger, q identit
 }
 
 func newOrgCrypto(db *store.DB, signer deed.Signer, cfg *config.Config, perOrg bool) (*orgcrypto.Manager, error) {
-	var kek vault.KEKProvider
-	if cfg != nil && cfg.VaultKey.IsSet() {
-		ring, err := vault.NewRing(cfg.VaultKey.Reveal())
-		if err != nil {
-			return nil, err
-		}
-		kek = ring
+	kek, err := newKEKProvider(context.Background(), cfg, slog.New(slog.DiscardHandler))
+	if err != nil {
+		return nil, err
 	}
 	return orgcrypto.New(db, kek, orgcrypto.WithPerOrgSealKeys(perOrg), orgcrypto.WithFallbackSigner(signer, pqSignerFor(signer))), nil
 }
@@ -976,7 +972,7 @@ func newLedger(db *store.DB, signer deed.Signer, cfg *config.Config, log *slog.L
 			opts = append(opts, ledger.WithStamper(st)) // TY-03: each tar.gz export timestamps its last deed
 		}
 	}
-	if db != nil && cfg != nil && cfg.VaultKey.IsSet() && len(extra) == 0 {
+	if db != nil && cfg != nil && cfg.HasVault() && len(extra) == 0 {
 		if oc, err := newOrgCrypto(db, signer, cfg, cfg.Seal.PerOrgKeys); err == nil {
 			opts = append(opts, ledger.WithOrgCrypto(oc))
 		}

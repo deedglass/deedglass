@@ -33,6 +33,13 @@ The first source that sets a key wins:
 | `DEEDGLASS_SEAL_PQ_KEY_FILE` | `seal_pq_key_file` | — | no | serve, keys | Path to an ML-DSA-65 seal key file (keys rotate --alg ML-DSA-65). With it, deeds carry a second, post-quantum seal beside Ed25519 (deed v2, ADR-109). | TY-02 |
 | `DEEDGLASS_SEAL_PER_ORG_KEYS` | `seal_per_org_keys` | `false` | no | serve, org, keys | Generate and seal with per-organization Ed25519 keys wrapped by DEEDGLASS_VAULT_KEY instead of one deployment-wide key. | S10 |
 | `DEEDGLASS_VAULT_KEY` | `vault_key` (dev only) | — | yes | serve, vault, connector credentials | A key ring of 1 to 4 comma-separated base64 keys of exactly 32 bytes; the first encrypts connector credentials, the rest only decrypt during a rotation (S16). config print shows only the key ids (kek:…). Dev generates one in .deedglass/. | S01 |
+| `DEEDGLASS_KMS_PROVIDER` | `kms_provider` | `local` | no | serve, vault, org, keys | Key-encryption key provider: local (DEEDGLASS_VAULT_KEY ring), aws (AWS KMS), or vault (HashiCorp Vault Transit). | S11 |
+| `DEEDGLASS_KMS_KEY_ID` | `kms_key_id` | — | no | serve, vault, org, keys | External KMS key ID, ARN, alias (aws), or Transit key name (vault). Required when kms_provider is aws or vault. | S11 |
+| `DEEDGLASS_AWS_REGION` | `aws_region` | — | no | serve, vault, org, keys | AWS region for AWS KMS API calls (for example us-east-1). Required when kms_provider is aws. | S11 |
+| `DEEDGLASS_KMS_ENDPOINT` | `kms_endpoint` | — | no | serve, vault, org, keys | Optional custom https endpoint URL for AWS KMS (or VPC endpoint), audited by connector egress rules. | S11 |
+| `DEEDGLASS_VAULT_ADDR` | `vault_addr` | — | no | serve, vault, org, keys | Base https URL for HashiCorp Vault Transit (for example https://vault.internal:8200). Required when kms_provider is vault. | S11 |
+| `DEEDGLASS_VAULT_MOUNT` | `vault_mount` | `transit` | no | serve, vault, org, keys | HashiCorp Vault Transit secrets engine mount path (default transit). | S11 |
+| `DEEDGLASS_VAULT_TOKEN` | `vault_token` (dev only) | — | yes | serve, vault, org, keys | HashiCorp Vault token (env only; never put in deedglass.yaml). Required when kms_provider is vault. | S11 |
 | `DEEDGLASS_API_KEY_PEPPER` | `api_key_pepper` (dev only) | — | yes | serve, org keys, agent keys | Base64 of at least 32 bytes, mixed into API key hashes. Keep it stable: changing it invalidates every API key. Dev generates one in .deedglass/. | S01 |
 | `DEEDGLASS_LOG_LEVEL` | `log_level` | `info` | no | all | Log level. | S01 |
 | `DEEDGLASS_SIGNUP` | `signup` | `invite` | no | serve | Who can join: invite (people an admin invites) or closed. | S01 |
@@ -189,6 +196,12 @@ gate:
 | `timestamps.at_export` | `true` | true or false | With timestamps configured, each tar.gz export timestamps its last deed and carries the result as timestamps.json. | TY-03 |
 | `timestamps.timeout` | `10s` | 1s to 1m0s | How long one TSA or the transparency service has to answer. | TY-03 |
 | `seal.per_org_keys` | `false` | true or false | Generate and seal with per-organization Ed25519 keys wrapped by DEEDGLASS_VAULT_KEY instead of one deployment-wide key. | S10 |
+| `vault.kms_provider` | `local` | local, aws, vault | Key-encryption key provider: local (DEEDGLASS_VAULT_KEY ring), aws (AWS KMS), or vault (HashiCorp Vault Transit). | S11 |
+| `vault.kms_key_id` | `` | text | External KMS key ID, ARN, alias (aws), or Transit key name (vault). | S11 |
+| `vault.aws_region` | `` | text | AWS region for AWS KMS API calls when vault.kms_provider is aws. | S11 |
+| `vault.kms_endpoint` | `` | text | Optional custom https endpoint URL for AWS KMS. | S11 |
+| `vault.vault_addr` | `` | text | Base https URL for HashiCorp Vault Transit when vault.kms_provider is vault. | S11 |
+| `vault.vault_mount` | `transit` | text | HashiCorp Vault Transit secrets engine mount path. | S11 |
 <!-- settings:end -->
 
 ### The `mcp` section (S15)

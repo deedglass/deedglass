@@ -57,6 +57,7 @@ type Config struct {
 	SealKeyFile          string
 	SealPQKeyFile        string // ADR-109: the ML-DSA-65 key beside the Ed25519 one; "" seals v1
 	VaultKey             Secret // a ring of 1–4 comma-separated base64 32-byte keys; the first is active (S16)
+	VaultToken           Secret // DEEDGLASS_VAULT_TOKEN (S11): HashiCorp Vault Transit token (env only)
 	APIKeyPepper         Secret // base64 of at least 32 bytes
 	LogLevel             slog.Level
 	Signup               string
@@ -87,6 +88,7 @@ type Config struct {
 	Webhooks   WebhookSettings   // webhooks.* (S22)
 	Timestamps TimestampSettings // timestamps.* (TY-03)
 	Seal       SealSettings      // seal.* (S10)
+	Vault      VaultSettings     // vault.* (S11)
 
 	raw        map[string]string // resolved raw values, for printing
 	sources    map[string]Source
@@ -237,6 +239,7 @@ func (l *loader) load() (*Config, []Warning, error) {
 		}
 	}
 	l.checkConnectors(c)
+	l.kmsChecks(c)
 	l.prodChecks(c)
 	l.lockdownChecks(c)
 	if c.ResendAPIKey.IsSet() && c.MailFrom == "" {
@@ -538,6 +541,47 @@ func (l *loader) parse(c *Config, k Key) {
 		default:
 			bad(fmt.Sprintf("must be true or false (got %q).", v), "")
 		}
+	case "DEEDGLASS_KMS_PROVIDER":
+		if v != "local" && v != "aws" && v != "vault" {
+			bad(fmt.Sprintf("must be local, aws or vault (got %q).", v), "Leave it as local for DEEDGLASS_VAULT_KEY, or choose aws or vault.")
+			return
+		}
+		c.Vault.KMSProvider = v
+	case "DEEDGLASS_KMS_KEY_ID":
+		c.Vault.KMSKeyID = strings.TrimSpace(v)
+	case "DEEDGLASS_AWS_REGION":
+		c.Vault.AWSRegion = strings.TrimSpace(v)
+	case "DEEDGLASS_KMS_ENDPOINT":
+		u, msg := checkHTTPURL(v)
+		if msg != "" {
+			bad(msg, "Use a full https:// endpoint URL for KMS.")
+			return
+		}
+		if l.env == Prod && u.Scheme != "https" {
+			bad("must use https in prod.", "Use an https:// endpoint URL.")
+			return
+		}
+		c.Vault.KMSEndpoint = u.String()
+	case "DEEDGLASS_VAULT_ADDR":
+		u, msg := checkHTTPURL(v)
+		if msg != "" {
+			bad(msg, "Use a full https:// URL for HashiCorp Vault, such as https://vault.internal:8200.")
+			return
+		}
+		if l.env == Prod && u.Scheme != "https" {
+			bad("must use https in prod.", "Serve HashiCorp Vault over TLS and set an https:// URL.")
+			return
+		}
+		c.Vault.VaultAddr = u.String()
+	case "DEEDGLASS_VAULT_MOUNT":
+		m, ok := cleanVaultMount(v)
+		if !ok {
+			bad(fmt.Sprintf("isn't a valid Vault Transit mount path (got %q).", v), "Use a mount path like transit or kms/transit.")
+			return
+		}
+		c.Vault.VaultMount = m
+	case "DEEDGLASS_VAULT_TOKEN":
+		c.VaultToken = NewSecret(v)
 	case "DEEDGLASS_DECODER_PAUSE":
 		switch strings.ToLower(v) {
 		case "true", "1":
@@ -618,7 +662,7 @@ func (l *loader) prodChecks(c *Config) {
 	if c.BaseURL != nil && c.BaseURL.Scheme != "https" {
 		l.problem("DEEDGLASS_BASE_URL", fmt.Sprintf("must use https in prod (got %s).", c.BaseURL), "Set it to this server's public https URL.")
 	}
-	if _, set := l.raw["DEEDGLASS_VAULT_KEY"]; !set {
+	if !c.HasVault() {
 		l.problem("DEEDGLASS_VAULT_KEY", "isn't set.", "Generate one with `openssl rand -base64 32` and set it in the environment.")
 	}
 	if _, set := l.raw["DEEDGLASS_API_KEY_PEPPER"]; !set {
@@ -666,6 +710,66 @@ func (l *loader) lockdownChecks(c *Config) {
 	}
 }
 
+func cleanVaultMount(v string) (string, bool) {
+	m := strings.Trim(strings.TrimSpace(v), "/")
+	if m == "" || strings.Contains(m, "..") || strings.Contains(m, "//") || strings.ContainsAny(m, " \t\r\n?#") {
+		return "", false
+	}
+	for _, r := range m {
+		if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' || r == '/' || r == '.') {
+			return "", false
+		}
+	}
+	return m, true
+}
+
+func (l *loader) kmsChecks(c *Config) {
+	if c.Vault.KMSEndpoint != "" {
+		u, msg := checkHTTPURL(c.Vault.KMSEndpoint)
+		if msg != "" {
+			l.problem("DEEDGLASS_KMS_ENDPOINT", msg, "Use a full https:// endpoint URL for KMS.")
+		} else if l.env == Prod && u.Scheme != "https" {
+			l.problem("DEEDGLASS_KMS_ENDPOINT", "must use https in prod.", "Use an https:// endpoint URL.")
+		} else {
+			c.Vault.KMSEndpoint = u.String()
+		}
+	}
+	if c.Vault.VaultAddr != "" {
+		u, msg := checkHTTPURL(c.Vault.VaultAddr)
+		if msg != "" {
+			l.problem("DEEDGLASS_VAULT_ADDR", msg, "Use a full https:// URL for HashiCorp Vault.")
+		} else if l.env == Prod && u.Scheme != "https" {
+			l.problem("DEEDGLASS_VAULT_ADDR", "must use https in prod.", "Serve HashiCorp Vault over TLS and set an https:// URL.")
+		} else {
+			c.Vault.VaultAddr = u.String()
+		}
+	}
+	if m, ok := cleanVaultMount(c.Vault.VaultMount); !ok {
+		l.problem("DEEDGLASS_VAULT_MOUNT", fmt.Sprintf("isn't a valid Vault Transit mount path (got %q).", c.Vault.VaultMount), "Use a mount path like transit or kms/transit.")
+	} else {
+		c.Vault.VaultMount = m
+	}
+	switch c.Vault.KMSProvider {
+	case "aws":
+		if c.Vault.KMSKeyID == "" {
+			l.problem("DEEDGLASS_KMS_KEY_ID", "isn't set, and DEEDGLASS_KMS_PROVIDER=aws needs a KMS key ID, ARN or alias.", "Set DEEDGLASS_KMS_KEY_ID to your CMK ARN, key ID or alias.")
+		}
+		if c.Vault.AWSRegion == "" {
+			l.problem("DEEDGLASS_AWS_REGION", "isn't set, and DEEDGLASS_KMS_PROVIDER=aws needs an AWS region.", "Set DEEDGLASS_AWS_REGION, for example us-east-1.")
+		}
+	case "vault":
+		if c.Vault.KMSKeyID == "" {
+			l.problem("DEEDGLASS_KMS_KEY_ID", "isn't set, and DEEDGLASS_KMS_PROVIDER=vault needs a Transit key name.", "Set DEEDGLASS_KMS_KEY_ID to the Transit encryption key name.")
+		}
+		if c.Vault.VaultAddr == "" {
+			l.problem("DEEDGLASS_VAULT_ADDR", "isn't set, and DEEDGLASS_KMS_PROVIDER=vault needs HashiCorp Vault's address.", "Set DEEDGLASS_VAULT_ADDR, for example https://vault.internal:8200.")
+		}
+		if !c.VaultToken.IsSet() {
+			l.problem("DEEDGLASS_VAULT_TOKEN", "isn't set, and DEEDGLASS_KMS_PROVIDER=vault needs a Vault token in the environment.", "Set DEEDGLASS_VAULT_TOKEN in the environment (never in deedglass.yaml).")
+		}
+	}
+}
+
 // Require checks what a command needs, and returns every missing item as *Problems.
 func (c *Config) Require(n Need) error {
 	var ps []Problem
@@ -675,10 +779,10 @@ func (c *Config) Require(n Need) error {
 	if n&NeedSealKey != 0 && c.SealKeyFile == "" {
 		ps = append(ps, Problem{"DEEDGLASS_SEAL_KEY_FILE", "isn't set.", "Point it at the seal key file; `deedglass keys gen` creates one."})
 	}
-	if n&NeedVault != 0 && !c.VaultKey.IsSet() {
+	if n&NeedVault != 0 && !c.HasVault() {
 		ps = append(ps, Problem{"DEEDGLASS_VAULT_KEY", "isn't set.", "Generate one with `openssl rand -base64 32` and set it in the environment."})
 	}
-	if n&NeedSealKey != 0 && c.Seal.PerOrgKeys && !c.VaultKey.IsSet() {
+	if n&NeedSealKey != 0 && c.Seal.PerOrgKeys && !c.HasVault() {
 		ps = append(ps, Problem{"DEEDGLASS_VAULT_KEY", "is required when seal.per_org_keys is true.", "Generate one with `openssl rand -base64 32` and set it in the environment."})
 	}
 	if n&NeedPepper != 0 && !c.APIKeyPepper.IsSet() {
@@ -723,6 +827,14 @@ func (c *Config) Source(name string) Source {
 		return s
 	}
 	return SourceNotSet
+}
+
+// HasVault reports whether local ring or external KMS key custody is configured.
+func (c *Config) HasVault() bool {
+	if c == nil {
+		return false
+	}
+	return c.VaultKey.IsSet() || c.Vault.KMSProvider == "aws" || c.Vault.KMSProvider == "vault"
 }
 
 // DevSecrets reports how many values came from .deedglass/dev-secrets.json, and whether the file

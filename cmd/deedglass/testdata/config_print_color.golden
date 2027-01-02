@@ -11,6 +11,13 @@ DEEDGLASS_SEAL_KEY_FILE           —                                           
 DEEDGLASS_SEAL_PQ_KEY_FILE        —                                                            [2mnot set[0m
 DEEDGLASS_SEAL_PER_ORG_KEYS       false                                                        [2mdefault[0m
 DEEDGLASS_VAULT_KEY               kek:000000000000 (active)                                    [2m.deedglass/dev-secrets.json[0m
+DEEDGLASS_KMS_PROVIDER            local                                                        [2mdefault[0m
+DEEDGLASS_KMS_KEY_ID              —                                                            [2mnot set[0m
+DEEDGLASS_AWS_REGION              —                                                            [2mnot set[0m
+DEEDGLASS_KMS_ENDPOINT            —                                                            [2mnot set[0m
+DEEDGLASS_VAULT_ADDR              —                                                            [2mnot set[0m
+DEEDGLASS_VAULT_MOUNT             transit                                                      [2mdefault[0m
+DEEDGLASS_VAULT_TOKEN             —                                                            [2mnot set[0m
 DEEDGLASS_API_KEY_PEPPER          ••••••••                                                     [2m.deedglass/dev-secrets.json[0m
 DEEDGLASS_LOG_LEVEL               debug                                                        [2menv[0m
 DEEDGLASS_SIGNUP                  invite                                                       [2mdefault[0m

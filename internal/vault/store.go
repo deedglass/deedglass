@@ -93,7 +93,6 @@ type RotateResult struct {
 type Store struct {
 	db   *store.DB
 	kp   KEKProvider
-	ring *Ring // nil when kp isn't a Ring (Status and Rotate need it)
 	led  *ledger.Ledger
 	rand io.Reader
 	log  *slog.Logger
@@ -111,9 +110,6 @@ type StoreOptions struct {
 // NewStore returns the vault over db with the key provider kp.
 func NewStore(db *store.DB, kp KEKProvider, o StoreOptions) *Store {
 	s := &Store{db: db, kp: kp, led: o.Ledger, rand: o.Rand, log: o.Logger, prod: o.Prod}
-	if r, ok := kp.(*Ring); ok {
-		s.ring = r
-	}
 	if s.log == nil {
 		s.log = slog.Default()
 	}
@@ -400,18 +396,35 @@ func (s *Store) Open(ctx context.Context, ref Ref) (*Secret, error) {
 		s.log.ErrorContext(ctx, "vault: a credential failed to authenticate; no call was sent", "alert", "vault_integrity",
 			"org_id", ref.Org.String(), "connector_id", ref.Connector.String(), "kek_id", row.KEKID, "version", row.Version)
 	case errors.As(err, &uk):
-		s.log.ErrorContext(ctx, "vault: a credential uses a key that isn't in DEEDGLASS_VAULT_KEY; no call was sent", "alert", "vault_unavailable",
+		s.log.ErrorContext(ctx, "vault: a credential uses a key that isn't configured; no call was sent", "alert", "vault_unavailable",
+			"org_id", ref.Org.String(), "connector_id", ref.Connector.String(), "kek_id", row.KEKID)
+	case errors.Is(err, ErrKMSUnavailable):
+		s.log.ErrorContext(ctx, "vault: external KMS provider unavailable; no call was sent", "alert", "kms_unavailable",
 			"org_id", ref.Org.String(), "connector_id", ref.Connector.String(), "kek_id", row.KEKID)
 	}
 	return sec, err
 }
 
+func knownIDs(kp KEKProvider) []string {
+	if sp, ok := kp.(KeyStatusProvider); ok {
+		return sp.KnownIDs()
+	}
+	return []string{kp.ActiveID()}
+}
+
+func hasKEK(kp KEKProvider, id string) bool {
+	if sp, ok := kp.(KeyStatusProvider); ok {
+		return sp.HasKEK(id)
+	}
+	return id == kp.ActiveID()
+}
+
 // Status counts credentials per key id across every org.
 func (s *Store) Status(ctx context.Context) (Status, error) {
-	if s.ring == nil {
+	if s.kp == nil {
 		return Status{}, ErrNoVault
 	}
-	st := Status{Object: "vault_status", Active: s.ring.ActiveID(), Ring: s.ring.IDs(), ByKEK: map[string]int{}, Unknown: map[string]int{}}
+	st := Status{Object: "vault_status", Active: s.kp.ActiveID(), Ring: knownIDs(s.kp), ByKEK: map[string]int{}, Unknown: map[string]int{}}
 	for _, id := range st.Ring {
 		st.ByKEK[id] = 0
 	}
@@ -439,7 +452,7 @@ func (s *Store) Status(ctx context.Context) (Status, error) {
 			if k != st.Active {
 				st.Pending += n
 			}
-			if s.ring.Has(k) {
+			if hasKEK(s.kp, k) {
 				st.ByKEK[k] += n
 			} else {
 				st.Unknown[k] += n
@@ -455,9 +468,9 @@ const RotateBatch = 100
 // Rotate rewraps every data key not on the active KEK, org by org, RotateBatch rows per
 // transaction (FOR UPDATE SKIP LOCKED), and seals one vault.rotated deed per org it changed. It
 // never re-encrypts a secret, is safe to interrupt and re-run, and is safe to run twice at once.
-// A key that isn't in the ring stops it with *UnknownKEKError, naming the key and its row count.
+// A key that isn't configured stops it with *UnknownKEKError, naming the key and its row count.
 func (s *Store) Rotate(ctx context.Context, progress func(done, total int)) (RotateResult, error) {
-	if s.ring == nil {
+	if s.kp == nil {
 		return RotateResult{}, ErrNoVault
 	}
 	if err := s.needLedger(); err != nil {
@@ -474,7 +487,7 @@ func (s *Store) Rotate(ctx context.Context, progress func(done, total int)) (Rot
 	if progress != nil {
 		progress(0, st.Pending)
 	}
-	active := s.ring.ActiveID()
+	active := s.kp.ActiveID()
 	orgs, err := s.db.OrgIDs(ctx)
 	if err != nil {
 		return res, err
@@ -498,7 +511,7 @@ func (s *Store) Rotate(ctx context.Context, progress func(done, total int)) (Rot
 					if err != nil {
 						return err
 					}
-					if !s.ring.Has(r.KEKID) {
+					if !hasKEK(s.kp, r.KEKID) {
 						return &UnknownKEKError{KEKID: r.KEKID}
 					}
 					ref := Ref{Org: org, Connector: con}

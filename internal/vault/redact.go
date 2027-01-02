@@ -218,6 +218,8 @@ var scrubRules = []scrubRule{
 	// S31 (the Notion connector): internal integration tokens and the legacy 43-character secret_ form.
 	{regexp.MustCompile(`\bntn_[A-Za-z0-9]{20,}`), RedactedText, "ntn_"},
 	{regexp.MustCompile(`\bsecret_[A-Za-z0-9]{43}\b`), RedactedText, "secret_"},
+	// S11: HashiCorp Vault tokens (hvs.* / hvb.*).
+	{regexp.MustCompile(`\bhv[sb]\.[A-Za-z0-9._-]{8,}`), RedactedText, "hv"},
 }
 
 // Scrub removes secrets by their shape: Deedglass API keys, Stripe secret and restricted keys,

@@ -17,7 +17,7 @@ One row per connector in `deedglass.credentials` (migrations 0004 and 0017):
 | `hint` | yes | the last 4 characters of a token of 24 or more (`…9f2c`), the username of basic auth, or `user@host:port/db` of a DSN; empty otherwise |
 | `version` | yes | 1, 2, 3 … one more on every replacement |
 | `kek_id` | yes | the id of the key that wraps the data key, like `kek:3f9a1c2b7d8e` |
-| `wrapped_dek` | no | the data key, encrypted (60 bytes) |
+| `wrapped_dek` | no | the data key, encrypted (60 bytes with local ring, up to 8192 bytes with external KMS) |
 | `ciphertext` | no | the credential, encrypted (at most 16 KiB of plaintext) |
 
 The admin deed of every change (`connector.credentials_updated`, `connector.credentials_removed`,
@@ -117,11 +117,63 @@ wrapped by it. So:
    passwords), then store the new ones with `deedglass connector credentials set`.
 3. Remove the leaked key from the ring.
 
-## Using a KMS (planned)
+## Using an external KMS (AWS KMS or HashiCorp Vault Transit)
 
-The vault wraps data keys through one seam, `vault.KEKProvider`
-(`ActiveID`, `Wrap`, `Unwrap`). The ring from `DEEDGLASS_VAULT_KEY` is today's only implementation;
-an AWS KMS or GCP KMS provider is v2. Nothing else in the envelope changes.
+The vault wraps connector data keys, webhook signing secrets, per-org seal keys (`0035`/`0036`),
+and per-org `phimode` salts through `vault.KEKProvider` (`ActiveID`, `Wrap`, `Unwrap`), routed through
+[network egress rules](NETWORK_EGRESS.md) with a `4s` per-call timeout.
+
+### AWS KMS
+
+Set `DEEDGLASS_KMS_PROVIDER=aws`, `DEEDGLASS_KMS_KEY_ID` (ARN, key ID, or alias), and
+`DEEDGLASS_AWS_REGION` (plus optional `DEEDGLASS_KMS_ENDPOINT` for VPC endpoints). Authenticate via
+standard AWS IAM environment credentials or EKS IRSA (`AWS_WEB_IDENTITY_TOKEN_FILE` +
+`AWS_ROLE_ARN`). Each `Wrap`/`Unwrap` binds `EncryptionContext["deedglass_aad"]` to `base64(aad)`
+using Go stdlib SigV4 with no external AWS SDK dependency.
+
+Minimum IAM policy on the CMK:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": ["kms:Encrypt", "kms:Decrypt", "kms:DescribeKey"],
+      "Resource": "arn:aws:kms:us-east-1:111122223333:key/YOUR-CMK-ID"
+    }
+  ]
+}
+```
+
+### HashiCorp Vault Transit
+
+Set `DEEDGLASS_KMS_PROVIDER=vault`, `DEEDGLASS_KMS_KEY_ID` (Transit key name),
+`DEEDGLASS_VAULT_ADDR` (`https://…`), `DEEDGLASS_VAULT_MOUNT` (default `transit`), and
+`DEEDGLASS_VAULT_TOKEN` in the process environment only (never in `deedglass.yaml`). Requests bind
+`associated_data` (`base64(aad)`) on `/v1/<mount>/encrypt/<key>` and `/decrypt/<key>`.
+
+Minimum Vault HCL ACL policy:
+
+```hcl
+path "transit/encrypt/deedglass-root" {
+  capabilities = ["update"]
+}
+path "transit/decrypt/deedglass-root" {
+  capabilities = ["update"]
+}
+```
+
+### Live Ring → KMS migration & HA outage behavior
+
+- **Zero-downtime migration:** Keep `DEEDGLASS_VAULT_KEY` configured alongside `DEEDGLASS_KMS_PROVIDER=aws`
+  (or `vault`). New credentials write to KMS while old `kek:…` rows still unwrap via the local
+  ring. Run `deedglass vault rotate` to rewrap all existing connector data keys onto KMS without
+  re-encrypting secrets, then remove `DEEDGLASS_VAULT_KEY` and restart.
+- **Outage & fail-closed behavior:** If the KMS endpoint times out (`>4s`) or returns HTTP `429`/`5xx`,
+  Deedglass stops before sending any connector call, logs `alert=kms_unavailable`, and returns
+  `kms_unavailable` (`vault_unavailable` at the Gate). Tampered `aad` (`InvalidCiphertextException` /
+  `400`) returns `vault_integrity`.
 
 ## Redaction
 
@@ -156,4 +208,4 @@ log groups, and sweep the server log, every response, every CLI output and the `
   brings the older credential back.
 - **Hints are deliberate echoes.** The last 4 characters of a long token, a username, or a DSN's
   user, host and database are visible to admins and viewers.
-- **No KMS yet** (v2), and no per-org keys: one ring per deployment.
+- **External KMS outages block credential opens.** With `aws` or `vault`, transient `>4s` timeouts or `5xx` responses fail closed with `kms_unavailable` until connectivity recovers; no local DEK cache is kept by default.

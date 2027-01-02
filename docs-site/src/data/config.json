@@ -112,6 +112,95 @@
     "owner": "S01"
   },
   {
+    "env": "DEEDGLASS_KMS_PROVIDER",
+    "yaml": "kms_provider",
+    "type": "enum",
+    "default": "local",
+    "values": [
+      "local",
+      "aws",
+      "vault"
+    ],
+    "secret": false,
+    "client": false,
+    "dev_only": false,
+    "commands": "serve, vault, org, keys",
+    "doc": "Key-encryption key provider: local (DEEDGLASS_VAULT_KEY ring), aws (AWS KMS), or vault (HashiCorp Vault Transit).",
+    "owner": "S11"
+  },
+  {
+    "env": "DEEDGLASS_KMS_KEY_ID",
+    "yaml": "kms_key_id",
+    "type": "string",
+    "default": "",
+    "secret": false,
+    "client": false,
+    "dev_only": false,
+    "commands": "serve, vault, org, keys",
+    "doc": "External KMS key ID, ARN, alias (aws), or Transit key name (vault). Required when kms_provider is aws or vault.",
+    "owner": "S11"
+  },
+  {
+    "env": "DEEDGLASS_AWS_REGION",
+    "yaml": "aws_region",
+    "type": "string",
+    "default": "",
+    "secret": false,
+    "client": false,
+    "dev_only": false,
+    "commands": "serve, vault, org, keys",
+    "doc": "AWS region for AWS KMS API calls (for example us-east-1). Required when kms_provider is aws.",
+    "owner": "S11"
+  },
+  {
+    "env": "DEEDGLASS_KMS_ENDPOINT",
+    "yaml": "kms_endpoint",
+    "type": "URL",
+    "default": "",
+    "secret": false,
+    "client": false,
+    "dev_only": false,
+    "commands": "serve, vault, org, keys",
+    "doc": "Optional custom https endpoint URL for AWS KMS (or VPC endpoint), audited by connector egress rules.",
+    "owner": "S11"
+  },
+  {
+    "env": "DEEDGLASS_VAULT_ADDR",
+    "yaml": "vault_addr",
+    "type": "URL",
+    "default": "",
+    "secret": false,
+    "client": false,
+    "dev_only": false,
+    "commands": "serve, vault, org, keys",
+    "doc": "Base https URL for HashiCorp Vault Transit (for example https://vault.internal:8200). Required when kms_provider is vault.",
+    "owner": "S11"
+  },
+  {
+    "env": "DEEDGLASS_VAULT_MOUNT",
+    "yaml": "vault_mount",
+    "type": "string",
+    "default": "transit",
+    "secret": false,
+    "client": false,
+    "dev_only": false,
+    "commands": "serve, vault, org, keys",
+    "doc": "HashiCorp Vault Transit secrets engine mount path (default transit).",
+    "owner": "S11"
+  },
+  {
+    "env": "DEEDGLASS_VAULT_TOKEN",
+    "yaml": "vault_token",
+    "type": "secret",
+    "default": "",
+    "secret": true,
+    "client": false,
+    "dev_only": false,
+    "commands": "serve, vault, org, keys",
+    "doc": "HashiCorp Vault token (env only; never put in deedglass.yaml). Required when kms_provider is vault.",
+    "owner": "S11"
+  },
+  {
     "env": "DEEDGLASS_API_KEY_PEPPER",
     "yaml": "api_key_pepper",
     "type": "secret",
