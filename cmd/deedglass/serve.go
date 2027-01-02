@@ -987,7 +987,7 @@ func newIdentity(cfg *config.Config, db *store.DB, led *ledger.Ledger, q identit
 		return nil, err
 	}
 	return identity.New(identity.Options{DB: db, Ledger: led, Mail: q, Pepper: pepper, BaseURL: cfg.BaseURL,
-		Signup: cfg.Signup, Prod: cfg.Env == config.Prod, Logger: log, RateLimits: rl})
+		Signup: cfg.Signup, Prod: cfg.Env == config.Prod, Logger: log, RateLimits: rl, LockdownPinned: cfg.Lockdown})
 }
 
 func newOrgCrypto(db *store.DB, signer deed.Signer, cfg *config.Config, perOrg bool) (*orgcrypto.Manager, error) {

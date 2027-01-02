@@ -9,7 +9,7 @@ import { hashChip, idChip, relTime } from '../lib/chips.ts';
 import { copy, fill } from '../lib/copy.ts';
 import { settingsCopy } from '../lib/copy-settings.ts';
 import { h, icon, maybe, replace, text, type Child } from '../lib/dom.ts';
-import { date } from '../lib/format.ts';
+import { date, dateTime } from '../lib/format.ts';
 import { SETTINGS_SECTIONS } from '../lib/nav.ts';
 import {
   approvalSettings, approvalsPatch, DEFAULT_RETENTION, eventFamilies, filterZones, gates, hostOf, inviteDays, isSection,
@@ -18,7 +18,7 @@ import {
 } from '../lib/settings.ts';
 import { chipClass, gaps, groups, plainText, summaryParts, type Readiness, type ReadinessRow } from '../lib/securitypack.ts';
 import { atLeast, get, onChange, refreshOrg } from '../lib/state.ts';
-import type { ApiKey, ListResponse, Org, Role } from '../lib/types.ts';
+import type { ApiKey, ListResponse, LockdownStatus, Org, Role } from '../lib/types.ts';
 import { showKeySheet } from './keysheet.ts';
 import { confirmTyped, menuButton, openSheet, type MenuItem, type Overlay } from './overlay.ts';
 import { emptyState, errorState, permissionState, skeleton } from './screens.ts';
@@ -31,7 +31,7 @@ const c = settingsCopy;
 
 interface OrgFull extends Org {
   retention_days?: number | null;
-  settings?: { approvals?: Partial<ApprovalSettings> } | null;
+  settings?: { approvals?: Partial<ApprovalSettings>; phi_mode?: boolean; simulated?: boolean } | null;
   deed?: string | null;
 }
 
@@ -934,34 +934,171 @@ async function notifications(ctx: Ctx): Promise<void> {
 
 // ---------- Danger zone ----------
 
-function danger(ctx: Ctx): void {
-  const s = get();
-  if (!s) return;
-  const g = gates(s.me.membership.role);
+export interface DangerDeps {
+  stopAll?: () => void;
+  startAll?: () => void;
+  exportRecords?: (from: string, to: string) => void;
+  setPHI?: (next: boolean) => Promise<void>;
+  lockdown?: (action: 'on' | 'off-request' | 'off-ack', reason: string) => Promise<void>;
+}
+
+export function buildDangerSection(params: {
+  org: OrgFull;
+  role: Role | undefined;
+  userId: string;
+  ld: LockdownStatus;
+  rerender: () => void;
+  deps?: DangerDeps;
+}): HTMLElement {
+  const { org, role, userId, ld, rerender } = params;
+  const deps: Required<DangerDeps> = {
+    stopAll: params.deps?.stopAll ?? (() => stopAll()),
+    startAll: params.deps?.startAll ?? (() => startAll()),
+    exportRecords: params.deps?.exportRecords ?? ((from, to) => {
+      // deeds.ts loads on demand: the export sheet is the only piece of it Settings needs.
+      import('./deeds.ts')
+        .then(({ exportSheet }) => exportSheet({ from, to }))
+        .catch(apiErrorToast);
+    }),
+    setPHI: params.deps?.setPHI ?? (async (next) => {
+      await api<OrgFull>('PATCH', '/v1/org', { body: { settings: { phi_mode: next } } });
+      await refreshOrg().catch(() => {});
+    }),
+    lockdown: params.deps?.lockdown ?? (async (action, reason) => {
+      await api<LockdownStatus>('POST', `/v1/org/lockdown/${action}`, { body: reason ? { reason } : {} });
+      await refreshOrg().catch(() => {});
+    }),
+  };
+
+  const g = gates(role);
   const d = c.danger;
-  const stopped = !!s.org.stop?.stopped;
-  const stop = h('button', { type: 'button', class: 'btn btn-danger-outline' }, icon('stop', 16), copy.stop.allButton);
-  const start = h('button', { type: 'button', class: 'btn btn-secondary' }, icon('play', 16), copy.stop.startButton);
-  const exp = h('button', { type: 'button', class: 'btn btn-secondary' }, icon('download', 16), d.exportButton);
-  stop.addEventListener('click', () => stopAll());
-  start.addEventListener('click', () => startAll());
-  const from = s.org.created_at.slice(0, 10);
-  // deeds.ts loads on demand: the export sheet is the only piece of it Settings needs.
-  exp.addEventListener('click', () => {
-    import('./deeds.ts')
-      .then(({ exportSheet }) => exportSheet({ from, to: new Date().toISOString().slice(0, 10) }))
-      .catch(apiErrorToast);
-  });
-  const stopWhy = !g.stopAll ? disabledWhy(stop, fill(copy.stop.viewer, { org: s.org.name }), 'dz-stop-why') : stopped ? disabledWhy(stop, fill(d.stopped, { org: s.org.name }), 'dz-stop-why') : null;
+  const stopped = !!org.stop?.stopped;
+
+  const stop = h('button', { type: 'button', class: 'btn btn-danger-outline' }, icon('stop', 16), copy.stop.allButton) as HTMLButtonElement;
+  const start = h('button', { type: 'button', class: 'btn btn-secondary' }, icon('play', 16), copy.stop.startButton) as HTMLButtonElement;
+  const exp = h('button', { type: 'button', class: 'btn btn-secondary' }, icon('download', 16), d.exportButton) as HTMLButtonElement;
+  stop.addEventListener('click', () => deps.stopAll());
+  start.addEventListener('click', () => deps.startAll());
+  const from = org.created_at.slice(0, 10);
+  exp.addEventListener('click', () => deps.exportRecords(from, new Date().toISOString().slice(0, 10)));
+  const stopWhy = !g.stopAll ? disabledWhy(stop, fill(copy.stop.viewer, { org: org.name }), 'dz-stop-why') : stopped ? disabledWhy(stop, fill(d.stopped, { org: org.name }), 'dz-stop-why') : null;
   const startWhy = !g.startAll ? disabledWhy(start, d.startOwner, 'dz-start-why') : !stopped ? disabledWhy(start, d.startNotStopped, 'dz-start-why') : null;
+
+  const phiOn = !!(org.settings?.phi_mode ?? ld.phi_mode);
+  const phiDays = org.retention_days ?? DEFAULT_RETENTION;
+  const phiLabel = phiOn ? d.phiDisableButton : d.phiEnableButton;
+  const phiBtn = h('button', { type: 'button', class: `btn ${phiOn ? 'btn-secondary' : 'btn-danger-outline'}`, 'data-danger': 'phi' }, icon('shield-check', 16), phiLabel) as HTMLButtonElement;
+  const phiWhy = !g.phiMode ? disabledWhy(phiBtn, d.phiOwner, 'dz-phi-why') : null;
+  phiBtn.addEventListener('click', () => confirmTyped({
+    title: fill(phiOn ? d.phiDisableTitle : d.phiEnableTitle, { org: org.name }),
+    body: fill(phiOn ? d.phiDisableBody : d.phiEnableBody, { org: org.name, days: phiDays }),
+    expected: org.slug,
+    expectedLabel: fill(d.phiConfirm, { slug: org.slug }),
+    confirmLabel: phiLabel,
+    danger: true,
+    onConfirm: async () => {
+      await deps.setPHI(!phiOn);
+      toast(phiOn ? d.phiDisabledToast : d.phiEnabledToast, { kind: 'success' });
+      rerender();
+    },
+  }));
+
+  const activeReq = ld.off_request && (!ld.off_request.expires_at || Date.parse(ld.off_request.expires_at) > Date.now()) ? ld.off_request : null;
+  let ldTitle: string;
+  let ldLede: string;
+  let ldBtn: HTMLButtonElement;
+  let ldWhy: HTMLElement | null = null;
+  if (ld.pinned) {
+    ldTitle = d.lockdownPinned;
+    ldLede = d.lockdownPinnedLede;
+    ldBtn = h('button', { type: 'button', class: 'btn btn-secondary', 'data-danger': 'lockdown' }, icon('lock', 16), d.lockdownPinnedButton) as HTMLButtonElement;
+    ldWhy = disabledWhy(ldBtn, d.lockdownPinnedWhy, 'dz-ld-why');
+  } else if (!ld.org_setting) {
+    ldTitle = d.lockdownOff;
+    ldLede = d.lockdownLede;
+    ldBtn = h('button', { type: 'button', class: 'btn btn-secondary', 'data-danger': 'lockdown' }, icon('lock', 16), d.lockdownEnableButton) as HTMLButtonElement;
+    ldWhy = !g.editLockdown ? disabledWhy(ldBtn, d.lockdownAdmin, 'dz-ld-why') : null;
+    ldBtn.addEventListener('click', () => confirmTyped({
+      title: fill(d.lockdownEnableTitle, { org: org.name }),
+      body: d.lockdownEnableBody,
+      expected: org.slug,
+      expectedLabel: fill(d.lockdownConfirm, { slug: org.slug }),
+      reasonLabel: copy.stop.reasonOptional,
+      confirmLabel: d.lockdownEnableButton,
+      onConfirm: async (reason) => {
+        await deps.lockdown('on', reason);
+        toast(d.lockdownEnabledToast, { kind: 'success' });
+        rerender();
+      },
+    }));
+  } else if (!activeReq) {
+    ldTitle = d.lockdownOn;
+    ldLede = d.lockdownLede;
+    ldBtn = h('button', { type: 'button', class: 'btn btn-danger-outline', 'data-danger': 'lockdown' }, icon('lock', 16), d.lockdownRequestButton) as HTMLButtonElement;
+    ldWhy = !g.editLockdown ? disabledWhy(ldBtn, d.lockdownAdmin, 'dz-ld-why') : null;
+    ldBtn.addEventListener('click', () => confirmTyped({
+      title: fill(d.lockdownRequestTitle, { org: org.name }),
+      body: d.lockdownRequestBody,
+      expected: org.slug,
+      expectedLabel: fill(d.lockdownConfirm, { slug: org.slug }),
+      reasonLabel: copy.stop.reasonOptional,
+      confirmLabel: d.lockdownRequestButton,
+      danger: true,
+      onConfirm: async (reason) => {
+        await deps.lockdown('off-request', reason);
+        toast(d.lockdownRequestedToast, { kind: 'success' });
+        rerender();
+      },
+    }));
+  } else {
+    const who = activeReq.email || activeReq.requested_by;
+    const expires = dateTime(activeReq.expires_at, org.timezone);
+    const samePerson = userId === activeReq.requested_by;
+    ldTitle = d.lockdownPending;
+    ldLede = fill(d.lockdownPendingInfo, { email: who, expires });
+    ldBtn = h('button', { type: 'button', class: 'btn btn-danger-outline', 'data-danger': 'lockdown' }, icon('lock', 16), d.lockdownCountersignButton) as HTMLButtonElement;
+    ldWhy = !g.editLockdown
+      ? disabledWhy(ldBtn, d.lockdownAdmin, 'dz-ld-why')
+      : samePerson
+        ? disabledWhy(ldBtn, d.lockdownSamePerson, 'dz-ld-why')
+        : null;
+    ldBtn.addEventListener('click', () => confirmTyped({
+      title: fill(d.lockdownCountersignTitle, { org: org.name }),
+      body: fill(d.lockdownCountersignBody, { org: org.name, email: who, expires }),
+      expected: org.slug,
+      expectedLabel: fill(d.lockdownConfirm, { slug: org.slug }),
+      reasonLabel: copy.stop.reasonOptional,
+      confirmLabel: d.lockdownCountersignButton,
+      danger: true,
+      onConfirm: async (reason) => {
+        await deps.lockdown('off-ack', reason);
+        toast(d.lockdownUnlockedToast, { kind: 'success' });
+        rerender();
+      },
+    }));
+  }
+
   const line = (title: string, lede: string, btn: HTMLElement, why: HTMLElement | null) =>
     h('div', { class: 'danger-row' }, h('div', null, h('p', { class: 'font-medium m-0' }, title), h('p', null, lede), why ? h('p', { class: 'set-why-line' }, why) : null), btn);
+  return h('section', { class: 'card set-danger', 'aria-label': c.sections.danger.title },
+    line(phiOn ? d.phiOn : d.phiOff, d.phiLede, phiBtn, phiWhy),
+    line(ldTitle, ldLede, ldBtn, ldWhy),
+    line(copy.stop.allButton, fill(d.stopLede, { org: org.name }), stop, stopWhy),
+    line(copy.stop.startButton, d.startLede, start, startWhy),
+    line(d.exportTitle, fill(d.exportLede, { date: date(org.created_at, org.timezone) }), exp, null));
+}
+
+async function danger(ctx: Ctx): Promise<void> {
+  const s = get();
+  if (!s) return;
+  const [org, ld] = await Promise.all([
+    api<OrgFull>('GET', '/v1/org'),
+    api<LockdownStatus>('GET', '/v1/org/lockdown'),
+  ]);
+  if (!ctx.alive()) return;
   replace(ctx.body,
     head(c.sections.danger.lede),
-    h('section', { class: 'card set-danger', 'aria-label': c.sections.danger.title },
-      line(copy.stop.allButton, fill(d.stopLede, { org: s.org.name }), stop, stopWhy),
-      line(copy.stop.startButton, d.startLede, start, startWhy),
-      line(d.exportTitle, fill(d.exportLede, { date: date(s.org.created_at, s.org.timezone) }), exp, null)));
+    buildDangerSection({ org, role: s.me.membership.role, userId: s.me.user.id, ld, rerender: ctx.rerender }));
 }
 
 // ---------- the page ----------
@@ -973,7 +1110,7 @@ const RENDER: Record<SectionKey, (ctx: Ctx) => Promise<void> | void> = {
 function loadingFor(k: SectionKey): HTMLElement {
   if (k === 'members' || k === 'keys' || k === 'seal-keys' || k === 'security') return h('div', null, h('div', { class: 'set-head', 'aria-hidden': 'true' }, h('span', { class: 'skel skel-line set-skel-help' })), skeleton(4));
   if (k === 'webhooks') return h('div', null, h('div', { class: 'set-head', 'aria-hidden': 'true' }, h('span', { class: 'skel skel-line set-skel-help' })), skeleton(3));
-  return setSkeleton(k === 'general' ? 6 : k === 'danger' ? 3 : 4);
+  return setSkeleton(k === 'general' ? 6 : k === 'danger' ? 5 : 4);
 }
 
 const TITLES: Record<string, string> = Object.fromEntries(SETTINGS_SECTIONS.map((s) => [s.key, s.label]));

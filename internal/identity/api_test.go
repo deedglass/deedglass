@@ -382,3 +382,74 @@ func TestPrincipalContext(t *testing.T) {
 		}
 	}
 }
+
+type staticKeyAuth struct{ p Principal }
+
+func (a staticKeyAuth) AuthenticateKey(context.Context, string) (Principal, error) {
+	if !a.p.IsKey() {
+		return Principal{}, httpx.E(httpx.CodeInvalidAPIKey)
+	}
+	return a.p, nil
+}
+
+func TestLockdownHTTPRoutesSessionOnly(t *testing.T) {
+	base, _ := url.Parse("https://app.deedglass.example")
+	s, err := New(Options{BaseURL: base, Pepper: make([]byte, 32), Logger: slog.New(slog.DiscardHandler), LockdownPinned: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s.LockdownPinned() {
+		t.Fatal("expected LockdownPinned true")
+	}
+	wantRoutes := map[string]string{
+		"GET /v1/org/lockdown":              "viewer",
+		"POST /v1/org/lockdown/on":          "admin",
+		"POST /v1/org/lockdown/off-request": "admin",
+		"POST /v1/org/lockdown/off-ack":     "admin",
+	}
+	seen := map[string]bool{}
+	for _, rt := range s.Routes() {
+		wantRole, ok := wantRoutes[rt.Key()]
+		if !ok {
+			continue
+		}
+		seen[rt.Key()] = true
+		if rt.Auth != httpx.Session || string(rt.MinRole) != wantRole {
+			t.Fatalf("%s: auth=%v role=%s, want Session role=%s", rt.Key(), rt.Auth, rt.MinRole, wantRole)
+		}
+	}
+	if len(seen) != len(wantRoutes) {
+		t.Fatalf("missing lockdown routes: %v", seen)
+	}
+
+	org := ids.New[ids.OrgKind]()
+	for _, keyP := range []Principal{
+		{Kind: httpx.KindAdminKey, OrgID: org, KeyID: ids.New[ids.APIKeyKind](), Role: RoleAdmin, OrgName: "Acme", Scopes: []string{httpx.ScopeAdmin}},
+		{Kind: httpx.KindAgentKey, OrgID: org, KeyID: ids.New[ids.APIKeyKind](), AgentID: ids.New[ids.AgentKind](), AgentStatus: "active", AgentName: "bot", Scopes: httpx.DefaultAgentScopes},
+	} {
+		srv := httpx.New(httpx.Options{Logger: slog.New(slog.DiscardHandler), Keys: staticKeyAuth{keyP}})
+		srv.Mount(s.Routes()...)
+		ts := httptest.NewServer(srv)
+		for pat := range wantRoutes {
+			method, path, _ := strings.Cut(pat, " ")
+			var body io.Reader
+			if method == "POST" {
+				body = strings.NewReader(`{}`)
+			}
+			req, _ := http.NewRequest(method, ts.URL+path, body)
+			if method == "POST" {
+				req.Header.Set("Content-Type", "application/json")
+			}
+			req.Header.Set("Authorization", "Bearer dg_live_AAAAAAAA_"+strings.Repeat("B", 32))
+			r, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r.Body.Close()
+			if r.StatusCode != 403 {
+				t.Errorf("%s as %s: status %d, want 403", pat, keyP.Kind, r.StatusCode)
+			}
+		}
+		ts.Close()
+	}
+}

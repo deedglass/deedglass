@@ -272,7 +272,7 @@ builds it. Hidden commands work but aren't in `deedglass help`.
 | `deedglass clients [--week 2026-W43] [--exclude slugs] [--as email] [--json]` | Records | List every org you look after | built |
 | `deedglass ledger check [--from-seq n] [--to-seq n] [--json]` | Records | Check the record chain | built |
 | `deedglass ledger prune [--older-than 90d] [--dry-run] [--yes] [--json]` | Records | Remove old payloads; records stay | built |
-| `deedglass connector create --config <file> [--type rest] [--name orders] [--description …] [--json]` | Connectors | Add a connector | built |
+| `deedglass connector create --config <file> [--type rest] [--name orders] [--description …] [--test] [--json]` | Connectors | Add a connector | built |
 | `deedglass connector list [--json]` | Connectors | List connectors | built |
 | `deedglass connector show <name|con_…> [--json]` | Connectors | Show one connector | built |
 | `deedglass connector test <name|con_…> [--json]` | Connectors | Test a connector's credentials | built |
@@ -567,7 +567,8 @@ $ deedglass connector test metadata-probe
 ```
 
 - `connector create --config <file>` takes a YAML or JSON file holding `type`, `name` and `config`
-  (or a bare config with `--type` and `--name`).
+  (or a bare config with `--type` and `--name`). Pass `--test` (or set `livemode: false` in the
+  file) for a test sandbox connector restricted to `dg_test_` keys.
 - `connector list`, `connector show <name|con_…>` and `connector types` read; `connector test`
   exits 1 when a check fails.
 - `connector credentials set <name>` takes the value only from `--from-env VAR`, `--stdin` or

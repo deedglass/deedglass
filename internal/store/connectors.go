@@ -24,6 +24,7 @@ type Connector struct {
 	Config      json.RawMessage
 	ConfigHash  string
 	Status      string
+	Livemode    bool
 	Health      json.RawMessage
 	CreatedBy   string
 	UpdatedBy   string
@@ -32,12 +33,12 @@ type Connector struct {
 	DeletedAt   *time.Time
 }
 
-const connectorCols = `id, org_id, type, name, description, config, COALESCE(config_hash, ''), status, health,
+const connectorCols = `id, org_id, type, name, description, config, COALESCE(config_hash, ''), status, livemode, health,
   COALESCE(created_by, ''), COALESCE(updated_by, ''), created_at, updated_at, deleted_at`
 
 func scanConnector(row pgx.Row) (Connector, error) {
 	var c Connector
-	err := row.Scan(&c.ID, &c.OrgID, &c.Type, &c.Name, &c.Description, &c.Config, &c.ConfigHash, &c.Status, &c.Health,
+	err := row.Scan(&c.ID, &c.OrgID, &c.Type, &c.Name, &c.Description, &c.Config, &c.ConfigHash, &c.Status, &c.Livemode, &c.Health,
 		&c.CreatedBy, &c.UpdatedBy, &c.CreatedAt, &c.UpdatedAt, &c.DeletedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Connector{}, ErrNotFound
@@ -51,9 +52,9 @@ func InsertConnector(ctx context.Context, tx pgx.Tx, c Connector) error {
 	if err != nil {
 		return err
 	}
-	_, err = sp.Exec(ctx, `INSERT INTO deedglass.connectors (id, org_id, type, name, description, config, config_hash, status, created_by, updated_by)
-	    VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $9)`,
-		c.ID, c.OrgID, c.Type, c.Name, c.Description, string(c.Config), c.ConfigHash, c.Status, c.CreatedBy)
+	_, err = sp.Exec(ctx, `INSERT INTO deedglass.connectors (id, org_id, type, name, description, config, config_hash, status, livemode, created_by, updated_by)
+	    VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $10, $10)`,
+		c.ID, c.OrgID, c.Type, c.Name, c.Description, string(c.Config), c.ConfigHash, c.Status, c.Livemode, c.CreatedBy)
 	if SQLState(err) == CodeUniqueViolation {
 		_ = sp.Rollback(ctx)
 		if e := slackApprovalsTaken(err); e != nil {
@@ -87,19 +88,20 @@ func ConnectorByName(ctx context.Context, tx pgx.Tx, name string, forUpdate bool
 }
 
 // ConnectorHead is what the Gate reads on every call to a connector: enough to find the cached
-// instance (id and config hash) without reading the config.
+// instance (id, livemode and config hash) without reading the config.
 type ConnectorHead struct {
 	ID         string
 	Type       string
 	Status     string
+	Livemode   bool
 	ConfigHash string
 }
 
 // ConnectorHeadByName returns the live connector named name, or ErrNotFound.
 func ConnectorHeadByName(ctx context.Context, tx pgx.Tx, name string) (ConnectorHead, error) {
 	var h ConnectorHead
-	err := tx.QueryRow(ctx, `SELECT id, type, status, COALESCE(config_hash, '') FROM deedglass.connectors
-	    WHERE name = $1 AND deleted_at IS NULL`, name).Scan(&h.ID, &h.Type, &h.Status, &h.ConfigHash)
+	err := tx.QueryRow(ctx, `SELECT id, type, status, livemode, COALESCE(config_hash, '') FROM deedglass.connectors
+	    WHERE name = $1 AND deleted_at IS NULL`, name).Scan(&h.ID, &h.Type, &h.Status, &h.Livemode, &h.ConfigHash)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return h, ErrNotFound
 	}
@@ -132,14 +134,14 @@ func ListConnectors(ctx context.Context, tx pgx.Tx, afterID string, limit int) (
 	return out, more, nil
 }
 
-// UpdateConnector writes the mutable fields of c (description, status, config and its hash).
+// UpdateConnector writes the mutable fields of c (description, status, livemode, config and its hash).
 func UpdateConnector(ctx context.Context, tx pgx.Tx, c Connector) error {
 	sp, err := tx.Begin(ctx)
 	if err != nil {
 		return err
 	}
-	tag, err := sp.Exec(ctx, `UPDATE deedglass.connectors SET description = $2, status = $3, config = $4::jsonb, config_hash = $5,
-	    updated_by = $6 WHERE id = $1 AND deleted_at IS NULL`, c.ID, c.Description, c.Status, string(c.Config), c.ConfigHash, c.UpdatedBy)
+	tag, err := sp.Exec(ctx, `UPDATE deedglass.connectors SET description = $2, status = $3, livemode = $4, config = $5::jsonb, config_hash = $6,
+	    updated_by = $7 WHERE id = $1 AND deleted_at IS NULL`, c.ID, c.Description, c.Status, c.Livemode, string(c.Config), c.ConfigHash, c.UpdatedBy)
 	if err != nil {
 		_ = sp.Rollback(ctx)
 		if e := slackApprovalsTaken(err); e != nil {

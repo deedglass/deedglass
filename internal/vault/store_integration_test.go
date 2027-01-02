@@ -77,7 +77,7 @@ func (w *world) connector(t *testing.T, org ids.OrgID, name string) ids.Connecto
 	id := ids.New[ids.ConnectorKind]()
 	if err := w.e.DB.OrgTx(ctx, org, func(ctx context.Context, tx pgx.Tx) error {
 		return store.InsertConnector(ctx, tx, store.Connector{ID: id.String(), OrgID: org.String(), Type: "rest", Name: name,
-			Config: []byte(`{}`), ConfigHash: "sha256:" + strings.Repeat("0", 64), Status: "active", CreatedBy: "operator"})
+			Config: []byte(`{}`), ConfigHash: "sha256:" + strings.Repeat("0", 64), Status: "active", Livemode: true, CreatedBy: "operator"})
 	}); err != nil {
 		t.Fatal(err)
 	}

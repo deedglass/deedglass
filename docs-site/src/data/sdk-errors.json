@@ -566,6 +566,41 @@
       "type": "permission_error",
       "class": "PermissionDeniedError",
       "doc_url": "https://docs.deedglass.com/errors/pro_required"
+    },
+    {
+      "code": "livemode_mismatch",
+      "status": 403,
+      "type": "policy_error",
+      "class": "PolicyDeniedError",
+      "doc_url": "https://docs.deedglass.com/errors/livemode_mismatch"
+    },
+    {
+      "code": "lockdown_off",
+      "status": 409,
+      "type": "invalid_request_error",
+      "class": "InvalidRequestError",
+      "doc_url": "https://docs.deedglass.com/errors/lockdown_off"
+    },
+    {
+      "code": "lockdown_pinned_by_config",
+      "status": 409,
+      "type": "invalid_request_error",
+      "class": "InvalidRequestError",
+      "doc_url": "https://docs.deedglass.com/errors/lockdown_pinned_by_config"
+    },
+    {
+      "code": "lockdown_no_off_request",
+      "status": 409,
+      "type": "invalid_request_error",
+      "class": "InvalidRequestError",
+      "doc_url": "https://docs.deedglass.com/errors/lockdown_no_off_request"
+    },
+    {
+      "code": "countersign_same_person",
+      "status": 403,
+      "type": "permission_error",
+      "class": "PermissionDeniedError",
+      "doc_url": "https://docs.deedglass.com/errors/countersign_same_person"
     }
   ],
   "generated_from": "internal/httpx/errors.go (go run ./internal/httpx/cmd/gensdkerrors)",

@@ -136,6 +136,13 @@ const (
 	// S50: observe mode, and the shared Pro refusal (S50–S52).
 	CodeObserveNotEnabled Code = "observe_not_enabled"
 	CodeProRequired       Code = "pro_required"
+
+	// S14: bidirectional dg_test_/dg_live_ isolation and Console lockdown endpoints.
+	CodeLivemodeMismatch  Code = "livemode_mismatch"
+	CodeLockdownOff       Code = "lockdown_off"
+	CodeLockdownPinned    Code = "lockdown_pinned_by_config"
+	CodeLockdownNoRequest Code = "lockdown_no_off_request"
+	CodeCountersignSame   Code = "countersign_same_person"
 )
 
 // DocURLPrefix is where every code has a page (docs/api/errors.md, published by S33).
@@ -294,6 +301,13 @@ var catalog = []CatalogEntry{
 		"Observe mode is off for {connector}. Turn it on in Console › Connectors › {connector}, or set witness.observe.enabled: true in its config.", "S50"},
 	{CodeProRequired, 403, TypePermission, "This is part of Pro. Everything free still works; see deedglass.com/pricing.",
 		"Undoing a whole session in one step is part of Pro. Per-action undo and the undo SQL stay free: deedglass observe show {session} --undo-sql.", "S50"},
+
+	{CodeLivemodeMismatch, 403, TypePolicy, "The API key mode doesn't match this connector. Nothing was run. Use a dg_live_ key for live connectors and dg_test_ for test connectors.",
+		"A {key_mode} key can't call {connector_mode} connector {connector}. Nothing was run. Use a {want_prefix} key, or change the connector's mode.", "S14"},
+	{CodeLockdownOff, 409, TypeInvalidRequest, "Lockdown isn't on for this org. Enable lockdown first before requesting an unlock.", "", "S14"},
+	{CodeLockdownPinned, 409, TypeInvalidRequest, "Lockdown is pinned on by this server's config, so no org can turn it off.", "", "S14"},
+	{CodeLockdownNoRequest, 409, TypeInvalidRequest, "There is no active lockdown unlock request for this org. Start an unlock request first.", "", "S14"},
+	{CodeCountersignSame, 403, TypePermission, "The person who requested lockdown off can't also countersign it. Ask another owner or admin.", "", "S14"},
 }
 
 var byCode = func() map[Code]CatalogEntry {

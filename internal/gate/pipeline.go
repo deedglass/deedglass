@@ -300,9 +300,31 @@ func (p *Pipeline) Submit(ctx context.Context, pr principal, req ActionRequest) 
 			return nil, err
 		default:
 			n.ConnectorType = ctype
-			e := enrichAll(ctx, ex, spec, n.Args)
-			n.HTTP, n.GitHub, n.Slack, n.DefaultSchema, n.RaisedSideEffect = e.HTTP, e.GitHub, e.Slack, e.DefaultSchema, e.Side
-			n.Stripe, n.Email, n.Mail, n.FHIR = e.Stripe, e.Email, e.Mail, e.FHIR
+			if !console && ex != nil {
+				if cl, ok := ex.(interface{ ConnectorLivemode() (bool, bool) }); ok {
+					if lm, has := cl.ConnectorLivemode(); has {
+						n.ConnectorLivemode = &lm
+					}
+				}
+			}
+			// Enforce bidirectional test/live isolation before calling EnrichArgs (zero upstream probes).
+			if console || n.ConnectorLivemode == nil || pr.Livemode == *n.ConnectorLivemode {
+				e := enrichAll(ctx, ex, spec, n.Args)
+				n.HTTP, n.GitHub, n.Slack, n.DefaultSchema, n.RaisedSideEffect = e.HTTP, e.GitHub, e.Slack, e.DefaultSchema, e.Side
+				n.Stripe, n.Email, n.Mail, n.FHIR = e.Stripe, e.Email, e.Mail, e.FHIR
+			}
+		}
+	} else if !unknown && n.Mode == ModeProxy && !console {
+		if cl, ok := p.o.Resolver.(interface {
+			ConnectorLivemode(context.Context, ids.OrgID, string) (bool, bool, error)
+		}); ok {
+			lm, has, lerr := cl.ConnectorLivemode(ctx, pr.OrgID, n.Connector)
+			if lerr != nil {
+				return nil, lerr
+			}
+			if has {
+				n.ConnectorLivemode = &lm
+			}
 		}
 	}
 	// The active policies, before any transaction: a cold load reads Postgres on its own. The
@@ -312,7 +334,8 @@ func (p *Pipeline) Submit(ctx context.Context, pr principal, req ActionRequest) 
 		anom  policy.AnomalyFacts
 		trace string
 	)
-	if !unknown {
+	livemodeMismatch := !unknown && !console && n.ConnectorLivemode != nil && pr.Livemode != *n.ConnectorLivemode
+	if !unknown && !livemodeMismatch {
 		if act, err = p.o.Policies.Active(ctx, pr.OrgID.String()); err != nil {
 			return nil, err
 		}
@@ -499,6 +522,8 @@ func (p *Pipeline) admit(ctx context.Context, pr principal, n *Normalized, req A
 			d = stopDecision(subj)
 		case unknown:
 			d = toolUnknownDecision(n.Tool)
+		case pr.Kind != httpx.KindConsole && n.ConnectorLivemode != nil && pr.Livemode != *n.ConnectorLivemode:
+			d = livemodeMismatchDecision(n.Connector, *n.ConnectorLivemode, pr.Livemode)
 		default:
 			loaded, shadow = act.Enforce, act.Shadow
 			enforce := loaded.Policy()
@@ -961,11 +986,27 @@ func scheduleNeedsApprovalDecision() policy.Decision {
 // RuleToolUnknown is the builtin rule id of a recorded tool_unknown denial.
 const RuleToolUnknown = "tool-unknown"
 
+// RuleLivemodeMismatch is the builtin rule id of a recorded dg_test_/dg_live_ isolation denial (S14).
+const RuleLivemodeMismatch = "livemode-mismatch"
+
 // toolUnknownDecision is the builtin deny of a name no connector serves (S13 §3.6 step 1).
 func toolUnknownDecision(tool string) policy.Decision {
 	msg := ToolUnknownMessage(tool)
 	return policy.Decision{Outcome: policy.Deny, Code: policy.Code(httpx.CodeToolUnknown), Source: policy.SourceBuiltin,
 		RuleID: RuleToolUnknown, Reason: msg, Message: msg}
+}
+
+// livemodeMismatchDecision denies an action where the caller's dg_test_/dg_live_ key disagrees with
+// the connector's livemode (S14, bidirectional).
+func livemodeMismatchDecision(connectorName string, connLive, keyLive bool) policy.Decision {
+	keyMode, connMode, wantPrefix := "test", "live", "dg_live_"
+	if keyLive && !connLive {
+		keyMode, connMode, wantPrefix = "live", "test sandbox", "dg_test_"
+	}
+	msg := fmt.Sprintf("A %s key can't call %s connector %s. Nothing was run. Use a %s key, or change the connector's mode.",
+		keyMode, connMode, connectorName, wantPrefix)
+	return policy.Decision{Outcome: policy.Deny, Code: policy.Code(httpx.CodeLivemodeMismatch), Source: policy.SourceBuiltin,
+		RuleID: RuleLivemodeMismatch, Reason: msg, Message: msg}
 }
 
 // decisionDetail is actions.decision_detail: what the decision carries beyond its columns.

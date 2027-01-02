@@ -26,7 +26,6 @@ are in [`docs/LIMITATIONS.md`](docs/LIMITATIONS.md). To report something new, op
 |---|---|---|---|
 | KI-001 | The Postgres check says **Can't check** for a table without `REPLICA IDENTITY FULL` when it needs the old values of a row. | Postgres users who skip `deedglass connector postgres init` | Run `deedglass connector postgres check` and apply the SQL it prints. |
 | KI-006 | TRUNCATE can't be undone: Postgres's change log keeps no rows for it. Undo also refuses while the table has an enabled trigger. | Tables an agent may truncate | Block TRUNCATE with a rule (the `postgres-safe` pack does). For triggers, turn the trigger off first; the undo preview prints the exact SQL. |
-| KI-007 | `dg_test_` and `dg_live_` keys are recorded on every action, but test and live data aren't kept apart yet. | Teams that want a test mode on one server | Use a separate team (org) or a separate server for testing. |
 
 ## Large or busy servers
 
@@ -43,6 +42,7 @@ These were measured on 0.1.0 and haven't changed since.
 - KI-004: `deedglass serve` now caps open API connections with `DEEDGLASS_MAX_CONNECTIONS`
   (default 1024) on main. A client above the cap waits for a slot instead of failing with `EOF`.
   Issue [#11](https://github.com/deedglass/deedglass/issues/11).
+- KI-007: `dg_test_` and `dg_live_` keys are enforced in both directions against connectors (`livemode: true|false`, default `true`; `--test` on `deedglass connector create`). Cross-mode calls fail closed with `403 livemode_mismatch` and a sealed deed before execution.
 - KI-009: sealing a file (`deedglass deeds seal-file`, `deedglass verify --file`) shipped after
   0.1.0-rc.1.
 - KI-014: the public container image (`ghcr.io/deedglass/deedglass:0.16.0`, `linux/amd64` and `linux/arm64`)

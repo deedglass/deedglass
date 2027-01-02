@@ -36,6 +36,10 @@ planned    POST    /v1/keys/{id}/revoke                                   sessio
 planned    GET     /v1/whoami                                             agent_key       -                S08    any key; skips the stop checks
 planned    GET     /v1/org/keys                                           session         admin            S08
 planned    POST    /v1/org/keys                                           session         admin            S08    Sensitive; admin keys can't mint admin keys
+planned    GET     /v1/org/lockdown                                       session         viewer           S14
+planned    POST    /v1/org/lockdown/on                                    session         admin            S14    IdemNever
+planned    POST    /v1/org/lockdown/off-request                           session         admin            S14    IdemNever
+planned    POST    /v1/org/lockdown/off-ack                               session         admin            S14    IdemNever; second owner or admin countersigns
 planned    GET     /v1/agents/{id}/intent-keys                            session_or_key  viewer           S09
 planned    POST    /v1/agents/{id}/intent-keys                            session_or_key  admin            S09
 planned    DELETE  /v1/agents/{id}/intent-keys/{kid}                      session_or_key  admin            S09

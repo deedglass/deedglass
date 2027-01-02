@@ -55,6 +55,34 @@ export interface Org {
   stop?: OrgStopState;
 }
 
+export interface LockdownOffRequest {
+  requested_by: string;
+  email: string;
+  requested_at: string;
+  expires_at: string;
+  deed: string;
+}
+
+export interface LockdownHold {
+  action: string;
+  agent: string;
+  agent_name: string;
+}
+
+export interface LockdownStatus {
+  object: 'lockdown_status';
+  org: string;
+  pinned: boolean;
+  org_setting: boolean;
+  phi_mode: boolean;
+  fhir_connectors: number;
+  approvers: number;
+  agents_without_label: string[];
+  off_request: LockdownOffRequest | null;
+  holds: LockdownHold[];
+  deed?: string | null;
+}
+
 export interface OrgStop {
   object: 'org_stop';
   org: string;

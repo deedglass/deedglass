@@ -786,6 +786,7 @@ func firstNonEmpty(vs ...string) string {
 const ConnectorYAML = `type: postgres
 name: postgres
 description: The Acme demo orders database (deedglass init, local and throwaway).
+livemode: false
 config:
   mode: sql
   allowed_schemas: [public]

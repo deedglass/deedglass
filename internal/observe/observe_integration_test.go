@@ -55,7 +55,7 @@ func newWorld(t *testing.T, cfg string) *world {
 	w := &world{t: t, e: e, s: New(e.DB, led, time.Second, nil), org: o.ID, user: u.ID, con: ids.New[ids.ConnectorKind]().String()}
 	if err := e.DB.OrgTx(bg, o.ID, func(ctx context.Context, tx pgx.Tx) error {
 		return store.InsertConnector(ctx, tx, store.Connector{ID: w.con, OrgID: o.ID.String(), Type: "postgres", Name: "pg-demo", Description: "observe test",
-			Config: json.RawMessage(cfg), ConfigHash: "sha256:" + strings.Repeat("0", 64), Status: "active", CreatedBy: "system"})
+			Config: json.RawMessage(cfg), ConfigHash: "sha256:" + strings.Repeat("0", 64), Status: "active", Livemode: true, CreatedBy: "system"})
 	}); err != nil {
 		t.Fatal(err)
 	}

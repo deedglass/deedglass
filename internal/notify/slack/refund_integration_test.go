@@ -174,7 +174,7 @@ func newRefundStack(t *testing.T, stripeCfg map[string]any) *refundStack {
 		id := ids.New[ids.ConnectorKind]().String()
 		if err := e.DB.OrgTx(bg, s.org, func(ctx context.Context, tx pgx.Tx) error {
 			return store.InsertConnector(ctx, tx, store.Connector{ID: id, OrgID: s.org.String(), Type: impl.Type(), Name: name, Config: norm,
-				ConfigHash: hash, Status: "active", CreatedBy: "test"})
+				ConfigHash: hash, Status: "active", Livemode: true, CreatedBy: "test"})
 		}); err != nil {
 			t.Fatal(err)
 		}

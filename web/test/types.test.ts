@@ -40,6 +40,8 @@ const READS = {
   countersign: ['user', 'at', 'via', 'reason', 'deed'],
   ledgerCheck: ['object', 'status', 'checked', 'first_seq', 'last_seq', 'head', 'seal_keys', 'break', 'next_from_seq', 'checked_at'],
   chainBreak: ['seq', 'deed', 'code', 'message', 'next'],
+  lockdownStatus: ['object', 'org', 'pinned', 'org_setting', 'phi_mode', 'fhir_connectors', 'approvers', 'agents_without_label', 'off_request', 'holds', 'deed'],
+  lockdownOffRequest: ['requested_by', 'email', 'requested_at', 'expires_at', 'deed'],
 };
 
 describe('types.ts matches the server', () => {
@@ -79,5 +81,7 @@ describe('types.ts matches the server', () => {
     check(READS.countersign, 'internal/approve/approval.go', 'Countersign');
     check(READS.ledgerCheck, 'internal/ledger/check.go', 'ChainCheck');
     check(READS.chainBreak, 'internal/ledger/check.go', 'ChainBreak');
+    check(READS.lockdownStatus, 'internal/identity/lockdown.go', 'LockdownStatus');
+    check(READS.lockdownOffRequest, 'internal/identity/lockdown.go', 'LockdownOffRequest');
   });
 });

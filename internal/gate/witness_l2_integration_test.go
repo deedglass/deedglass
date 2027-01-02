@@ -74,7 +74,7 @@ func l2World(t *testing.T) (*world, *l2Resolver) {
 	con := ids.New[ids.ConnectorKind]().String()
 	err := w.e.DB.OrgTx(bg, w.org, func(ctx context.Context, tx pgx.Tx) error {
 		return store.InsertConnector(ctx, tx, store.Connector{ID: con, OrgID: w.org.String(), Type: "postgres", Name: "fake", Description: "L2 test",
-			Config: json.RawMessage(`{}`), ConfigHash: "sha256:" + strings.Repeat("0", 64), Status: "active", CreatedBy: "system"})
+			Config: json.RawMessage(`{}`), ConfigHash: "sha256:" + strings.Repeat("0", 64), Status: "active", Livemode: true, CreatedBy: "system"})
 	})
 	if err != nil {
 		t.Fatal(err)

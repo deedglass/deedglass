@@ -12,7 +12,11 @@ What Deedglass does not do, stated plainly. Start with the known limits in v1; t
   Without that setting, one server key set signs every org's deeds and publishes at
   `/.well-known/deedglass/keys.json`; with per-org keys enabled, each org holds wrapped keys in
   Postgres (`GET /v1/deeds/keys.json`) and fails closed without global fallback.
-- **No test or live mode for connectors.** `dg_test_` and `dg_live_` API keys are recorded on each action (`livemode`) but not enforced yet (S08 section below).
+- **Test and live modes enforce strict separation for connectors.** `dg_test_` keys only call test
+  sandbox connectors (`livemode: false`) and `dg_live_` keys only call live connectors
+  (`livemode: true`, the default). Cross-mode calls fail closed with `403 livemode_mismatch` and a
+  sealed denial deed before policy evaluation or execution; built-in tools (`fake.*`) remain
+  callable unless denied by policy.
 - **COSE is an encoding, not a transparency log.** The optional COSE_Sign1 output is a signed statement from your Deedglass instance. It is not an RFC 9942 transparency-log entry. Records themselves are not anchored in any external log; opt-in head timestamps can anchor the chain's head ([Head timestamps](#head-timestamps)).
 - **Deeds hold digests, not payloads.** A deed shows that a request with a given digest was handled. You need the original request to match it.
 - **Unknown stays unknown.** When Deedglass cannot tell whether a tool ran, the verdict is UNVERIFIABLE.
@@ -98,9 +102,10 @@ If an MCP gateway, an approval tool or a proxy already sits in front of your age
 
 ## Agents, keys and Stop limits (S08)
 
-- **Test keys aren't enforced against connectors.** A `dg_test_` key carries `livemode: false` and
-  is recorded on each action from S13, but connectors have no test mode in v1, so a test key can
-  reach a live system. Enforcement waits for connector modes (v0.2).
+- **Test and live keys enforce connector `livemode`.** `dg_test_` keys (`livemode: false`) can only
+  call test sandbox connectors (`livemode: false`), and `dg_live_` keys (`livemode: true`) can only
+  call live connectors (`livemode: true`). Cross-mode calls fail closed with `403 livemode_mismatch`
+  and a sealed denial deed.
 - **The failed-auth limiter shares state across replicas when `ratelimit.store` is `postgres` or
   `redis`.** With `ratelimit.store: memory` (used only by single-node `deedglass app`), limits are
   per process; in distributed modes an outage of the backing store fails closed (`503 service_unavailable`).
@@ -663,15 +668,16 @@ it refuses rather than guess:
   org (`hmac-sha256:`); archived pre-v0.18 unsalted records remain readable.
 - **The decoder's row images aren't covered.** Use `witness.sensitive_columns` for the Postgres
   connector's Proven check and observe mode.
-- **Turning it off doesn't bring payloads back**, and the setting is API-only (`PATCH /v1/org`) for
-  now; the Console doesn't show it.
+- **Turning it off doesn't bring payloads back**, and turning it on queues existing unpruned
+  actions for replacement. Owners can change the setting in **Console › Settings › Danger zone** or
+  via `PATCH /v1/org`.
 
 ## Lockdown mode
 
 Off unless `lockdown: true` is in the config or an org turned it on ([LOCKDOWN.md](LOCKDOWN.md), ADR-117).
 
 - **The server CLI can't tell who is typing.** `deedglass lockdown on|off|ack` run on the server as the operator and record the people named with `--as` as given. Anyone with the server's shell and database URL can name two people for the turn-off, or change the database directly.
-- **No Console screen and no API route.** Lockdown is turned on and off from the server CLI or the config; turning off the config key isn't a sealed record.
+- **Browser sessions only over HTTP.** Lockdown is managed from **Console › Settings › Danger zone** (two distinct admin/owner sessions required to unlock), the server CLI, or host config (`lockdown: true`, which pins unlock off with `409 lockdown_pinned_by_config`). API keys cannot read or change lockdown over HTTP; turning off the host config key isn't a sealed record.
 - **The SQL rules cover the native Postgres connector only.** SQL sent through other tools isn't classified; the person approving sees it.
 - **Proven only where the connector reaches it.** Other writes are checked at Checked or Claimed, and the record says so.
 - **High risk is a fixed list** (destructive tools, deletes, database functions, undo, Stripe). A Can't check hold is released by one person.

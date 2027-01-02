@@ -24,6 +24,7 @@ export interface Connector {
   name: string;
   description: string | null;
   status: string;
+  livemode?: boolean;
   config: Record<string, unknown>;
   config_hash: string;
   tools: ConnectorTool[];

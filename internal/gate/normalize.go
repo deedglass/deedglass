@@ -36,19 +36,20 @@ var (
 // Normalized is a request the Gate can record: the tool split, the arguments checked, and the
 // digests computed. Nothing in it does I/O.
 type Normalized struct {
-	Tool          string          // as sent
-	Connector     string          // the slug before the first dot; "" when the name isn't a tool name
-	ToolName      string          // after the first dot
-	Unknown       bool            // the name fails the grammar in a way worth recording (a look-alike): tool_unknown
-	Args          json.RawMessage // exactly as sent (a JSON object)
-	ArgsBytes     int64           //
-	Mode          Mode            //
-	ToolDigest    *string         //
-	ConnectorType string          // proxy: the edge's declared type (default mcp); gateway: set from the registry
-	Digest        string          // request_digest
-	Fingerprint   string          // request_digest + on-behalf-of + session (the Idempotency-Key comparison)
-	Context       json.RawMessage // what the action row stores as context: the client, the transport, the connector type
-	Transport     string          //
+	Tool              string          // as sent
+	Connector         string          // the slug before the first dot; "" when the name isn't a tool name
+	ToolName          string          // after the first dot
+	Unknown           bool            // the name fails the grammar in a way worth recording (a look-alike): tool_unknown
+	Args              json.RawMessage // exactly as sent (a JSON object)
+	ArgsBytes         int64           //
+	Mode              Mode            //
+	ToolDigest        *string         //
+	ConnectorType     string          // proxy: the edge's declared type (default mcp); gateway: set from the registry
+	ConnectorLivemode *bool           // S14: connector livemode when resolved from DB (nil for builtins/unregistered proxies)
+	Digest            string          // request_digest
+	Fingerprint       string          // request_digest + on-behalf-of + session (the Idempotency-Key comparison)
+	Context           json.RawMessage // what the action row stores as context: the client, the transport, the connector type
+	Transport         string          //
 	// HTTP is the request a REST connector will send (S16's request.http), filled by the
 	// connector's enrichment before the decision; empty otherwise.
 	HTTP policy.HTTPFacts

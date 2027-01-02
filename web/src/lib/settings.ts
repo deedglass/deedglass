@@ -58,6 +58,8 @@ export interface Gates {
   editApprovals: boolean; // owner
   webhooks: boolean; // admin
   notifications: boolean; // admin
+  phiMode: boolean; // owner
+  editLockdown: boolean; // admin
   sealKeys: boolean; // viewer
   stopAll: boolean; // admin
   startAll: boolean; // owner
@@ -79,6 +81,8 @@ export function gates(role: Role | undefined): Gates {
     editApprovals: owner,
     webhooks: admin,
     notifications: admin,
+    phiMode: owner,
+    editLockdown: admin,
     sealKeys: at(role, 'viewer'),
     stopAll: admin,
     startAll: owner,

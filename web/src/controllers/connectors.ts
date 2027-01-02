@@ -34,6 +34,11 @@ function levelBadges(levels: string[]): HTMLElement {
   return h('span', { class: 'lvl-badges' }, ...levels.map((l) => h('span', { class: 'lvl-badge', title: l }, copy.chips.level[l as 'L0'] ?? l)));
 }
 
+function modeBadge(livemode: boolean | undefined): HTMLElement {
+  const isTest = livemode === false;
+  return h('span', { class: isTest ? 'status status-test' : 'lvl-badge' }, isTest ? c.mode.test : c.mode.live);
+}
+
 function healthCell(x: Connector, id?: string): HTMLElement {
   const hl = healthLabel(healthOf(x));
   return h('span', { class: `health health-${healthOf(x)}`, ...(id ? { id } : {}) }, h('span', { class: 'health-mark', 'aria-hidden': 'true' }, hl.glyph), hl.text);
@@ -64,7 +69,7 @@ export function mountConnectors(): void {
         h('tbody', null, ...list.data.map((x) => {
           const ty = titles.get(x.type);
           return h('tr', { 'data-row': '' },
-            h('td', { 'data-label': c.columns.name }, h('a', { class: 'rowlink mono', href: `/app/connectors/${x.id}`, translate: 'no' }, x.name)),
+            h('td', { 'data-label': c.columns.name }, h('a', { class: 'rowlink mono', href: `/app/connectors/${x.id}`, translate: 'no' }, x.name), ' ', modeBadge(x.livemode)),
             h('td', { 'data-label': c.columns.type }, h('span', { class: 'con-type' }, icon(typeIcon(x.type), 16), ty?.title ?? x.type)),
             h('td', { 'data-label': c.columns.levels, 'data-card': 'label' }, levelBadges(levelsOf(x, ty?.levels))),
             h('td', { 'data-label': c.columns.health }, healthCell(x)),
@@ -201,6 +206,7 @@ export function mountConnectorNew(): void {
     if (!t) return go('type');
     const name = h('input', { class: 'input mono', id: 'cn-name', name: 'name', autocomplete: 'off', spellcheck: 'false', maxlength: 63, required: true, 'aria-describedby': 'cn-name-h cn-name-e' });
     const desc = h('input', { class: 'input', id: 'cn-desc', name: 'description', autocomplete: 'off', maxlength: 280 });
+    const testMode = h('input', { type: 'checkbox', id: 'cn-test', name: 'test_mode', 'aria-describedby': 'cn-test-h' }) as HTMLInputElement;
     const nameErr = h('p', { class: 'error', id: 'cn-name-e', hidden: true });
     const form = schemaForm(t.config_schema as never, { idPrefix: 'cfg' });
     // Connect hands an address over as ?cfg.<field>=… (the FHIR base URL); nothing key-shaped is taken.
@@ -230,7 +236,7 @@ export function mountConnectorNew(): void {
       create.setAttribute('aria-busy', 'true');
       create.textContent = c.creating;
       try {
-        const x = await api<Connector & { deed?: string }>('POST', '/v1/connectors', { body: { type, name: name.value, description: desc.value.trim(), config: form.values() } });
+        const x = await api<Connector & { deed?: string }>('POST', '/v1/connectors', { body: { type, name: name.value, description: desc.value.trim(), livemode: !testMode.checked, config: form.values() } });
         toast(fill(c.created, { name: x.name }), { kind: 'success' });
         go('credentials', { id: x.id });
       } catch (e) {
@@ -249,6 +255,7 @@ export function mountConnectorNew(): void {
       h('p', { class: 'con-type' }, icon(typeIcon(t.type), 16), t.title, t.docs_url ? h('a', { class: 'ml-auto', href: t.docs_url }, c.docs, icon('arrow-up-right', 16)) : null),
       h('div', { class: 'field' }, h('label', { class: 'label', for: 'cn-name' }, c.name), name, h('p', { class: 'help', id: 'cn-name-h' }, c.nameHint), nameErr),
       h('div', { class: 'field' }, h('label', { class: 'label', for: 'cn-desc' }, c.description), desc),
+      h('div', { class: 'field' }, h('label', { class: 'check', for: 'cn-test' }, testMode, h('span', null, c.mode.toggle)), h('p', { class: 'help', id: 'cn-test-h' }, c.mode.hint)),
       h('h2', { class: 'apv-sec-t' }, c.config), form.el,
       h('div', { class: 'flex gap-2 justify-end' }, h('a', { class: 'btn btn-secondary', href: '/app/connectors/new?step=type', onclick: (ev: Event) => { const e = ev as MouseEvent; if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; e.preventDefault(); go('type'); } }, c.back), create)));
     if (matchMedia('(pointer: fine)').matches) name.focus(); // no keyboard popping up on a phone
@@ -484,16 +491,18 @@ export function mountConnector(): void {
   };
   const openEdit = () => {
     const form = schemaForm((type?.config_schema ?? null) as never, { idPrefix: 'ed', initial: x!.config });
+    const testMode = h('input', { type: 'checkbox', id: 'ed-test', name: 'test_mode', 'aria-describedby': 'ed-test-h', ...(x!.livemode === false ? { checked: true } : {}) }) as HTMLInputElement;
+    const modeField = h('div', { class: 'field' }, h('label', { class: 'check', for: 'ed-test' }, testMode, h('span', null, c.mode.toggle)), h('p', { class: 'help', id: 'ed-test-h' }, c.mode.hint));
     const save = h('button', { type: 'button', class: 'btn btn-primary' }, c.save);
     const err = h('p', { class: 'error', role: 'alert', hidden: true });
-    const sheet = openSheet({ title: `${c.edit} · ${x!.name}`, body: [form.el, err], foot: [h('button', { type: 'button', class: 'btn btn-secondary', 'data-cancel': '' }, copy.stop.cancel), save] });
+    const sheet = openSheet({ title: `${c.edit} · ${x!.name}`, body: [modeField, form.el, err], foot: [h('button', { type: 'button', class: 'btn btn-secondary', 'data-cancel': '' }, copy.stop.cancel), save] });
     sheet.el.querySelector('[data-cancel]')?.addEventListener('click', () => sheet.close());
     save.addEventListener('click', async () => {
       form.clearErrors();
       if (!form.validate()) return;
       save.disabled = true;
       try {
-        x = await api<Connector>('PATCH', `/v1/connectors/${x!.id}`, { body: { config: form.values(), expected_config_hash: x!.config_hash } });
+        x = await api<Connector>('PATCH', `/v1/connectors/${x!.id}`, { body: { config: form.values(), livemode: !testMode.checked, expected_config_hash: x!.config_hash } });
         sheet.close();
         toast(fill(c.saved, { name: x.name }), { kind: 'success' });
         draw();
@@ -518,13 +527,14 @@ export function mountConnector(): void {
       h('div', { class: 'flex items-center gap-3 flex-wrap' },
         h('span', { class: 'type-icon' }, icon(typeIcon(x.type), 20)),
         h('h1', { class: 't-title-2 mono', id: 'page-title', translate: 'no' }, x.name),
-        levelBadges(levels), healthCell(x, 'con-health'),
+        modeBadge(x.livemode), levelBadges(levels), healthCell(x, 'con-health'),
         isAdmin() ? h('button', { type: 'button', class: 'btn btn-secondary btn-sm ml-auto', onclick: openEdit }, icon('pencil', 16), c.edit) : null),
       x.description ? h('p', { class: 'lede t-2' }, x.description) : null);
     const overview = h('section', { class: 'card card-pad grid gap-3', 'aria-labelledby': 'ov-t' },
       h('h2', { class: 't-headline', id: 'ov-t' }, c.overview),
       kv([
         ['Type', h('span', { class: 'con-type' }, icon(typeIcon(x.type), 16), type?.title ?? x.type)],
+        [c.mode.label, modeBadge(x.livemode)],
         ['Connector', idChip(x.id)],
         [c.hash, h('span', { class: 'mono', translate: 'no', title: x.config_hash }, `${x.config_hash.slice(0, 11)}…${x.config_hash.slice(-4)}`)],
         ['Updated', h('span', { class: 'num' }, dateTime(x.updated_at, tz()))],

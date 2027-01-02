@@ -150,6 +150,7 @@ type Connector struct {
 	Name        string          `json:"name"`
 	Description string          `json:"description"`
 	Status      string          `json:"status"`
+	Livemode    bool            `json:"livemode"`
 	Config      json.RawMessage `json:"config"`
 	ConfigHash  string          `json:"config_hash"`
 	Tools       []Tool          `json:"tools"`
@@ -233,7 +234,7 @@ func lookup(ctx context.Context, tx pgx.Tx, ref string, forUpdate bool) (store.C
 // object builds the connector object. Its tools come from the type (a type this build doesn't
 // serve lists none).
 func (a *API) object(ctx context.Context, tx pgx.Tx, org ids.OrgID, c store.Connector) (Connector, error) {
-	out := Connector{Object: "connector", ID: c.ID, Type: c.Type, Name: c.Name, Description: c.Description, Status: c.Status,
+	out := Connector{Object: "connector", ID: c.ID, Type: c.Type, Name: c.Name, Description: c.Description, Status: c.Status, Livemode: c.Livemode,
 		Config: c.Config, ConfigHash: c.ConfigHash, Tools: []Tool{}, CreatedAt: c.CreatedAt.UTC(), UpdatedAt: c.UpdatedAt.UTC()}
 	var h struct {
 		Status   string     `json:"status"`
@@ -347,6 +348,7 @@ type createBody struct {
 	Type        string          `json:"type"`
 	Name        string          `json:"name"`
 	Description string          `json:"description"`
+	Livemode    *bool           `json:"livemode"`
 	Config      json.RawMessage `json:"config"`
 }
 
@@ -409,11 +411,15 @@ func (a *API) create(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	livemode := true
+	if in.Livemode != nil {
+		livemode = *in.Livemode
+	}
 	id := ids.New[ids.ConnectorKind]().String()
 	var out Connector
 	err = a.DB.OrgTx(r.Context(), p.OrgID, func(ctx context.Context, tx pgx.Tx) error {
 		err := store.InsertConnector(ctx, tx, store.Connector{ID: id, OrgID: p.OrgID.String(), Type: in.Type, Name: in.Name, Description: desc,
-			Config: norm, ConfigHash: hash, Status: "active", CreatedBy: actor.By})
+			Config: norm, ConfigHash: hash, Status: "active", Livemode: livemode, CreatedBy: actor.By})
 		if errors.Is(err, store.ErrConflict) {
 			return httpx.E(httpx.CodeConflict, httpx.Param("name"), httpx.Msgf("A connector named %s already exists in this org. Pick another name, or update that one.", in.Name))
 		}
@@ -425,7 +431,7 @@ func (a *API) create(w http.ResponseWriter, r *http.Request) error {
 		}
 		env, err := a.Ledger.RecordAdmin(ctx, tx, ledger.AdminEvent{Action: ledger.AdminConnectorCreated, Actor: actor.Ref,
 			Target: &deed.Ref{Type: "connector", ID: id}, RequestID: httpx.RequestID(ctx),
-			Data: map[string]any{"type": in.Type, "connector": in.Name, "config_hash": hash}})
+			Data: map[string]any{"type": in.Type, "connector": in.Name, "livemode": livemode, "config_hash": hash}})
 		if err != nil {
 			return err
 		}
@@ -471,6 +477,7 @@ func checkDescription(d string) (string, error) {
 type patchBody struct {
 	Description        *string         `json:"description"`
 	Status             *string         `json:"status"`
+	Livemode           *bool           `json:"livemode"`
 	Config             json.RawMessage `json:"config"`
 	ExpectedConfigHash *string         `json:"expected_config_hash"`
 }
@@ -484,8 +491,8 @@ func (a *API) patch(w http.ResponseWriter, r *http.Request) error {
 	if err := httpx.DecodeJSON(r, &in); err != nil {
 		return err
 	}
-	if in.Description == nil && in.Status == nil && len(in.Config) == 0 {
-		return httpx.ErrValidation("", "Send at least one of description, status or config.")
+	if in.Description == nil && in.Status == nil && in.Livemode == nil && len(in.Config) == 0 {
+		return httpx.ErrValidation("", "Send at least one of description, status, livemode or config.")
 	}
 	if in.Status != nil && *in.Status != "active" && *in.Status != "disabled" {
 		return httpx.ErrValidation("status", "status must be active or disabled.")
@@ -516,6 +523,10 @@ func (a *API) patch(w http.ResponseWriter, r *http.Request) error {
 			c.Status = *in.Status
 			changed = append(changed, "status")
 		}
+		if in.Livemode != nil && *in.Livemode != c.Livemode {
+			c.Livemode = *in.Livemode
+			changed = append(changed, "livemode")
+		}
 		if len(in.Config) > 0 {
 			impl, ok := a.Registry.TypeFor(p.OrgID.String(), c.Type)
 			if !ok {
@@ -540,7 +551,7 @@ func (a *API) patch(w http.ResponseWriter, r *http.Request) error {
 			}
 			env, err := a.Ledger.RecordAdmin(ctx, tx, ledger.AdminEvent{Action: ledger.AdminConnectorUpdated, Actor: actor.Ref,
 				Target: &deed.Ref{Type: "connector", ID: c.ID}, RequestID: httpx.RequestID(ctx),
-				Data: map[string]any{"type": c.Type, "connector": c.Name, "config_hash": c.ConfigHash, "changed": changed, "status": c.Status}})
+				Data: map[string]any{"type": c.Type, "connector": c.Name, "config_hash": c.ConfigHash, "changed": changed, "status": c.Status, "livemode": c.Livemode}})
 			if err != nil {
 				return err
 			}

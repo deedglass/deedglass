@@ -117,7 +117,7 @@ _deedglass() {
       subs=( 'create:Add a connector' 'list:List connectors' 'show:Show one connector' 'test:Test a connector'\''s credentials' 'types:List connector types' 'credentials:Commands for connector credentials' 'postgres:Prepare a Postgres database' 'gmail:Authorize the Gmail connector' )
       ;;
     'connector create')
-      flags=( '--config:a YAML or JSON file\: the config, or a document with type, name and config' '--description:what the connector is for, up to 500 characters' '--name:the connector name, used as the tool prefix\: orders → orders.get' '--type:the connector type (rest)' )
+      flags=( '--config:a YAML or JSON file\: the config, or a document with type, name and config' '--description:what the connector is for, up to 500 characters' '--name:the connector name, used as the tool prefix\: orders → orders.get' '--test:mark this connector as a test sandbox (accepts dg_test_ keys only)' '--type:the connector type (rest)' )
       ;;
     'connector credentials')
       subs=( 'set:Store a connector'\''s credentials' 'remove:Delete a connector'\''s credentials' )
