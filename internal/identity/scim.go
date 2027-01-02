@@ -203,13 +203,19 @@ func scimTokenView(r store.SCIMToken) SCIMTokenView {
 func (s *Service) AuthenticateSCIM(ctx context.Context, bearer string) (httpx.Principal, error) {
 	ip := httpx.ClientIP(ctx)
 	if s.scimFail != nil {
-		if ok, wait := s.scimFail.check(ip); !ok {
+		if ok, wait, err := s.scimFail.Check(ctx, ip); err != nil {
+			return httpx.Principal{}, rateLimitUnavailable(err)
+		} else if !ok {
 			return httpx.Principal{}, httpx.ErrKeyRateLimited(ceilSeconds(wait))
 		}
 	}
 	fail := func(err error) (httpx.Principal, error) {
 		if s.scimFail != nil {
-			s.scimFail.fail(ip)
+			if already, wait, ferr := s.scimFail.Fail(ctx, ip); ferr != nil {
+				return httpx.Principal{}, rateLimitUnavailable(ferr)
+			} else if already {
+				return httpx.Principal{}, httpx.ErrKeyRateLimited(ceilSeconds(wait))
+			}
 		}
 		return httpx.Principal{}, err
 	}

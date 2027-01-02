@@ -1,6 +1,7 @@
 package httpx
 
 import (
+	"context"
 	"fmt"
 	"sync"
 	"testing"
@@ -88,5 +89,72 @@ func TestRetryMinutes(t *testing.T) {
 		if got := RetryMinutes(d); got != want {
 			t.Errorf("RetryMinutes(%v) = %d, want %d", d, got, want)
 		}
+	}
+}
+
+func TestMemoryBackendAndFailLimiter(t *testing.T) {
+	now := time.Unix(1_000_000, 0)
+	b := MemoryBackend{}
+	ctx := context.Background()
+
+	rl := b.TokenBucket("login_ip", 2, time.Minute, func() time.Time { return now })
+	for range 2 {
+		ok, _, err := rl.Allow(ctx, "ip1")
+		if err != nil || !ok {
+			t.Fatalf("expected token bucket allow, got ok=%v err=%v", ok, err)
+		}
+	}
+	ok, wait, err := rl.Allow(ctx, "ip1")
+	if err != nil || ok || wait <= 0 {
+		t.Fatalf("expected rate limit after 2, got ok=%v wait=%v err=%v", ok, wait, err)
+	}
+	if ok, _, err := rl.Check(ctx, "ip_unseen"); err != nil || !ok {
+		t.Fatalf("Check on unseen key must allow without spending: ok=%v err=%v", ok, err)
+	}
+	if ok, w, err := rl.Check(ctx, "ip1"); err != nil || ok || w <= 0 {
+		t.Fatalf("Check on exhausted key must report blocked: ok=%v wait=%v err=%v", ok, w, err)
+	}
+
+	nilLim := b.TokenBucket("login_default", 1, time.Minute, nil)
+	if ok, _, err := nilLim.Check(ctx, "ip2"); err != nil || !ok {
+		t.Fatalf("default-clock Check: ok=%v err=%v", ok, err)
+	}
+	defBackoff := b.Backoff("fail_default", 1, time.Minute, 10*time.Minute, 0, nil)
+	if _, _, err := defBackoff.Fail(ctx, "ip2"); err != nil {
+		t.Fatalf("default-clock Fail: %v", err)
+	}
+
+	fl := b.Backoff("ip_fail", 10, time.Minute, 10*time.Minute, 15*time.Minute, func() time.Time { return now })
+	for i := range 9 {
+		already, _, err := fl.Fail(ctx, "ip1")
+		if err != nil || already {
+			t.Fatalf("fail %d unexpected: already=%v err=%v", i, already, err)
+		}
+	}
+	ok, _, err = fl.Check(ctx, "ip1")
+	if err != nil || !ok {
+		t.Fatalf("9 failures should not block: ok=%v err=%v", ok, err)
+	}
+	already, wait, err := fl.Fail(ctx, "ip1")
+	if err != nil || already || wait != time.Second {
+		t.Fatalf("10th failure should arm 1s lockout without returning alreadyBlocked: already=%v wait=%v err=%v", already, wait, err)
+	}
+	ok, wait, err = fl.Check(ctx, "ip1")
+	if err != nil || ok || wait != time.Second {
+		t.Fatalf("11th check should block for 1s: ok=%v wait=%v err=%v", ok, wait, err)
+	}
+	already, wait, err = fl.Fail(ctx, "ip1")
+	if err != nil || !already || wait != time.Second {
+		t.Fatalf("fail inside active penalty should report alreadyBlocked=true: already=%v wait=%v err=%v", already, wait, err)
+	}
+	now = now.Add(time.Second)
+	already, wait, err = fl.Fail(ctx, "ip1")
+	if err != nil || already || wait != 2*time.Second {
+		t.Fatalf("post-expiry fail should double to 2s: already=%v wait=%v err=%v", already, wait, err)
+	}
+	now = now.Add(15*time.Minute + 10*time.Minute + time.Second)
+	already, _, err = fl.Fail(ctx, "ip1")
+	if err != nil || already {
+		t.Fatalf("expected clean reset after inactivity: already=%v err=%v", already, err)
 	}
 }

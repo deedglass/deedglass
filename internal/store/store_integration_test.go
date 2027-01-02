@@ -24,7 +24,7 @@ var ctx = context.Background()
 
 // The spec's table (S02 §3.6): which tables carry system_scope, and the app role's grants.
 var (
-	globals  = []string{"orgs", "schema_migrations", "users", "waitlist"}
+	globals  = []string{"orgs", "rate_limits", "schema_migrations", "users", "waitlist"}
 	sysScope = []string{"agents", "api_keys", "approval_tokens", "approvals", "decoded_txs", "decoder_slots",
 		"idempotency_keys", "memberships", "orgs", "replay_jobs", "sessions", "usage_counters", "users",
 		"waitlist", "webhook_deliveries"}
@@ -36,7 +36,7 @@ var (
 		"policy_activations": "SIu", "usage_counters": "SIUD", "connectors": "SIu", "credentials": "SIUD",
 		"actions": "SIu", "action_events": "SI", "approvals": "SIU", "approval_tokens": "SIUD", "approval_votes": "SI", "undo_plans": "SIu", "observe_sessions": "SIu", "observe_frames": "SIu",
 		"scim_tokens": "SIU", "scim_groups": "SIUD", "scim_group_members": "SID",
-		"idempotency_keys": "SIUD", "seal_keys": "SIu", "org_crypto_secrets": "SIU", "deeds": "SI", "admin_events": "SI",
+		"idempotency_keys": "SIUD", "seal_keys": "SIu", "org_crypto_secrets": "SIU", "rate_limits": "", "deeds": "SI", "admin_events": "SI",
 		"witness_jobs": "SIUD", "decoded_txs": "SI", "decoder_slots": "SIUD", "suggestions": "SIU",
 		"anomalies": "SIU", "replay_jobs": "SIU", "learn_runs": "SIUD", "webhooks": "SIUD", "webhook_deliveries": "SIUD",
 		"waitlist": "SI", "schema_migrations": "S",
@@ -71,8 +71,8 @@ func TestSchemaShape(t *testing.T) {
 	e := storetest.New(t, storetest.Options{})
 	c := e.Admin(t)
 	all := tables(t, c, `SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'deedglass' AND c.relkind = 'r'`)
-	if len(all) != 43 {
-		t.Fatalf("%d tables, want 43 (42 in S08 + S10's org_crypto_secrets): %v", len(all), all)
+	if len(all) != 44 {
+		t.Fatalf("%d tables, want 44 (42 in S08 + S10's org_crypto_secrets + S13's rate_limits): %v", len(all), all)
 	}
 	for _, tbl := range all {
 		if _, ok := grants[tbl]; !ok {

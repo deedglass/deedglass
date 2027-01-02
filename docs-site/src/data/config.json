@@ -559,6 +559,35 @@
     "owner": "helm-sso"
   },
   {
+    "env": "DEEDGLASS_RATELIMIT_STORE",
+    "yaml": "ratelimit_store",
+    "type": "enum",
+    "default": "postgres",
+    "values": [
+      "memory",
+      "postgres",
+      "redis"
+    ],
+    "secret": false,
+    "client": false,
+    "dev_only": false,
+    "commands": "serve",
+    "doc": "Auth and failed-key rate-limiter backend across replicas: postgres (HA default), memory (single process), or redis.",
+    "owner": "S13"
+  },
+  {
+    "env": "DEEDGLASS_REDIS_URL",
+    "yaml": "redis_url",
+    "type": "secret",
+    "default": "",
+    "secret": true,
+    "client": false,
+    "dev_only": false,
+    "commands": "serve",
+    "doc": "Redis URL (redis:// or rediss://, env only) when ratelimit.store is redis.",
+    "owner": "S13"
+  },
+  {
     "env": "DEEDGLASS_API_KEY",
     "yaml": "api_key",
     "type": "secret",

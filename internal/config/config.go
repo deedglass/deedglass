@@ -89,6 +89,8 @@ type Config struct {
 	Timestamps TimestampSettings // timestamps.* (TY-03)
 	Seal       SealSettings      // seal.* (S10)
 	Vault      VaultSettings     // vault.* (S11)
+	RateLimit  RateLimitSettings // ratelimit.* (S13)
+	RedisURL   Secret            // DEEDGLASS_REDIS_URL (S13)
 
 	raw        map[string]string // resolved raw values, for printing
 	sources    map[string]Source
@@ -240,6 +242,7 @@ func (l *loader) load() (*Config, []Warning, error) {
 	}
 	l.checkConnectors(c)
 	l.kmsChecks(c)
+	l.rateLimitChecks(c)
 	l.prodChecks(c)
 	l.lockdownChecks(c)
 	if c.ResendAPIKey.IsSet() && c.MailFrom == "" {
@@ -650,6 +653,19 @@ func (l *loader) parse(c *Config, k Key) {
 		if _, msg := checkHTTPURL(v); msg != "" {
 			bad(msg, "Use an https:// URL for your hospital identity provider.")
 		}
+	case "DEEDGLASS_RATELIMIT_STORE":
+		if v != "memory" && v != "postgres" && v != "redis" {
+			bad(fmt.Sprintf("must be memory, postgres or redis (got %q).", v), "Use postgres for multi-replica HA, memory for single-node, or redis.")
+			return
+		}
+		c.RateLimit.Store = v
+	case "DEEDGLASS_REDIS_URL":
+		u, err := url.Parse(strings.TrimSpace(v))
+		if err != nil || (u.Scheme != "redis" && u.Scheme != "rediss") || u.Host == "" {
+			bad("must be a redis:// or rediss:// URL.", "Use the form redis://:password@host:6379/0.")
+			return
+		}
+		c.RedisURL = NewSecret(strings.TrimSpace(v))
 	default:
 		panic("config: key " + k.Name + " has no parser")
 	}
@@ -767,6 +783,12 @@ func (l *loader) kmsChecks(c *Config) {
 		if !c.VaultToken.IsSet() {
 			l.problem("DEEDGLASS_VAULT_TOKEN", "isn't set, and DEEDGLASS_KMS_PROVIDER=vault needs a Vault token in the environment.", "Set DEEDGLASS_VAULT_TOKEN in the environment (never in deedglass.yaml).")
 		}
+	}
+}
+
+func (l *loader) rateLimitChecks(c *Config) {
+	if c.RateLimit.Store == "redis" && !c.RedisURL.IsSet() {
+		l.problem("DEEDGLASS_REDIS_URL", "isn't set, and ratelimit.store=redis requires a Redis URL.", "Set DEEDGLASS_REDIS_URL in the environment (for example redis://:password@redis.hospital.internal:6379/0).")
 	}
 }
 

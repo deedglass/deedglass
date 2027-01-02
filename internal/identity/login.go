@@ -38,10 +38,14 @@ func (s *Service) RequestLogin(ctx context.Context, rawEmail, ip, ua string) (Lo
 	if err != nil {
 		return LoginRequest{}, httpx.ErrValidation("email", err.Error())
 	}
-	if ok, wait := s.loginIP.Allow(ipKey(ip)); !ok {
+	if ok, wait, err := s.loginIP.Allow(ctx, ipKey(ip)); err != nil {
+		return LoginRequest{}, rateLimitUnavailable(err)
+	} else if !ok {
 		return LoginRequest{}, signInLimited(wait, "from this network")
 	}
-	if ok, wait := s.loginEmail.Allow(s.emailKey(email)); !ok {
+	if ok, wait, err := s.loginEmail.Allow(ctx, s.emailKey(email)); err != nil {
+		return LoginRequest{}, rateLimitUnavailable(err)
+	} else if !ok {
 		return LoginRequest{}, signInLimited(wait, "for this email address")
 	}
 	rid := httpx.RequestID(ctx)
@@ -56,6 +60,12 @@ func signInLimited(wait time.Duration, scope string) *httpx.Error {
 	n := httpx.RetryMinutes(wait)
 	return httpx.E(httpx.CodeRateLimited, httpx.Msgf("Too many sign-in requests %s. Try again in %d %s.", scope, n, plural(n, "minute", "minutes")),
 		httpx.WithHeader("Retry-After", fmt.Sprint(max(1, int(wait.Seconds())))))
+}
+
+func rateLimitUnavailable(err error) *httpx.Error {
+	return httpx.E(httpx.CodeServiceUnavailable,
+		httpx.Msg("Deedglass can't check rate limits right now because its backing store is unreachable. Retry in a few seconds."),
+		httpx.Cause(err))
 }
 
 func plural(n int, one, many string) string {
@@ -244,8 +254,12 @@ func (s *Service) linkInvalid() *httpx.Error {
 }
 
 // failureBudget refuses an IP that has spent its failures for the hour (preview, callback, codes).
-func (s *Service) failureBudget(ip string) error {
-	if ok, wait := s.failIP.Check(ipKey(ip)); !ok {
+func (s *Service) failureBudget(ctx context.Context, ip string) error {
+	ok, wait, err := s.failIP.Check(ctx, ipKey(ip))
+	if err != nil {
+		return rateLimitUnavailable(err)
+	}
+	if !ok {
 		n := httpx.RetryMinutes(wait)
 		return httpx.E(httpx.CodeRateLimited, httpx.Msgf("Too many attempts from this network. Try again in %d %s.", n, plural(n, "minute", "minutes")),
 			httpx.WithHeader("Retry-After", fmt.Sprint(max(1, int(wait.Seconds())))))
@@ -253,7 +267,13 @@ func (s *Service) failureBudget(ip string) error {
 	return nil
 }
 
-func (s *Service) chargeFailure(ip string) { s.failIP.Allow(ipKey(ip)) }
+func (s *Service) chargeFailure(ctx context.Context, ip string) error {
+	_, _, err := s.failIP.Allow(ctx, ipKey(ip))
+	if err != nil {
+		return rateLimitUnavailable(err)
+	}
+	return nil
+}
 
 // liveToken looks a raw token up and checks it is unused, unvoided and unexpired.
 func (s *Service) liveToken(ctx context.Context, raw string) (store.PreAuthToken, error) {
@@ -276,13 +296,15 @@ func (s *Service) liveToken(ctx context.Context, raw string) (store.PreAuthToken
 
 // Preview returns what the link would do. It consumes nothing.
 func (s *Service) Preview(ctx context.Context, raw, ip string) (Preview, error) {
-	if err := s.failureBudget(ip); err != nil {
+	if err := s.failureBudget(ctx, ip); err != nil {
 		return Preview{}, err
 	}
 	t, err := s.liveToken(ctx, raw)
 	if err != nil {
 		if httpx.AsError(err) != nil {
-			s.chargeFailure(ip)
+			if rerr := s.chargeFailure(ctx, ip); rerr != nil {
+				return Preview{}, rerr
+			}
 		}
 		return Preview{}, err
 	}
@@ -320,7 +342,9 @@ func (s *Service) Preview(ctx context.Context, raw, ip string) (Preview, error) 
 	})
 	if err != nil {
 		if httpx.AsError(err) != nil {
-			s.chargeFailure(ip)
+			if rerr := s.chargeFailure(ctx, ip); rerr != nil {
+				return Preview{}, rerr
+			}
 		}
 		return Preview{}, err
 	}
@@ -341,13 +365,15 @@ type SignedIn struct {
 // RedeemToken uses a link: atomically marks the token used (only while unused, unvoided and
 // unexpired), accepts the invite when it is one, and opens a session. A token works once.
 func (s *Service) RedeemToken(ctx context.Context, raw, ip, ua string) (SignedIn, error) {
-	if err := s.failureBudget(ip); err != nil {
+	if err := s.failureBudget(ctx, ip); err != nil {
 		return SignedIn{}, err
 	}
 	t, err := s.liveToken(ctx, raw)
 	if err != nil {
 		if httpx.AsError(err) != nil {
-			s.chargeFailure(ip)
+			if rerr := s.chargeFailure(ctx, ip); rerr != nil {
+				return SignedIn{}, rerr
+			}
 		}
 		return SignedIn{}, err
 	}
@@ -375,7 +401,9 @@ func (s *Service) RedeemToken(ctx context.Context, raw, ip, ua string) (SignedIn
 	})
 	if err != nil {
 		if httpx.AsError(err) != nil {
-			s.chargeFailure(ip)
+			if rerr := s.chargeFailure(ctx, ip); rerr != nil {
+				return SignedIn{}, rerr
+			}
 		}
 		return SignedIn{}, err
 	}
@@ -386,11 +414,13 @@ func (s *Service) RedeemToken(ctx context.Context, raw, ip, ua string) (SignedIn
 // live token, wrong code, too many attempts, expired) gets the same login_code_invalid, and a
 // dummy hash is computed when there is nothing to compare, so the timing stays close.
 func (s *Service) RedeemCode(ctx context.Context, rawEmail, rawCode, ip, ua string) (SignedIn, error) {
-	if err := s.failureBudget(ip); err != nil {
+	if err := s.failureBudget(ctx, ip); err != nil {
 		return SignedIn{}, err
 	}
 	miss := func() (SignedIn, error) {
-		s.chargeFailure(ip)
+		if rerr := s.chargeFailure(ctx, ip); rerr != nil {
+			return SignedIn{}, rerr
+		}
 		return SignedIn{}, httpx.E(httpx.CodeLoginCodeInvalid)
 	}
 	email, eerr := NormalizeEmail(rawEmail)
@@ -450,7 +480,9 @@ func (s *Service) RedeemCode(ctx context.Context, rawEmail, rawCode, ip, ua stri
 	}
 	if err != nil {
 		if httpx.AsError(err) != nil {
-			s.chargeFailure(ip)
+			if rerr := s.chargeFailure(ctx, ip); rerr != nil {
+				return SignedIn{}, rerr
+			}
 		}
 		return SignedIn{}, err
 	}

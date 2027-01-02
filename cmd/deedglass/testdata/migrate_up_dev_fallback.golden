@@ -1,35 +1,36 @@
 exit 0
 --- stdout
-◐ Migrating deedglass on 127.0.0.1:55432 as deedglass_migrator · 28 pending
-✓ 0010 ledger                          11 ms
-✓ 0011 identity_humans                 11 ms
-✓ 0012 preauth                         11 ms
-✓ 0013 identity_agents                 11 ms
-✓ 0014 identity_intents                11 ms
-✓ 0015 policy_versions_v2              11 ms
-✓ 0016 gate                            11 ms
-✓ 0017 connectors_vault                11 ms
-✓ 0018 witness                         11 ms
-✓ 0019 decoder                         11 ms
-✓ 0020 witness_l2                      11 ms
-✓ 0021 approvals                       11 ms
-✓ 0022 undo                            11 ms
-✓ 0023 overview                        11 ms
-✓ 0024 learn_v2                        11 ms
-✓ 0025 suggestions_v2                  11 ms
-✓ 0026 slack_approvals                 11 ms
-✓ 0027 purge_org                       11 ms
-✓ 0028 action_schedule                 11 ms
-✓ 0029 observe                         11 ms
-✓ 0030 weekly                          11 ms
-✓ 0031 phi_mode                        11 ms
-✓ 0032 version_bound_l2                11 ms
-✓ 0033 seal_keys_v2                    11 ms
-✓ 0034 scim_provisioning               11 ms
-✓ 0035 org_seal_keys_and_phi_salt      11 ms
-✓ 0036 kms_kek_provider                11 ms
-✓ 0037 seal_key_revoke_and_pagination  11 ms
-✓ Schema at 0037 · 28 applied in 0.31 s
+◐ Migrating deedglass on 127.0.0.1:55432 as deedglass_migrator · 29 pending
+✓ 0010 ledger                                    11 ms
+✓ 0011 identity_humans                           11 ms
+✓ 0012 preauth                                   11 ms
+✓ 0013 identity_agents                           11 ms
+✓ 0014 identity_intents                          11 ms
+✓ 0015 policy_versions_v2                        11 ms
+✓ 0016 gate                                      11 ms
+✓ 0017 connectors_vault                          11 ms
+✓ 0018 witness                                   11 ms
+✓ 0019 decoder                                   11 ms
+✓ 0020 witness_l2                                11 ms
+✓ 0021 approvals                                 11 ms
+✓ 0022 undo                                      11 ms
+✓ 0023 overview                                  11 ms
+✓ 0024 learn_v2                                  11 ms
+✓ 0025 suggestions_v2                            11 ms
+✓ 0026 slack_approvals                           11 ms
+✓ 0027 purge_org                                 11 ms
+✓ 0028 action_schedule                           11 ms
+✓ 0029 observe                                   11 ms
+✓ 0030 weekly                                    11 ms
+✓ 0031 phi_mode                                  11 ms
+✓ 0032 version_bound_l2                          11 ms
+✓ 0033 seal_keys_v2                              11 ms
+✓ 0034 scim_provisioning                         11 ms
+✓ 0035 org_seal_keys_and_phi_salt                11 ms
+✓ 0036 kms_kek_provider                          11 ms
+✓ 0037 seal_key_revoke_and_pagination            11 ms
+✓ 0038 distributed_ratelimit_and_deed_agent_idx  11 ms
+✓ Schema at 0038 · 29 applied in 0.32 s
 --- stderr
 ○ Using DEEDGLASS_DATABASE_URL for migrations (dev only).
 ○ Migrating as a superuser. Dev allows it; prod refuses. Run migrations as deedglass_migrator.

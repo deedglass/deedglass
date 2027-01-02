@@ -533,3 +533,59 @@ func TestHelmTemplatesRenderAndCrossReferences(t *testing.T) {
 		t.Errorf("networkpolicy.yaml missing bundled Postgres pod egress")
 	}
 }
+
+func TestHelmMultiReplicaHARateLimitAndAffinity(t *testing.T) {
+	rendered := renderHelmChartForTest(t, "ha-hosp", map[string]any{
+		"ratelimit": map[string]any{
+			"store":               "redis",
+			"redisExistingSecret": "hospital-redis-creds",
+			"redisSecretKey":      "url",
+		},
+		"vault": map[string]any{
+			"existingSecret":      "hospital-vault-keys",
+			"kmsProvider":         "vault",
+			"kmsKeyId":            "deedglass-master",
+			"vaultAddr":           "https://vault.hospital.internal:8200",
+			"tokenExistingSecret": "hospital-vault-token",
+		},
+		"networkPolicy": map[string]any{
+			"egress": map[string]any{
+				"redisCIDR": "10.3.0.0/16",
+			},
+		},
+	})
+	dep := rendered["deployment.yaml"]
+	pdb := rendered["pdb.yaml"]
+	hpa := rendered["hpa.yaml"]
+	netpol := rendered["networkpolicy.yaml"]
+
+	for _, want := range []string{
+		"DEEDGLASS_RATELIMIT_STORE",
+		"DEEDGLASS_REDIS_URL",
+		"hospital-redis-creds",
+		"DEEDGLASS_VAULT_TOKEN",
+		"hospital-vault-token",
+		"DEEDGLASS_KMS_PROVIDER",
+		"podAntiAffinity",
+		"preferredDuringSchedulingIgnoredDuringExecution",
+	} {
+		if !strings.Contains(dep, want) {
+			t.Errorf("HA deployment.yaml missing %q:\n%s", want, dep)
+		}
+	}
+	if !strings.Contains(pdb, "minAvailable: 1") {
+		t.Errorf("pdb.yaml missing minAvailable: 1:\n%s", pdb)
+	}
+	if !strings.Contains(hpa, "minReplicas: 2") {
+		t.Errorf("hpa.yaml missing minReplicas: 2:\n%s", hpa)
+	}
+	if !strings.Contains(netpol, "10.3.0.0/16") || !strings.Contains(netpol, "port: 6379") {
+		t.Errorf("networkpolicy.yaml missing scoped Redis egress CIDR:\n%s", netpol)
+	}
+
+	// Default HA configuration uses postgres rate limiting with zero wildcard egress.
+	defDep := renderHelmChartForTest(t, "ha-default", nil)["deployment.yaml"]
+	if !strings.Contains(defDep, "DEEDGLASS_RATELIMIT_STORE") || !strings.Contains(defDep, `value: "postgres"`) {
+		t.Errorf("default HA chart did not configure DEEDGLASS_RATELIMIT_STORE=postgres:\n%s", defDep)
+	}
+}

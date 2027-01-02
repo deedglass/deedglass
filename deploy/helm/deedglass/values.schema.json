@@ -47,6 +47,19 @@
       "minimum": 1,
       "default": 2
     },
+    "podAntiAffinity": {
+      "type": "string",
+      "enum": ["", "soft", "hard"],
+      "default": "soft"
+    },
+    "ratelimit": {
+      "type": "object",
+      "properties": {
+        "store": { "type": "string", "enum": ["memory", "postgres", "redis"], "default": "postgres" },
+        "redisExistingSecret": { "type": "string", "default": "" },
+        "redisSecretKey": { "type": "string", "default": "redis-url" }
+      }
+    },
     "phimode": {
       "type": "object",
       "required": ["enabled", "mode"],

@@ -107,7 +107,7 @@ func TestServeRefusesSuperuserInProd(t *testing.T) {
 func TestServeRefusesPendingMigrationsInProd(t *testing.T) {
 	e := storetest.New(t, storetest.Options{NoMigrate: true})
 	s := startServe(t, prodEnv(e.AppURL))
-	if code := s.wait(t); code != 1 || !strings.Contains(s.err.String(), "Refusing to start: 37 migrations are pending.") ||
+	if code := s.wait(t); code != 1 || !strings.Contains(s.err.String(), "Refusing to start: 38 migrations are pending.") ||
 		!strings.Contains(s.err.String(), "Run deedglass migrate up first.") {
 		t.Fatalf("exit %d\n%s%s", code, s.out, s.err)
 	}
@@ -142,7 +142,7 @@ func TestServeLive(t *testing.T) {
 	case <-time.After(30 * time.Second):
 		t.Fatal("serve never listened")
 	}
-	t.Logf("startup (with 37 migrations) took %v", time.Since(start))
+	t.Logf("startup (with 38 migrations) took %v", time.Since(start))
 
 	get := func(p string) (int, http.Header, string) {
 		res, err := http.Get(base + p)
@@ -154,7 +154,7 @@ func TestServeLive(t *testing.T) {
 		return res.StatusCode, res.Header, string(b)
 	}
 	code, h, body := get("/v1/health")
-	if code != 200 || !strings.Contains(body, `"status": "ok"`) || !strings.Contains(body, `"applied": 37`) ||
+	if code != 200 || !strings.Contains(body, `"status": "ok"`) || !strings.Contains(body, `"applied": 38`) ||
 		!strings.HasPrefix(h.Get("Deedglass-Request-Id"), "req_") || h.Get("Deedglass-Version") != "2026-10-01" {
 		t.Fatalf("health %d %v\n%s", code, h, body)
 	}
@@ -187,7 +187,7 @@ func TestServeLive(t *testing.T) {
 		t.Fatalf("exit %d\n%s%s", c, s.out, s.err)
 	}
 	out := s.out.String()
-	for _, want := range []string{"api 2026-10-01 · env dev", "✓ Migrations · 37 applied", "✓ Database · postgres ", "schema at 0037 · role deedglass_app",
+	for _, want := range []string{"api 2026-10-01 · env dev", "✓ Migrations · 38 applied", "✓ Database · postgres ", "schema at 0038 · role deedglass_app",
 		"○ No seal key set. Created .deedglass/keys/sk_", "for this dev instance.", "✓ Seal key · sk_", "· sha256:", "✓ Listening on http://127.0.0.1:", "✓ Console on http://127.0.0.1:", "✓ Stopped cleanly in ", "· 0 requests cut off"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("stdout lacks %q", want)

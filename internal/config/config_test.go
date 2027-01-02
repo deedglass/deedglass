@@ -871,3 +871,64 @@ func TestKMSConfigAndSettingsValidation(t *testing.T) {
 		})
 	}
 }
+
+func TestRateLimitConfigAndSettings(t *testing.T) {
+	base := map[string]string{
+		"DEEDGLASS_ENV":            "prod",
+		"DEEDGLASS_DATABASE_URL":   "postgres://deedglass_app:pw@db.hospital.internal:5432/deedglass?sslmode=require",
+		"DEEDGLASS_BASE_URL":       "https://deedglass.hospital.internal",
+		"DEEDGLASS_VAULT_KEY":      key32,
+		"DEEDGLASS_API_KEY_PEPPER": key48,
+	}
+	cfg, ws, err := Load(LoadOptions{Env: base, FS: fstest.MapFS{}})
+	if err != nil || len(ws) != 0 || cfg.RateLimit.Store != "postgres" {
+		t.Fatalf("default prod ratelimit.store: cfg=%+v ws=%v err=%v", cfg, ws, err)
+	}
+
+	fsys := fstest.MapFS{"deedglass.yaml": {Data: []byte("ratelimit:\n  store: memory\n")}}
+	yCfg, _, err := Load(LoadOptions{Env: base, FS: fsys})
+	if err != nil || yCfg.RateLimit.Store != "memory" {
+		t.Fatalf("yaml ratelimit.store: cfg=%+v err=%v", yCfg, err)
+	}
+
+	redEnv := maps.Clone(base)
+	redEnv["DEEDGLASS_RATELIMIT_STORE"] = "redis"
+	redEnv["DEEDGLASS_REDIS_URL"] = "redis://:redis-secret-canary@redis.hospital.internal:6379/0"
+	rCfg, _, err := Load(LoadOptions{Env: redEnv, FS: fsys})
+	if err != nil || rCfg.RateLimit.Store != "redis" {
+		t.Fatalf("redis env override: cfg=%+v err=%v", rCfg, err)
+	}
+	var printed bytes.Buffer
+	if err := rCfg.Print(&printed, false); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(printed.String(), "redis-secret-canary") {
+		t.Fatalf("config print leaked DEEDGLASS_REDIS_URL password")
+	}
+
+	for _, tc := range []struct {
+		name  string
+		env   map[string]string
+		files fstest.MapFS
+		want  string
+	}{
+		{"bad store", map[string]string{"DEEDGLASS_RATELIMIT_STORE": "sqlite"}, nil, "DEEDGLASS_RATELIMIT_STORE"},
+		{"redis without url", map[string]string{"DEEDGLASS_RATELIMIT_STORE": "redis"}, nil, "DEEDGLASS_REDIS_URL"},
+		{"bad redis scheme", map[string]string{"DEEDGLASS_REDIS_URL": "http://redis:6379"}, nil, "DEEDGLASS_REDIS_URL"},
+		{"prod redis_url in yaml", base, fstest.MapFS{"deedglass.yaml": {Data: []byte("redis_url: redis://:pw@redis.local:6379\n")}}, "DEEDGLASS_REDIS_URL"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := maps.Clone(base)
+			for k, v := range tc.env {
+				e[k] = v
+			}
+			f := tc.files
+			if f == nil {
+				f = fstest.MapFS{}
+			}
+			if _, _, err := Load(LoadOptions{Dir: t.TempDir(), Env: e, FS: f}); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("%s: err=%v want %q", tc.name, err, tc.want)
+			}
+		})
+	}
+}

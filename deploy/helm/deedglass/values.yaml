@@ -62,11 +62,25 @@ sealKeys:
   ed25519Key: "seal-key.json"
   pqKey: ""
 
-# Vault KEK ring and API key pepper Secret reference (recommended via External Secrets / KMS).
+# Vault KEK ring, API key pepper, and optional external KMS configuration.
 vault:
   existingSecret: ""
   vaultKeyKey: "vault-key"
   pepperKey: "api-key-pepper"
+  kmsProvider: "local"
+  kmsKeyId: ""
+  awsRegion: ""
+  kmsEndpoint: ""
+  vaultAddr: ""
+  vaultMount: "transit"
+  tokenExistingSecret: ""
+  tokenKey: "vault-token"
+
+# Distributed auth & invalid-key rate limiter store (S13: "postgres" default for zero-extra-infra HA, or "redis").
+ratelimit:
+  store: "postgres"
+  redisExistingSecret: ""
+  redisSecretKey: "redis-url"
 
 # Optional hospital internal PKI CA trust bundle (mounted as SSL_CERT_FILE).
 customCA:
@@ -123,6 +137,8 @@ podDisruptionBudget:
   minAvailable: 1
 
 podAnnotations: {}
+# Multi-replica HA spread across cluster nodes (overridden when .Values.affinity is explicitly set).
+podAntiAffinity: "soft"
 topologySpreadConstraints: []
 
 # Fail-Closed Non-SaMD & Zero-Egress Network Isolation (Rule P-093).
@@ -134,13 +150,15 @@ networkPolicy:
   ingress:
     fromIngressController: true
     allowedCIDRs: []
-  # Egress restricted strictly to Postgres database, internal DNS, IdP, and FHIR servers.
+  # Egress restricted strictly to Postgres database, internal DNS, IdP, FHIR, and optional Redis.
   # Zero egress to arbitrary internet endpoints.
   egress:
     allowKubeDNS: true
     databaseCIDR: "10.0.0.0/16"
     fhirCIDR: "10.1.0.0/16"
     idpCIDR: "10.2.0.0/16"
+    redisCIDR: ""
+    redisPort: 6379
 
 # Database configuration (external HA Postgres recommended in production with wal_level=logical).
 database:

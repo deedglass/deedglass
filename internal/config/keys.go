@@ -131,6 +131,10 @@ var Keys = []Key{
 		Commands: "serve", Doc: "JSON object mapping hospital IdP groups and duty rota metadata to roles.", Owner: "helm-sso"},
 	{Name: "DEEDGLASS_OIDC_MOCK", Kind: KindBool, Default: "false", DevOnly: true,
 		Commands: "serve", Doc: "Dev only: enables the simulated IdP mode for DEEDGLASS_OIDC_* setup. Refused in prod.", Owner: "helm-sso"},
+	{Name: "DEEDGLASS_RATELIMIT_STORE", Kind: KindEnum, Default: "postgres", Enum: []string{"memory", "postgres", "redis"},
+		Commands: "serve", Doc: "Auth and failed-key rate-limiter backend across replicas: postgres (HA default), memory (single process), or redis.", Owner: "S13"},
+	{Name: "DEEDGLASS_REDIS_URL", Kind: KindSecret, Secret: true,
+		Commands: "serve", Doc: "Redis URL (redis:// or rediss://, env only) when ratelimit.store is redis.", Owner: "S13"},
 
 	// Client-side keys: the CLI, MCP commands and SDKs read them; serve ignores them.
 	{Name: "DEEDGLASS_API_KEY", Kind: KindSecret, Secret: true, Client: true,

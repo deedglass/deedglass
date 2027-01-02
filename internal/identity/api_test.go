@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -49,6 +50,56 @@ func noDB(t *testing.T, q MailQueue, now func() time.Time) (*Service, *httptest.
 	srv := httpx.New(httpx.Options{Logger: slog.New(slog.DiscardHandler), Sessions: s})
 	srv.Mount(s.Routes()...)
 	return s, httptest.NewServer(srv)
+}
+
+type failingRateBackend struct{ err error }
+
+func (f failingRateBackend) TokenBucket(string, int, time.Duration, func() time.Time) httpx.RateLimiter {
+	return failingLimiter{err: f.err}
+}
+
+func (f failingRateBackend) Backoff(string, int, time.Duration, time.Duration, time.Duration, func() time.Time) httpx.FailLimiter {
+	return failingLimiter{err: f.err}
+}
+
+type failingLimiter struct{ err error }
+
+func (f failingLimiter) Allow(context.Context, string) (bool, time.Duration, error) {
+	return false, 0, f.err
+}
+
+func (f failingLimiter) Check(context.Context, string) (bool, time.Duration, error) {
+	return false, 0, f.err
+}
+
+func (f failingLimiter) Fail(context.Context, string) (bool, time.Duration, error) {
+	return false, 0, f.err
+}
+
+func TestRateLimiterFailClosed503(t *testing.T) {
+	base, _ := url.Parse("https://app.deedglass.example")
+	backend := failingRateBackend{err: errors.New("rate store timeout")}
+	svc, err := New(Options{BaseURL: base, Pepper: bytes.Repeat([]byte{1}, 32), RateLimits: backend, Logger: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.RequestLogin(context.Background(), "priya@acme.test", "198.51.100.1", "test"); err == nil || httpx.AsError(err) == nil || httpx.AsError(err).Code != httpx.CodeServiceUnavailable {
+		t.Fatalf("RequestLogin did not fail closed with 503: %v", err)
+	}
+	if _, err := svc.Preview(context.Background(), "bad", "198.51.100.1"); err == nil || httpx.AsError(err) == nil || httpx.AsError(err).Code != httpx.CodeServiceUnavailable {
+		t.Fatalf("Preview did not fail closed with 503: %v", err)
+	}
+	if _, err := svc.AuthenticateSCIM(context.Background(), "bad_token"); err == nil || httpx.AsError(err) == nil || httpx.AsError(err).Code != httpx.CodeServiceUnavailable {
+		t.Fatalf("AuthenticateSCIM did not fail closed with 503: %v", err)
+	}
+
+	keys, err := NewKeyAuth(KeyAuthOptions{Pepper: bytes.Repeat([]byte{2}, 32), RateLimits: backend, Logger: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := keys.AuthenticateKey(context.Background(), "bad_key"); err == nil || httpx.AsError(err) == nil || httpx.AsError(err).Code != httpx.CodeServiceUnavailable {
+		t.Fatalf("AuthenticateKey did not fail closed with 503: %v", err)
+	}
 }
 
 func post(t *testing.T, ts *httptest.Server, path, body string, hdr ...string) (*http.Response, []byte) {

@@ -86,7 +86,7 @@ func openPeopleOpts(ctx context.Context, e *Env, opts config.LoadOptions, so sto
 		return nil, nil, nil, nil, nil, err
 	}
 	led := newLedger(db, signer, cfg, log)
-	people, err := newIdentity(cfg, db, led, nil, log)
+	people, err := newIdentity(cfg, db, led, nil, nil, log)
 	if err != nil {
 		db.Close()
 		return nil, nil, nil, nil, nil, err

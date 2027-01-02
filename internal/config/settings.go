@@ -138,6 +138,13 @@ var Settings = []Setting{
 		Doc: "Base https URL for HashiCorp Vault Transit when vault.kms_provider is vault.", Owner: "S11"},
 	{Path: "vault.vault_mount", Kind: SettingString, Default: "transit",
 		Doc: "HashiCorp Vault Transit secrets engine mount path.", Owner: "S11"},
+	{Path: "ratelimit.store", Kind: SettingEnum, Default: "postgres", Enum: []string{"memory", "postgres", "redis"},
+		Doc: "Auth and failed-key rate-limiter backend: postgres (HA default), memory (single-node), or redis.", Owner: "S13"},
+}
+
+// RateLimitSettings are the ratelimit.* settings, parsed (S13).
+type RateLimitSettings struct {
+	Store string
 }
 
 // SealSettings are the seal.* settings, parsed (S10).
@@ -320,6 +327,7 @@ func (l *loader) parseSettings(c *Config) {
 		"seal.per_org_keys": &c.Seal.PerOrgKeys}
 	enums := map[string]*string{
 		"decoder.transport": &c.Decoder.Transport, "vault.kms_provider": &c.Vault.KMSProvider,
+		"ratelimit.store": &c.RateLimit.Store,
 	}
 	var tsaURLs string
 	strs := map[string]*string{
@@ -336,6 +344,7 @@ func (l *loader) parseSettings(c *Config) {
 		"vault.kms_endpoint": "DEEDGLASS_KMS_ENDPOINT",
 		"vault.vault_addr":   "DEEDGLASS_VAULT_ADDR",
 		"vault.vault_mount":  "DEEDGLASS_VAULT_MOUNT",
+		"ratelimit.store":    "DEEDGLASS_RATELIMIT_STORE",
 	}
 	for _, s := range Settings {
 		v, src := s.Default, SourceDefault

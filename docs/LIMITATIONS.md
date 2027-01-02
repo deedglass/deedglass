@@ -87,8 +87,10 @@ If an MCP gateway, an approval tool or a proxy already sits in front of your age
 ## Identity limits (S07)
 
 - **Local login uses inbox links; enterprise deploys support Hospital OIDC/SAML SSO.** SCIM provisioning and self-serve signup are not built yet; without a mail provider, operators issue links with `deedglass org login-link`.
-- **Rate limits live in each server process.** Behind N instances a client gets up to N times the IP
-  and email budgets; the per-user cap on new sign-in tokens is counted in the database.
+- **Rate limits support `memory`, `postgres` (HA default), or `redis` (`ratelimit.store`).** Behind
+  N replicas with `ratelimit.store: postgres` or `redis`, auth/login/SCIM/invalid-key limits enforce a
+  shared 1× budget and fail closed (`503 service_unavailable`) if the backing store is unreachable;
+  `ratelimit.store: memory` (single-node `deedglass app`) remains per-process.
 - **A newer sign-in email voids older links in its own org only**; a link into another org stays
   usable until it expires (15 minutes).
 - **Unknown addresses and wrong codes take similar, not identical, time** (a dummy hash is computed
@@ -99,8 +101,9 @@ If an MCP gateway, an approval tool or a proxy already sits in front of your age
 - **Test keys aren't enforced against connectors.** A `dg_test_` key carries `livemode: false` and
   is recorded on each action from S13, but connectors have no test mode in v1, so a test key can
   reach a live system. Enforcement waits for connector modes (v0.2).
-- **The failed-auth limiter lives in each server process.** Behind N instances, a client gets up to
-  N times the per-address and per-prefix budgets.
+- **The failed-auth limiter shares state across replicas when `ratelimit.store` is `postgres` or
+  `redis`.** With `ratelimit.store: memory` (used only by single-node `deedglass app`), limits are
+  per process; in distributed modes an outage of the backing store fails closed (`503 service_unavailable`).
 - **While an org is stopped, its admin keys can only read** (`GET`). Every request from them that
   changes state gets `org_stopped`. Changing agents during a Stop all needs a Console session or the
   operator CLI.
@@ -108,10 +111,13 @@ If an MCP gateway, an approval tool or a proxy already sits in front of your age
   and S22, queued and approved work; a call a tool already received happens.
 - **The 2-second Stop bound assumes every instance can reach Postgres.** If Postgres is down, no
   agent can act at all: Deedglass fails closed.
-- **Agent keys' deed reads filter on `body->'agent'->>'id'` without an index.** Fine at v1 volumes;
-  in a large org, an agent key listing its deeds reads more rows than it returns.
-- **Key lists show at most 100 keys per agent** (and 100 org admin keys), newest first, revoked ones
-  included. There is no pagination yet.
+- **Agent keys' deed reads filter on `agent_id` using `deeds_org_agent_seq_idx`.**
+  Per-agent deed pagination queries (`GET /v1/deeds` / `ListDeeds`) filter on the stored generated
+  `agent_id` (`body->'agent'->>'id'`) column using a dedicated B-tree index over
+  `(org_id, agent_id, seq DESC)` so `deedglass_app` RLS pushes `agent_id = $2` directly into the
+  index condition rather than scanning org deeds.
+- **Key lists paginate via `id DESC` cursors (`limit` 1..200, default 100)** on `/v1/agents/{id}/keys`
+  and `/v1/org/keys`, newest first, including revoked keys.
 
 ## Connectors, the vault and egress (S16)
 

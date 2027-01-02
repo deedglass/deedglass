@@ -69,6 +69,8 @@ The first source that sets a key wins:
 | `DEEDGLASS_OIDC_REDIRECT_URI` | `oidc_redirect_uri` | — | no | serve | Callback URL registered with the hospital identity provider (/app/sso/callback). | helm-sso |
 | `DEEDGLASS_OIDC_ROLE_MAPPING` | `oidc_role_mapping` | — | no | serve | JSON object mapping hospital IdP groups and duty rota metadata to roles. | helm-sso |
 | `DEEDGLASS_OIDC_MOCK` | `oidc_mock` | `false` | no | serve | Dev only: enables the simulated IdP mode for DEEDGLASS_OIDC_* setup. Refused in prod. | helm-sso |
+| `DEEDGLASS_RATELIMIT_STORE` | `ratelimit_store` | `postgres` | no | serve | Auth and failed-key rate-limiter backend across replicas: postgres (HA default), memory (single process), or redis. | S13 |
+| `DEEDGLASS_REDIS_URL` | `redis_url` (dev only) | — | yes | serve | Redis URL (redis:// or rediss://, env only) when ratelimit.store is redis. | S13 |
 | `DEEDGLASS_API_KEY` | `api_key` (dev only) | — | yes | CLI, mcp, SDKs | Client key; `serve` ignores it. An agent or admin API key (dg_live_… or dg_test_…) for client commands. | S01 |
 | `DEEDGLASS_API_KEY_FILE` | `api_key_file` | — | no | mcp serve | Client key; `serve` ignores it. A file holding the agent key (mode 0600, an absolute path), read when DEEDGLASS_API_KEY is unset; deedglass connect prints it in the MCP line so the key stays out of the client's config. | adoption-v1 |
 | `DEEDGLASS_SERVER` | `server` | — | no | CLI, mcp, SDKs | Client key; `serve` ignores it. The Deedglass server client commands talk to. | S01 |
@@ -202,6 +204,7 @@ gate:
 | `vault.kms_endpoint` | `` | text | Optional custom https endpoint URL for AWS KMS. | S11 |
 | `vault.vault_addr` | `` | text | Base https URL for HashiCorp Vault Transit when vault.kms_provider is vault. | S11 |
 | `vault.vault_mount` | `transit` | text | HashiCorp Vault Transit secrets engine mount path. | S11 |
+| `ratelimit.store` | `postgres` | memory, postgres, redis | Auth and failed-key rate-limiter backend: postgres (HA default), memory (single-node), or redis. | S13 |
 <!-- settings:end -->
 
 ### The `mcp` section (S15)

@@ -28,8 +28,8 @@ type KeyAuth struct {
 	now    func() time.Time
 	log    *slog.Logger
 
-	ipFail     *failLimiter
-	prefixFail *httpx.Limiter
+	ipFail     httpx.FailLimiter
+	prefixFail httpx.RateLimiter
 	used       *lastUsed
 
 	watch    *watchers
@@ -47,10 +47,11 @@ const (
 
 // KeyAuthOptions configure KeyAuth.
 type KeyAuthOptions struct {
-	DB     *store.DB
-	Pepper []byte // DEEDGLASS_API_KEY_PEPPER, decoded
-	Logger *slog.Logger
-	Now    func() time.Time
+	DB         *store.DB
+	Pepper     []byte // DEEDGLASS_API_KEY_PEPPER, decoded
+	Logger     *slog.Logger
+	Now        func() time.Time
+	RateLimits httpx.LimiterBackend // nil defaults to MemoryBackend
 }
 
 // NewKeyAuth returns a key authenticator. Until Run has a healthy listener, its cache is bypassed
@@ -65,9 +66,13 @@ func NewKeyAuth(o KeyAuthOptions) (*KeyAuth, error) {
 	if o.Logger == nil {
 		o.Logger = slog.Default()
 	}
+	rl := o.RateLimits
+	if rl == nil {
+		rl = httpx.MemoryBackend{}
+	}
 	k := &KeyAuth{db: o.DB, cache: NewCache(o.Now), pepper: o.Pepper, now: o.Now, log: o.Logger,
-		ipFail:     newFailLimiter(o.Now),
-		prefixFail: httpx.NewLimiter(FailuresPerPrefixMinute, time.Minute, o.Now),
+		ipFail:     rl.Backoff("ip_fail", FailuresPerIPMinute, time.Minute, cleanReset, maxPenalty, o.Now),
+		prefixFail: rl.TokenBucket("prefix_fail", FailuresPerPrefixMinute, time.Minute, o.Now),
 		used:       &lastUsed{m: map[ids.APIKeyID]usedAt{}},
 	}
 	if o.DB != nil {
@@ -119,22 +124,38 @@ func invalidKey() error { return httpx.E(httpx.CodeInvalidAPIKey) }
 // statuses this fills into the principal.
 func (k *KeyAuth) AuthenticateKey(ctx context.Context, bearer string) (Principal, error) {
 	ip := httpx.ClientIP(ctx)
-	if ok, wait := k.ipFail.check(ip); !ok {
+	if ok, wait, err := k.ipFail.Check(ctx, ip); err != nil {
+		return Principal{}, rateLimitUnavailable(err)
+	} else if !ok {
 		return Principal{}, httpx.ErrKeyRateLimited(ceilSeconds(wait))
 	}
 	pk, err := ParseAPIKey(bearer)
 	if err != nil {
 		h := HashSecret(k.pepper, "")
 		subtle.ConstantTimeCompare(h[:], dummyHash[:])
-		k.ipFail.fail(ip)
+		if already, wait, ferr := k.ipFail.Fail(ctx, ip); ferr != nil {
+			return Principal{}, rateLimitUnavailable(ferr)
+		} else if already {
+			return Principal{}, httpx.ErrKeyRateLimited(ceilSeconds(wait))
+		}
 		return Principal{}, invalidKey()
 	}
-	if ok, wait := k.prefixFail.Check(pk.Prefix); !ok {
+	if ok, wait, err := k.prefixFail.Check(ctx, pk.Prefix); err != nil {
+		return Principal{}, rateLimitUnavailable(err)
+	} else if !ok {
 		return Principal{}, httpx.ErrKeyRateLimited(ceilSeconds(wait))
 	}
 	failed := func(err error) (Principal, error) {
-		k.ipFail.fail(ip)
-		k.prefixFail.Allow(pk.Prefix)
+		already, wait, ferr := k.ipFail.Fail(ctx, ip)
+		if ferr != nil {
+			return Principal{}, rateLimitUnavailable(ferr)
+		}
+		if already {
+			return Principal{}, httpx.ErrKeyRateLimited(ceilSeconds(wait))
+		}
+		if _, _, perr := k.prefixFail.Allow(ctx, pk.Prefix); perr != nil {
+			return Principal{}, rateLimitUnavailable(perr)
+		}
 		return Principal{}, err
 	}
 	ke, ag, org, err := k.lookup(ctx, pk.Prefix)
@@ -243,73 +264,7 @@ func entriesFrom(r store.PreAuthKey) (KeyEntry, AgentEntry, OrgEntry, error) {
 	return ke, ag, org, nil
 }
 
-// --- the failed-auth limiter (per IP, with a doubling penalty) ---
-
-// failLimiter counts step-3 failures (invalid_api_key) only. It allows 10 a minute per address. The failure that reaches the limit starts a
-// penalty of 1 s; each further failure while the address is over the limit doubles it (2 s, 4 s,
-// … up to 15 minutes). Ten minutes without a failure resets the penalty. Successes never count.
-type failLimiter struct {
-	mu        sync.Mutex
-	now       func() time.Time
-	m         map[string]*failState
-	lastSweep time.Time
-}
-
-type failState struct {
-	windowStart time.Time
-	count       int
-	penalty     time.Duration
-	until       time.Time
-	lastFail    time.Time
-}
-
-func newFailLimiter(now func() time.Time) *failLimiter {
-	return &failLimiter{now: now, m: map[string]*failState{}}
-}
-
-func (f *failLimiter) check(ip string) (bool, time.Duration) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	st := f.m[ip]
-	now := f.now()
-	if st == nil || !now.Before(st.until) {
-		return true, 0
-	}
-	return false, st.until.Sub(now)
-}
-
-func (f *failLimiter) fail(ip string) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	now := f.now()
-	if now.Sub(f.lastSweep) > time.Minute {
-		for k, st := range f.m {
-			if now.Sub(st.lastFail) > cleanReset && !now.Before(st.until) {
-				delete(f.m, k)
-			}
-		}
-		f.lastSweep = now
-	}
-	st := f.m[ip]
-	if st == nil || now.Sub(st.lastFail) >= cleanReset {
-		st = &failState{windowStart: now}
-		f.m[ip] = st
-	}
-	if now.Sub(st.windowStart) >= time.Minute {
-		st.windowStart, st.count = now, 0
-	}
-	st.count++
-	st.lastFail = now
-	if st.count >= FailuresPerIPMinute {
-		switch {
-		case st.penalty == 0:
-			st.penalty = time.Second
-		default:
-			st.penalty = min(st.penalty*2, maxPenalty)
-		}
-		st.until = now.Add(st.penalty)
-	}
-}
+// --- the failed-auth limiter (per IP, unified via httpx.FailLimiter) ---
 
 // --- last_used_at, batched off the request path ---
 

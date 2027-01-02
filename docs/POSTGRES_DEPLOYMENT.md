@@ -155,6 +155,21 @@ CURRENT_USER`) so it can create objects as that role; `init` plans that line whe
 - **Statement overhead.** On localhost the connector added 0.14 ms at p50 over raw pgx for a one-row
   UPDATE (`bench/results/2026-10-02-darwin-arm64-postgres.json`, `make bench-postgres`).
 
+## Connection poolers (PgBouncer / RDS Proxy)
+
+Point both the control plane ([`DATABASE_SETUP.md`](DATABASE_SETUP.md#session-settings)) and
+watched Postgres connectors directly at Postgres or at a pooler running in **`session` mode**.
+A pooler running in `transaction` or `statement` mode breaks three things Deedglass depends on:
+
+1. **Startup session parameters:** `deedglass_app` sends `application_name`, `search_path = pg_catalog, pg_temp`, `statement_timeout = 15s`, `idle_in_transaction_session_timeout = 30s`, and `lock_timeout = 5s` in the connection startup packet, and `deedglass_witness` pins `TimeZone = UTC` and `bytea_output = hex`. Transaction-mode poolers frequently ignore or reset startup options.
+2. **`LISTEN` / `NOTIFY` channels:** Stop propagation, policy activation reloads, distributed rate-limit block broadcasts (`deedglass_ratelimit`), and live Console event streams require persistent session-scoped listeners.
+3. **Ad-hoc replication / session state:** L2 CDC slot polling and session-level advisory locks require backend affinity for the session lifetime.
+
+Run `deedglass doctor --only db.reachable` against `DEEDGLASS_DATABASE_URL`: it verifies that startup session settings (`application_name`, `statement_timeout`) survived the connection and flags pooler host/port patterns (`:6432`, `:6543`, `pgbouncer`, `pool_mode=transaction`). If warned:
+
+- Switch PgBouncer to `pool_mode = session` (or connect `DEEDGLASS_DATABASE_URL` directly to Postgres on port `5432`).
+- Re-run `deedglass doctor --only db.*` until `db.reachable` reports `ok`.
+
 ## What this page does not do
 
 It doesn't cover the control-plane database Deedglass itself runs on ([DATABASE_SETUP.md](DATABASE_SETUP.md)),

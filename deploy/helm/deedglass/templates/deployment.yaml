@@ -119,6 +119,48 @@ spec:
                   name: {{ .Values.vault.existingSecret }}
                   key: {{ .Values.vault.pepperKey | default "api-key-pepper" }}
             {{- end }}
+            {{- if and .Values.vault.kmsProvider (ne .Values.vault.kmsProvider "local") }}
+            - name: DEEDGLASS_KMS_PROVIDER
+              value: {{ .Values.vault.kmsProvider | quote }}
+            {{- if .Values.vault.kmsKeyId }}
+            - name: DEEDGLASS_KMS_KEY_ID
+              value: {{ .Values.vault.kmsKeyId | quote }}
+            {{- end }}
+            {{- if .Values.vault.awsRegion }}
+            - name: DEEDGLASS_AWS_REGION
+              value: {{ .Values.vault.awsRegion | quote }}
+            {{- end }}
+            {{- if .Values.vault.kmsEndpoint }}
+            - name: DEEDGLASS_KMS_ENDPOINT
+              value: {{ .Values.vault.kmsEndpoint | quote }}
+            {{- end }}
+            {{- if .Values.vault.vaultAddr }}
+            - name: DEEDGLASS_VAULT_ADDR
+              value: {{ .Values.vault.vaultAddr | quote }}
+            {{- end }}
+            {{- if .Values.vault.vaultMount }}
+            - name: DEEDGLASS_VAULT_MOUNT
+              value: {{ .Values.vault.vaultMount | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if .Values.vault.tokenExistingSecret }}
+            - name: DEEDGLASS_VAULT_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.vault.tokenExistingSecret }}
+                  key: {{ .Values.vault.tokenKey | default "vault-token" }}
+            {{- end }}
+            {{- if .Values.ratelimit.store }}
+            - name: DEEDGLASS_RATELIMIT_STORE
+              value: {{ .Values.ratelimit.store | quote }}
+            {{- end }}
+            {{- if .Values.ratelimit.redisExistingSecret }}
+            - name: DEEDGLASS_REDIS_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.ratelimit.redisExistingSecret }}
+                  key: {{ .Values.ratelimit.redisSecretKey | default "redis-url" }}
+            {{- end }}
             {{- if .Values.sealKeys.existingSecret }}
             - name: DEEDGLASS_SEAL_KEY_FILE
               value: {{ printf "%s/%s" (.Values.sealKeys.mountPath | default "/etc/deedglass/keys") (.Values.sealKeys.ed25519Key | default "seal-key.json") | quote }}
@@ -254,9 +296,27 @@ spec:
       nodeSelector:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      {{- with .Values.affinity }}
+      {{- if .Values.affinity }}
       affinity:
-        {{- toYaml . | nindent 8 }}
+        {{- toYaml .Values.affinity | nindent 8 }}
+      {{- else if eq (.Values.podAntiAffinity | default "soft") "hard" }}
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  {{- include "deedglass.selectorLabels" . | nindent 18 }}
+              topologyKey: kubernetes.io/hostname
+      {{- else if eq (.Values.podAntiAffinity | default "soft") "soft" }}
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    {{- include "deedglass.selectorLabels" . | nindent 20 }}
+                topologyKey: kubernetes.io/hostname
       {{- end }}
       {{- with .Values.tolerations }}
       tolerations:
