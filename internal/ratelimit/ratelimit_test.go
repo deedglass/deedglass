@@ -21,8 +21,9 @@ func TestBucketKeyDeterministicNoPII(t *testing.T) {
 	k1 := BucketKey(pepper, "login_ip", "203.0.113.42")
 	k2 := BucketKey(pepper, "login_ip", "203.0.113.42")
 	k3 := BucketKey(pepper, "login_email", "alice@hospital.example")
-	if k1 != k2 {
-		t.Fatalf("expected deterministic bucket key, got %q != %q", k1, k2)
+	kNoPepper := BucketKey(nil, "login_ip", "203.0.113.42")
+	if k1 != k2 || k1 == kNoPepper {
+		t.Fatalf("expected keyed deterministic bucket key, got k1=%q k2=%q empty=%q", k1, k2, kNoPepper)
 	}
 	if strings.Contains(k1, "203.0.113.42") || strings.Contains(k3, "alice") || len(k1) > 128 {
 		t.Fatalf("bucket key leaked raw identifier or exceeded length: %q %q", k1, k3)

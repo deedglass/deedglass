@@ -5,6 +5,7 @@ package ratelimit
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"log/slog"
@@ -30,15 +31,15 @@ type Store interface {
 	RateLimitFailRecord(ctx context.Context, bucketKey string, limit int, window, cleanReset, maxPenalty time.Duration, now time.Time) (bool, time.Duration, error)
 }
 
-// BucketKey hashes bucket+rawKey with the deployment pepper so raw IPs and emails never touch storage.
+// BucketKey computes a keyed HMAC-SHA256 digest of bucket+rawKey under pepper so raw IPs, emails,
+// and lookup prefixes never touch shared storage.
 func BucketKey(pepper []byte, bucket, raw string) string {
-	h := sha256.New()
-	h.Write(pepper)
-	h.Write([]byte("deedglass/ratelimit/v1\n"))
-	h.Write([]byte(bucket))
-	h.Write([]byte{0})
-	h.Write([]byte(raw))
-	return "v1:" + hex.EncodeToString(h.Sum(nil))
+	mac := hmac.New(sha256.New, pepper)
+	mac.Write([]byte("deedglass/ratelimit/v1\n"))
+	mac.Write([]byte(bucket))
+	mac.Write([]byte{0})
+	mac.Write([]byte(raw))
+	return "v1:" + hex.EncodeToString(mac.Sum(nil))
 }
 
 // PostgresBackend backs distributed rate limits on PostgreSQL (deedglass.rate_limits) and uses an
