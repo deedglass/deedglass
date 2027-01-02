@@ -1,0 +1,90 @@
+policy: healthcare-hl7v2.yaml
+defaults:
+  agent: { name: interface-bridge, labels: { engine: mirth } }
+  org: { timezone: Asia/Kolkata, phi_mode: true }
+  time: 2027-01-02T10:00:00+05:30
+cases:
+  - name: with PHI mode off nothing routes
+    input:
+      tool: { name: bridge.route, connector_type: hl7v2, side_effect: write }
+      args: {}
+      org: { timezone: Asia/Kolkata, phi_mode: false }
+      request: { hl7v2: { enriched: true, msh: { type: ADT, trigger: A01, sending_app: MIRTH_ADT, receiving_app: HIS_CORE }, pv1: { ward: WARD-3B } } }
+    expect: { decision: deny, rule: phi-mode-first, reason_contains: "PHI mode is off" }
+
+  - name: unparsed message is refused fail closed
+    input:
+      tool: { name: bridge.route, connector_type: hl7v2, side_effect: write }
+      args: {}
+      request: { hl7v2: { enriched: false } }
+    expect: { decision: deny, rule: hl7v2-needs-message }
+
+  - name: unknown sending app is blocked
+    input:
+      tool: { name: bridge.route, connector_type: hl7v2, side_effect: write }
+      args: {}
+      request: { hl7v2: { enriched: true, msh: { type: ADT, trigger: A01, sending_app: ROGUE_SCRIPT, receiving_app: HIS_CORE }, pv1: { ward: WARD-3B } } }
+    expect: { decision: deny, rule: reject-unknown-sending-app }
+
+  - name: unknown receiving app is blocked
+    input:
+      tool: { name: bridge.route, connector_type: hl7v2, side_effect: write }
+      args: {}
+      request: { hl7v2: { enriched: true, msh: { type: ADT, trigger: A01, sending_app: MIRTH_ADT, receiving_app: EXTERNAL_WEBHOOK }, pv1: { ward: WARD-3B } } }
+    expect: { decision: deny, rule: reject-unknown-sending-app }
+
+  - name: ORM order cancellation waits for approval
+    input:
+      tool: { name: bridge.route, connector_type: hl7v2, side_effect: write }
+      args: {}
+      request: { hl7v2: { enriched: true, msh: { type: ORM, trigger: O01, sending_app: MIRTH_ORM, receiving_app: LAB_LIS }, orc: { control: CA } } }
+    expect: { decision: require_approval, rule: order-cancel-needs-approval }
+
+  - name: ORM order discontinue waits for approval
+    input:
+      tool: { name: bridge.route, connector_type: hl7v2, side_effect: write }
+      args: {}
+      request: { hl7v2: { enriched: true, msh: { type: ORM, trigger: O01, sending_app: RHAPSODY_GATE, receiving_app: PHARM_SYS }, orc: { control: DC } } }
+    expect: { decision: require_approval, rule: order-cancel-needs-approval }
+
+  - name: ICU ward transfer requires approval
+    input:
+      tool: { name: bridge.route, connector_type: hl7v2, side_effect: write }
+      args: {}
+      request: { hl7v2: { enriched: true, msh: { type: ADT, trigger: A02, sending_app: MIRTH_ADT, receiving_app: EPICSYS }, pv1: { ward: ICU-NORTH } } }
+    expect: { decision: require_approval, rule: icu-ward-transfer-approval }
+
+  - name: ICU admission requires approval
+    input:
+      tool: { name: bridge.route, connector_type: hl7v2, side_effect: write }
+      args: {}
+      request: { hl7v2: { enriched: true, msh: { type: ADT, trigger: A01, sending_app: CLOVERLEAF_EHR, receiving_app: HIS_CORE }, pv1: { ward: ICU-SURG } } }
+    expect: { decision: require_approval, rule: icu-ward-transfer-approval }
+
+  - name: standard general ward ADT A01 runs
+    input:
+      tool: { name: bridge.route, connector_type: hl7v2, side_effect: write }
+      args: {}
+      request: { hl7v2: { enriched: true, msh: { type: ADT, trigger: A01, sending_app: MIRTH_ADT, receiving_app: HIS_CORE }, pv1: { ward: WARD-3B } } }
+    expect: { decision: allow, rule: allow-adt-ward-routing, verify: L0 }
+
+  - name: discharge ADT A03 with ward runs
+    input:
+      tool: { name: bridge.route, connector_type: hl7v2, side_effect: write }
+      args: {}
+      request: { hl7v2: { enriched: true, msh: { type: ADT, trigger: A03, sending_app: RHAPSODY_GATE, receiving_app: EPICSYS }, pv1: { ward: MED-EAST } } }
+    expect: { decision: allow, rule: allow-adt-ward-routing, verify: L0 }
+
+  - name: new ORM O01 order runs
+    input:
+      tool: { name: bridge.route, connector_type: hl7v2, side_effect: write }
+      args: {}
+      request: { hl7v2: { enriched: true, msh: { type: ORM, trigger: O01, sending_app: MIRTH_ORM, receiving_app: LAB_LIS }, orc: { control: NW } } }
+    expect: { decision: allow, rule: allow-orm-new-order-routing, verify: L0 }
+
+  - name: ADT missing ward falls through to default deny
+    input:
+      tool: { name: bridge.route, connector_type: hl7v2, side_effect: write }
+      args: {}
+      request: { hl7v2: { enriched: true, msh: { type: ADT, trigger: A01, sending_app: MIRTH_ADT, receiving_app: HIS_CORE }, pv1: { ward: "" } } }
+    expect: { decision: deny, rule: default }

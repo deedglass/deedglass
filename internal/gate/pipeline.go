@@ -814,7 +814,7 @@ func buildInput(org ids.OrgID, agent ids.AgentID, subj store.GateSubject, n *Nor
 			Type: ctype, Op: n.ToolName}, DefaultSchema: n.DefaultSchema},
 		Args: n.Args,
 		Request: policy.RequestFacts{Mode: string(n.Mode), Bytes: n.ArgsBytes, IntentSigned: ir.Signed, Digest: n.Digest, HTTP: n.HTTP,
-			GitHub: n.GitHub, Slack: n.Slack, Stripe: n.Stripe, Email: n.Email, Mail: n.Mail, FHIR: n.FHIR},
+			GitHub: n.GitHub, Slack: n.Slack, Stripe: n.Stripe, Email: n.Email, Mail: n.Mail, FHIR: n.FHIR, HL7v2: n.HL7v2},
 		Time: now.UTC(),
 	}
 	return in, loc, nil
@@ -838,6 +838,7 @@ type enriched struct {
 	Email         policy.EmailFacts  // S30
 	Mail          policy.MailFacts   // S40
 	FHIR          policy.FHIRFacts   // HC-P02
+	HL7v2         policy.HL7v2Facts  // HC-P17
 	DefaultSchema string
 	Side          string
 }
@@ -887,6 +888,11 @@ func enrichAll(ctx context.Context, ex Executor, spec connector.ToolSpec, args j
 	if s, ok := m["fhir"]; ok {
 		if b, err := json.Marshal(s); err == nil && json.Unmarshal(b, &e.FHIR) != nil {
 			e.FHIR = policy.FHIRFacts{}
+		}
+	}
+	if s, ok := m["hl7v2"]; ok {
+		if b, err := json.Marshal(s); err == nil && json.Unmarshal(b, &e.HL7v2) != nil {
+			e.HL7v2 = policy.HL7v2Facts{}
 		}
 	}
 	return e

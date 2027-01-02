@@ -62,6 +62,7 @@ func newEnv() (*cel.Env, error) {
 			reflect.TypeFor[AnomalyFacts](), reflect.TypeFor[HTTPFacts](),
 			reflect.TypeFor[GitHubFacts](), reflect.TypeFor[SlackFacts](),
 			reflect.TypeFor[StripeFacts](), reflect.TypeFor[EmailFacts](), reflect.TypeFor[MailFacts](), reflect.TypeFor[FHIRFacts](),
+			reflect.TypeFor[HL7v2Facts](), reflect.TypeFor[HL7v2MSHFacts](), reflect.TypeFor[HL7v2PV1Facts](), reflect.TypeFor[HL7v2ORCFacts](),
 			ext.ParseStructTag("cel")),
 		cel.Variable("args", cel.MapType(cel.StringType, cel.DynType)),
 		cel.CrossTypeNumericComparisons(true),

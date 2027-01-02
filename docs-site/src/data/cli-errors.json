@@ -241,12 +241,22 @@
     "messages": null
   },
   {
+    "code": "feed_incomplete",
+    "exit": [
+      2
+    ],
+    "messages": [
+      "stream ended with incomplete or unclosed transactions."
+    ]
+  },
+  {
     "code": "feed_mismatch",
     "exit": [
       1
     ],
     "messages": [
-      "The feed doesn't match what the action reported."
+      "The feed doesn't match what the action reported.",
+      "one or more streamed transactions did not match what was reported."
     ]
   },
   {
@@ -266,7 +276,8 @@
     ],
     "messages": null,
     "next": [
-      "Pass Debezium's JSON output, one event per line (docs/WITNESS_DEBEZIUM.md)."
+      "Pass Debezium's JSON output, one event per line (docs/WITNESS_DEBEZIUM.md).",
+      "Pass an https:// endpoint permitted by egress rules (or set DEEDGLASS_ENV=dev for loopback tests)."
     ]
   },
   {
@@ -275,7 +286,8 @@
       2
     ],
     "messages": [
-      "The feed can't confirm what the action reported."
+      "The feed can't confirm what the action reported.",
+      "no streamed transaction verified the reported statement."
     ]
   },
   {
@@ -1225,6 +1237,16 @@
     ],
     "next": [
       "Set timestamps.tsa_urls (and optionally timestamps.scitt_url) in deedglass.yaml. docs/TIMESTAMPS.md has examples."
+    ]
+  },
+  {
+    "code": "tx_limit_exceeded",
+    "exit": [
+      2
+    ],
+    "messages": null,
+    "next": [
+      "Narrow the stream or commit open transactions before hitting buffer bounds."
     ]
   },
   {

@@ -367,7 +367,7 @@ var commands = []*Command{
 		Usage: "--connector <name> [--confirm <name>] [--json]", Flags: decoderDropFlags, Run: runDecoderDrop,
 		Detail: "Stops the decoder, drops the slot and seals decoder.slot_dropped. A new slot starts on the next sync: a new baseline,\nand actions in the gap are recorded as missing. Type the connector's name to confirm, or pass --confirm in scripts."},
 	{Path: p("witness", "debezium"), Group: Connectors, Summary: "Compare an action with a Debezium change feed",
-		Usage: "--events <file|-> --sql <statement> [--reported N] [--schema <db>] [--pk table=col] [--action act_…] [--tx <id>] [--json]",
+		Usage: "--events <file|-|url> --sql <statement> [--stream] [--reported N] [--schema <db>] [--pk table=col] [--action act_…] [--tx <id>] [--json]",
 		Flags: witnessDebeziumFlags, Run: runWitnessDebezium, Detail: witnessDebeziumHelp},
 	{Path: p("slack", "manifest"), Group: Connectors, Summary: "Print the Slack app manifest",
 		Usage: "--base-url <https://host> [--name Deedglass] [--json]", Flags: slackManifestFlags, Run: runSlackManifest,

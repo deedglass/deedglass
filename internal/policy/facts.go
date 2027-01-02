@@ -109,6 +109,40 @@ type MailFacts struct {
 	Enriched         bool   `json:"enriched" cel:"enriched"`
 }
 
+// HL7v2MSHFacts holds administrative MSH routing metadata only (HC-P17).
+type HL7v2MSHFacts struct {
+	Type         string `json:"type,omitempty" cel:"type"`                   // MSH-9.1 (e.g. ADT, ORM)
+	Trigger      string `json:"trigger,omitempty" cel:"trigger"`             // MSH-9.2 (e.g. A01, O01)
+	SendingApp   string `json:"sending_app,omitempty" cel:"sending_app"`     // MSH-3
+	SendingFac   string `json:"sending_fac,omitempty" cel:"sending_fac"`     // MSH-4
+	ReceivingApp string `json:"receiving_app,omitempty" cel:"receiving_app"` // MSH-5
+	ReceivingFac string `json:"receiving_fac,omitempty" cel:"receiving_fac"` // MSH-6
+	ControlID    string `json:"control_id,omitempty" cel:"control_id"`       // MSH-10
+}
+
+// HL7v2PV1Facts holds administrative patient-visit routing metadata only (no clinician free text).
+type HL7v2PV1Facts struct {
+	PatientClass string `json:"patient_class,omitempty" cel:"patient_class"` // PV1-2
+	Ward         string `json:"ward,omitempty" cel:"ward"`                   // PV1-3.1
+}
+
+// HL7v2ORCFacts holds administrative order-control routing metadata only.
+type HL7v2ORCFacts struct {
+	Control     string `json:"control,omitempty" cel:"control"`           // ORC-1
+	PlacerOrder string `json:"placer_order,omitempty" cel:"placer_order"` // ORC-2.1
+	FillerOrder string `json:"filler_order,omitempty" cel:"filler_order"` // ORC-3.1
+}
+
+// HL7v2Facts holds administrative ER7 routing headers only (HC-P17). Patient-identifying and
+// clinical segments (PID, NK1, AL1, NTE, OBX, DG1) never populate policy facts.
+type HL7v2Facts struct {
+	Enriched bool          `json:"enriched" cel:"enriched"`
+	MSH      HL7v2MSHFacts `json:"msh,omitzero" cel:"msh"`
+	PV1      HL7v2PV1Facts `json:"pv1,omitzero" cel:"pv1"`
+	ORC      HL7v2ORCFacts `json:"orc,omitzero" cel:"orc"`
+	Segments []string      `json:"segments,omitempty" cel:"segments"`
+}
+
 // FHIRFacts is the FHIR request the fhir connector will send (HC-P02, ADR-105 §4): request.fhir.
 // Codes are system|code pairs from the resource's code and category only, never free text.
 // Enriched is false when the arguments don't build a request; rules that allow on request.fhir
@@ -159,6 +193,8 @@ type RequestFacts struct {
 	Mail MailFacts `json:"mail,omitzero" cel:"mail"`
 	// FHIR is the fhir connector's facts (HC-P02); zero for every other tool.
 	FHIR FHIRFacts `json:"fhir,omitzero" cel:"fhir"`
+	// HL7v2 is the administrative ER7 routing metadata (HC-P17); zero for every other tool.
+	HL7v2 HL7v2Facts `json:"hl7v2,omitzero" cel:"hl7v2"`
 }
 
 // SQLFacts is what the S11 classifier reports about args.sql.
