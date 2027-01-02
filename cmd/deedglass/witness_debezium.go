@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -16,10 +17,12 @@ import (
 	"strings"
 
 	"github.com/deedglass/deedglass/internal/cli/ui"
+	"github.com/deedglass/deedglass/internal/connector/egress"
 	"github.com/deedglass/deedglass/internal/witness"
 	"github.com/deedglass/deedglass/internal/witness/feed"
 	"github.com/deedglass/deedglass/internal/witness/feed/debezium"
 	"github.com/deedglass/deedglass/internal/witness/l2"
+	"github.com/deedglass/deedglass/internal/witness/streamhttp"
 )
 
 // deedglass witness debezium (TY-05, ADR-114): one action's expected effect compared with what a
@@ -28,6 +31,7 @@ import (
 type witnessDebeziumOpts struct {
 	events, sql, sqlFile, schema, action, org, agent, sqlDigest, tx, ledgerTable string
 	reported                                                                     int64
+	stream                                                                       bool
 	pks, maxRows                                                                 headerEnvs
 }
 
@@ -47,7 +51,8 @@ What it does
   never compared. Turn on provide.transaction.metadata in the connector.
 
 Input
-  --events <file|->         the events (.jsonl, or .jsonl.gz); - reads stdin
+  --events <file|-|url>     the events (.jsonl, .jsonl.gz, stdin -, or http/https with --stream)
+  --stream                  emit per-transaction verdicts incrementally as each tx commits
   --sql <statement>         the statement the agent ran (or --sql-file <file>)
   --reported <n>            the row count the agent reported (-1: not reported)
   --schema <name>           the database unqualified table names belong to (MySQL: the database)
@@ -72,7 +77,8 @@ Learn more: https://docs.deedglass.com/reference/witness-debezium
 func witnessDebeziumFlags(fs *flag.FlagSet) {
 	o := &witnessDebeziumValues
 	*o = witnessDebeziumOpts{}
-	fs.StringVar(&o.events, "events", "", "the Debezium events: a JSON-lines file (.jsonl or .jsonl.gz), or - for stdin")
+	fs.StringVar(&o.events, "events", "", "the Debezium events: a JSON-lines file (.jsonl or .jsonl.gz), - for stdin, or http/https URL with --stream")
+	fs.BoolVar(&o.stream, "stream", false, "stream transactions incrementally as each commits instead of waiting for EOF")
 	fs.StringVar(&o.sql, "sql", "", "the statement the agent ran")
 	fs.StringVar(&o.sqlFile, "sql-file", "", "a file holding the statement the agent ran")
 	fs.Int64Var(&o.reported, "reported", -1, "the row count the agent reported (-1: not reported)")
@@ -87,7 +93,7 @@ func witnessDebeziumFlags(fs *flag.FlagSet) {
 	fs.Var(&o.maxRows, "max-rows", "table=n: the most rows one action may change in that table (repeatable)")
 }
 
-func runWitnessDebezium(_ context.Context, e *Env, args []string) error {
+func runWitnessDebezium(ctx context.Context, e *Env, args []string) error {
 	o := witnessDebeziumValues
 	if len(args) > 0 {
 		return usageErr(fmt.Errorf("unexpected argument %q", args[0]), "Run deedglass witness debezium --help.")
@@ -113,6 +119,9 @@ func runWitnessDebezium(_ context.Context, e *Env, args []string) error {
 	maxRows, err := parseMaxRows(o.maxRows)
 	if err != nil {
 		return err
+	}
+	if o.stream {
+		return runWitnessDebeziumStream(ctx, e, o, stmt, pk, maxRows)
 	}
 	r, closeFn, err := openEvents(e, o.events)
 	if err != nil {
@@ -196,6 +205,99 @@ func (c *capReader) Read(p []byte) (int, error) {
 }
 
 func (c *capReader) digest() string { return "sha256:" + hex.EncodeToString(c.h.Sum(nil)) }
+
+var debeziumStreamPolicy = func(e *Env) *egress.Policy {
+	if e != nil && e.Getenv != nil && strings.EqualFold(e.Getenv("DEEDGLASS_ENV"), "dev") {
+		return &egress.Policy{Env: egress.EnvDev, AllowPrivate: true}
+	}
+	return &egress.Policy{Env: egress.EnvProd}
+}
+
+func openStreamSource(ctx context.Context, e *Env, path string) (io.Reader, func(), error) {
+	if strings.HasPrefix(path, "http://") || strings.HasPrefix(path, "https://") {
+		rc, err := streamhttp.Open(ctx, debeziumStreamPolicy(e), path)
+		if err != nil {
+			return nil, nil, &ExitError{Code: ExitUsage, ErrCode: "feed_unreadable", Err: fmt.Errorf("couldn't open HTTP stream: %w", err),
+				Next: "Pass an https:// endpoint permitted by egress rules (or set DEEDGLASS_ENV=dev for loopback tests)."}
+		}
+		return rc, func() { _ = rc.Close() }, nil
+	}
+	return openEvents(e, path)
+}
+
+func runWitnessDebeziumStream(ctx context.Context, e *Env, o witnessDebeziumOpts, stmt string, pk map[string][]string, maxRows map[string]int64) error {
+	r, closeFn, err := openStreamSource(ctx, e, o.events)
+	if err != nil {
+		return err
+	}
+	defer closeFn()
+
+	var reported *int64
+	if o.reported >= 0 {
+		reported = &o.reported
+	}
+	var verifiedCnt, mismatchCnt, incompleteCnt, totalCnt int
+	err = debezium.StreamRead(ctx, r, debezium.Options{PK: pk, LedgerTable: o.ledgerTable}, feed.StreamOptions{}, func(src feed.Source, tx feed.Tx) error {
+		totalCnt++
+		out, evalErr := feed.EvaluateTx(feed.Input{
+			Source: src,
+			Tx:     o.tx,
+			Action: l2.Action{ID: o.action, Org: o.org, Agent: o.agent, SQLDigest: o.sqlDigest},
+			Derive: l2.DeriveInput{Tool: l2.ToolExecute, SQL: stmt, DefaultSchema: o.schema, Reported: reported},
+			Config: l2.Config{MaxRows: maxRows, DiffRows: l2.DefaultDiffRows, DiffColumns: l2.DefaultDiffColumns},
+		}, tx)
+		if evalErr != nil {
+			return evalErr
+		}
+		if tx.Incomplete != "" {
+			incompleteCnt++
+		}
+		switch out.Outcome.Decision.Verdict {
+		case witness.Verified:
+			verifiedCnt++
+		case witness.Mismatch:
+			mismatchCnt++
+		}
+		if e.Globals.JSON {
+			reasons := make([]string, 0, len(out.Outcome.Decision.Reasons))
+			for _, rs := range out.Outcome.Decision.Reasons {
+				reasons = append(reasons, string(rs.Code))
+			}
+			line := map[string]any{
+				"object":      "foreign_witness_tx",
+				"tx_id":       tx.ID,
+				"attribution": out.Attribution,
+				"verdict":     out.Outcome.Decision.Verdict,
+				"level":       out.Outcome.Decision.Level,
+				"complete":    tx.Incomplete == "",
+				"incomplete":  tx.Incomplete,
+				"reasons":     reasons,
+			}
+			enc, _ := json.Marshal(line)
+			fmt.Fprintln(e.Stdout, string(enc))
+		} else {
+			fmt.Fprintf(e.Stdout, "%s · tx %s · %s (%s)\n", out.Outcome.Decision.Verdict, tx.ID, out.Attribution, src.Label())
+		}
+		return nil
+	})
+	if err != nil {
+		if errors.Is(err, feed.ErrTxLimitExceeded) {
+			return &ExitError{Code: ExitUsage, ErrCode: "tx_limit_exceeded", Err: err,
+				Next: "Narrow the stream or commit open transactions before hitting buffer bounds."}
+		}
+		return &ExitError{Code: ExitUsage, ErrCode: "feed_unreadable", Err: fmt.Errorf("stream parse failed: %w", err),
+			Next: "Pass Debezium NDJSON events (docs/WITNESS_DEBEZIUM.md)."}
+	}
+	switch {
+	case mismatchCnt > 0:
+		return &ExitError{Code: ExitFailure, ErrCode: "feed_mismatch", Err: errors.New("one or more streamed transactions did not match what was reported"), printed: true}
+	case incompleteCnt > 0:
+		return &ExitError{Code: ExitUsage, ErrCode: "feed_incomplete", Err: errors.New("stream ended with incomplete or unclosed transactions"), printed: true}
+	case verifiedCnt == 0 || totalCnt == 0:
+		return &ExitError{Code: ExitUsage, ErrCode: "feed_unverifiable", Err: errors.New("no streamed transaction verified the reported statement"), printed: true}
+	}
+	return nil
+}
 
 func openEvents(e *Env, path string) (io.Reader, func(), error) {
 	if path == "-" {

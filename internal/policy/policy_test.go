@@ -287,7 +287,7 @@ func TestDeclaredFields(t *testing.T) {
 	want := []string{
 		"tool: name connector connector_type side_effect type op", // S16: type, op
 		"args: map(string, dyn)",
-		"request: mode bytes intent_signed digest http github slack stripe email mail fhir", // S16: http {method, path, host}; S29: github, slack; S40: mail; HC-P02: fhir
+		"request: mode bytes intent_signed digest http github slack stripe email mail fhir hl7v2", // S16: http {method, path, host}; S29: github, slack; S40: mail; HC-P02: fhir; HC-P17: hl7v2
 		"sql: present kind category kinds statements multi writes write_kinds has_where unbounded_write where_trivial has_returning cte_write select_into copy_program explain_analyze locks_rows tables tables_complete functions dangerous_functions write_functions unknown_functions ambiguous reasons bytes",
 		"agent: id name labels status",
 		"user: ref sub iss",
@@ -304,7 +304,8 @@ func TestDeclaredFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, expr := range []string{"tool.name", "sql.tables", "agent.labels", "time.now", "usage.budgets", "anomaly.active", "args.x"} {
+	for _, expr := range []string{"tool.name", "sql.tables", "agent.labels", "time.now", "usage.budgets", "anomaly.active", "args.x",
+		"request.hl7v2.msh.type", "request.hl7v2.msh.trigger", "request.hl7v2.msh.sending_app", "request.hl7v2.msh.receiving_app", "request.hl7v2.pv1.ward", "request.hl7v2.orc.control"} {
 		if _, iss := env.Compile(expr); iss.Err() != nil {
 			t.Errorf("%s: %v", expr, iss.Err())
 		}

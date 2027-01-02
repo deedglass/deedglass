@@ -1,0 +1,72 @@
+# healthcare-hl7v2 (HC-P17) · HL7 v2 ER7 administrative routing gate policy pack
+#
+# Decides HL7 v2 ADT / ORM routing strictly on administrative MSH, PV1, and ORC headers
+# (sending/receiving applications, message type/trigger, ward code, and order control)
+# while never inspecting clinical observations (OBX), diagnoses (DG1), or patient demographics (PID).
+deedglass: policy/v1
+name: healthcare-hl7v2
+description: PHI mode first. Routes HL7 v2 messages strictly by administrative MSH, PV1, and ORC headers, requiring review for ICU transfers and order cancellations.
+
+defaults:
+  decision: deny
+  reason: No rule in healthcare-hl7v2 allows this HL7 v2 message. Ask an admin to add a rule in Console › Policies.
+  verify: L0
+
+rules:
+  - id: phi-mode-first
+    description: Before HL7 v2 routing runs, PHI mode must be enabled on the org so PID/OBX payloads remain salted digests.
+    when: '!org.phi_mode'
+    decision: deny
+    reason: PHI mode is off. Turn PHI mode on before routing HL7 v2 traffic.
+
+  - id: hl7v2-needs-message
+    description: The HL7 v2 parser could not extract valid administrative routing headers from the call.
+    match: { connector_type: hl7v2 }
+    when: '!request.hl7v2.enriched'
+    decision: deny
+    reason: Invalid or unparsed HL7 v2 message; administrative MSH headers were missing.
+
+  - id: reject-unknown-sending-app
+    description: Block HL7 v2 interface engines outside the hospital's approved sending/receiving application pairs.
+    match: { connector_type: hl7v2 }
+    when: >-
+      !(request.hl7v2.msh.sending_app in ["MIRTH_ADT", "MIRTH_ORM", "RHAPSODY_GATE", "CLOVERLEAF_EHR"])
+      || !(request.hl7v2.msh.receiving_app in ["EPICSYS", "HIS_CORE", "LAB_LIS", "PHARM_SYS"])
+    decision: deny
+    reason: Unlisted HL7 v2 sending or receiving application identifier in MSH-3/MSH-5.
+
+  - id: order-cancel-needs-approval
+    description: HL7 v2 order cancellation control codes (ORC-1 CA or DC) wait for clinical operations approval.
+    match: { connector_type: hl7v2 }
+    when: request.hl7v2.msh.type == "ORM" && request.hl7v2.orc.control in ["CA", "DC"]
+    decision: require_approval
+    reason: HL7 v2 order cancellation or discontinuation requires coordinator approval in Console › Approvals.
+    approval: { approvers: [user:clinician-1@example.org], required: 1, expires_in: 2h }
+
+  - id: icu-ward-transfer-approval
+    description: Patient transfers targeting ICU administrative ward codes wait for bed-management approval.
+    match: { connector_type: hl7v2 }
+    when: >-
+      request.hl7v2.msh.type == "ADT" && request.hl7v2.msh.trigger in ["A01", "A02", "A08"]
+      && request.hl7v2.pv1.ward.startsWith("ICU")
+    decision: require_approval
+    reason: ICU ward movement messages require bed coordinator approval in Console › Approvals.
+    approval: { approvers: [user:clinician-1@example.org], required: 1, expires_in: 2h }
+
+  - id: allow-adt-ward-routing
+    description: Allow listed ADT patient movement events targeting standard inpatient or outpatient wards.
+    match: { connector_type: hl7v2 }
+    when: >-
+      request.hl7v2.msh.type == "ADT" && request.hl7v2.msh.trigger in ["A01", "A02", "A03", "A04", "A08"]
+      && request.hl7v2.pv1.ward != ""
+    decision: allow
+    verify: L0
+
+  - id: allow-orm-new-order-routing
+    description: Allow new ancillary order messages (ORC-1 NW) from approved interface engines.
+    match: { connector_type: hl7v2 }
+    when: >-
+      request.hl7v2.msh.type == "ORM" && request.hl7v2.msh.trigger == "O01"
+      && request.hl7v2.orc.control == "NW"
+    decision: allow
+    verify: L0

@@ -23,7 +23,6 @@ import (
 	"fmt"
 	"io"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -122,55 +121,8 @@ type builder struct {
 func Read(r io.Reader, o Options) (*Feed, error) {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 64<<10), MaxLine)
-	f := &Feed{}
-	byID := map[string]*builder{}
-	var order []string
+	st := newStreamState(o, 0, 0)
 	line := 0
-	add := func(ev *event) error {
-		switch {
-		case ev.Status == "BEGIN" || ev.Status == "END":
-			b := get(byID, &order, ev.ID)
-			if ev.Status == "BEGIN" {
-				b.begin = true
-			} else {
-				b.end = ev
-			}
-			return nil
-		case ev.DDL != nil, ev.Source == nil, ev.Op == "", ev.Op == "m":
-			f.Skipped++ // schema changes, heartbeats, logical messages
-			return nil
-		case ev.Op == "r" || snapshotting(ev.Source.Snapshot):
-			f.Skipped++ // a snapshot read is the table as it was, not a change
-			return nil
-		}
-		if f.Source.Method == "" {
-			f.Source = sourceOf(ev.Source.Connector)
-		}
-		id, ordered := txID(ev)
-		if id == "" {
-			// No transaction id at all: each event stands alone and is incomplete by definition.
-			id = "event:" + strconv.Itoa(line)
-		}
-		b := get(byID, &order, id)
-		if len(ev.key) > 0 {
-			b.keyCols[tableOf(ev.Source)] = sortedKeys(ev.key)
-		}
-		if !ordered {
-			b.noOrder = true
-		} else {
-			n := ev.Transaction.TotalOrder
-			if prev, dup := b.seen[n]; dup {
-				if !bytes.Equal(canonJSON(prev), canonJSON(ev.raw)) {
-					return fmt.Errorf("line %d: transaction %s has two different events at position %d", line, id, n)
-				}
-				return nil // the same event delivered again (at-least-once)
-			}
-			b.seen[n] = ev.raw
-		}
-		b.events = append(b.events, ev)
-		f.Events++
-		return nil
-	}
 	for sc.Scan() {
 		line++
 		text := bytes.TrimSpace(sc.Bytes())
@@ -182,7 +134,7 @@ func Read(r io.Reader, o Options) (*Feed, error) {
 			return nil, fmt.Errorf("line %d: %w", line, err)
 		}
 		for _, ev := range evs {
-			if err := add(ev); err != nil {
+			if _, _, err := st.addEvent(line, ev, false); err != nil {
 				return nil, err
 			}
 		}
@@ -193,28 +145,12 @@ func Read(r io.Reader, o Options) (*Feed, error) {
 		}
 		return nil, err
 	}
-	for _, id := range order {
-		b := byID[id]
-		if len(b.events) == 0 {
-			continue // BEGIN and END with no change the feed kept (another database, a snapshot)
-		}
-		tx, err := build(b, o, f.Source)
-		if err != nil {
-			return nil, err
-		}
-		f.Txs = append(f.Txs, tx)
+	txs, err := st.flushAll()
+	if err != nil {
+		return nil, err
 	}
-	return f, nil
-}
-
-func get(m map[string]*builder, order *[]string, id string) *builder {
-	b, ok := m[id]
-	if !ok {
-		b = &builder{id: id, seen: map[int][]byte{}, keyCols: map[string][]string{}}
-		m[id] = b
-		*order = append(*order, id)
-	}
-	return b
+	st.feed.Txs = txs
+	return st.feed, nil
 }
 
 func snapshotting(raw json.RawMessage) bool {

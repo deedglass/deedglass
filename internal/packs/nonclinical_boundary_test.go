@@ -50,6 +50,7 @@ func TestHealthcarePacksNonClinicalBoundary(t *testing.T) {
 
 	policyFiles := []string{
 		"healthcare-fhir/healthcare-fhir.yaml",
+		"healthcare-hl7v2/healthcare-hl7v2.yaml",
 		"india-health/india-health.yaml",
 		"us-prior-auth/us-prior-auth.yaml",
 	}

@@ -594,6 +594,21 @@ zero when it doesn't apply.
 | `request.fhir.consent_artefact_present` | bool | whether the create/update payload carried ABDM consent artefact metadata |
 | `request.fhir.consent_artefact_digest` | string | `sha256:...` digest of the ABDM consent artefact metadata (raw identifiers are never stored) |
 
+#### `request.hl7v2` (HC-P17)
+
+When routing HL7 v2 ER7 interface traffic, Deedglass scrubs patient demographics (`PID-2..39`), clinician names (`PV1-7/8/9/17`), free-text comments (`NTE`), allergies (`AL1`), and observation values (`OBX-5`) using per-org salted digests (`phi.DigestWithSalt`) before exposing strictly administrative headers to policy rules:
+
+| Fact | Type | Notes |
+|---|---|---|
+| `request.hl7v2.enriched` | bool | valid MSH headers parsed and PHI scrubbed |
+| `request.hl7v2.msh.type`, `msh.trigger` | string | `MSH-9.1` (`ADT`, `ORM`, …) and `MSH-9.2` (`A01`, `O01`, …) |
+| `request.hl7v2.msh.sending_app`, `msh.sending_fac` | string | `MSH-3` sending application and `MSH-4` sending facility |
+| `request.hl7v2.msh.receiving_app`, `msh.receiving_fac` | string | `MSH-5` receiving application and `MSH-6` receiving facility |
+| `request.hl7v2.msh.control_id` | string | `MSH-10` message control id |
+| `request.hl7v2.pv1.patient_class`, `pv1.ward` | string | `PV1-2` patient class (`I`, `O`, `E`) and `PV1-3.1` assigned ward code |
+| `request.hl7v2.orc.control`, `orc.placer_order`, `orc.filler_order` | string | `ORC-1` order control (`NW`, `CA`, …) and placer/filler order ids |
+| `request.hl7v2.segments` | list(string) | sorted structural 3-letter segment names |
+
 A budget's `measure` sees the same variables as `when`, `request` included (S30 confirmed it with
 the starter's `refunds-per-day`):
 

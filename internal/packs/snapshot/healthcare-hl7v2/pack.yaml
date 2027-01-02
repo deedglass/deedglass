@@ -1,0 +1,6 @@
+id: pck_01m4ppb8d5fkph9mevbjc6cv8p
+name: healthcare-hl7v2
+version: 1.0.0
+tier: free
+summary: PHI mode first. Routes HL7 v2 messages strictly by administrative MSH, PV1, and ORC headers, requiring review for ICU transfers and order cancellations.
+for: HL7 v2 ER7 interface engines (Mirth Connect, Rhapsody, Cloverleaf) with mandatory salted PID and OBX hashing

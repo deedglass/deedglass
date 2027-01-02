@@ -122,7 +122,7 @@ _deedglass() {
     'webhooks') subs='create list test delete'; flags='' ;;
     'webhooks create') subs=''; flags='--description --events --url' ;;
     'witness') subs='debezium'; flags='' ;;
-    'witness debezium') subs=''; flags='--action --agent --events --ledger-table --max-rows --org --pk --reported --schema --sql --sql-digest --sql-file --tx' ;;
+    'witness debezium') subs=''; flags='--action --agent --events --ledger-table --max-rows --org --pk --reported --schema --sql --sql-digest --sql-file --stream --tx' ;;
   esac
   case "$path $prev" in
     'export --format') COMPREPLY=($(compgen -W 'otel-genai ocsf prov-json fhir cef splunk-hec csv' -- "$cur")); return ;;

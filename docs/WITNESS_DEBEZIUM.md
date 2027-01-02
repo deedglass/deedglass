@@ -20,9 +20,9 @@ The record's method says the same: `debezium.mysql` (or `debezium.postgresql`, `
 and so on, from the event's `source.connector`). A "Proven" from a foreign feed rests on that feed:
 Deedglass reads what Debezium carried, not the database's own log.
 
-It is offline. It reads events from a file or stdin and connects to nothing. The Gate doesn't call
-it yet: there is no MySQL connector, so for now you run it beside an action, or over a feed you
-recorded.
+It reads events from a file, stdin, or an HTTP/Kafka-REST NDJSON stream (`--stream`). The Gate
+doesn't call it automatically on writes yet: for now you run it beside an action, over a feed you
+recorded, or incrementally via `--stream`.
 
 ## What it reads
 
@@ -49,7 +49,8 @@ deedglass witness debezium --events feed.jsonl --schema shop \
 
 | Flag | |
 |---|---|
-| `--events <file\|->` | the events; `-` reads stdin |
+| `--events <file\|-\|url>` | the events; `-` reads stdin; `http://` or `https://` with `--stream` |
+| `--stream` | stream completed transactions incrementally (`maxOpenTx = 1024`, `maxTxEvents = 50000`, `4 MiB` lines) instead of buffering to EOF |
 | `--sql`, `--sql-file` | the statement the agent ran |
 | `--reported <n>` | the row count the agent reported; leave it out when it reported none |
 | `--schema <name>` | where unqualified table names live (MySQL: the database) |
@@ -132,16 +133,27 @@ Debezium Server 3.3.1's HTTP sink sends each record's Connect headers and keeps 
 later request, so a receiver with a header limit starts answering 431 after a few dozen events;
 `application.properties` drops those headers with Kafka Connect's `DropHeaders` transform.
 
-### Kafka
+### Kafka and incremental streaming (`--stream`)
 
-There is no Kafka source yet. Reading a Kafka-compatible topic directly needs a Kafka client, a new
-dependency (and an ADR); it comes when a user's feed needs it. Until then, dump the topics to JSON
-lines and pipe them in, for example with kcat:
+There is no native binary Kafka consumer (CGO-free builds keep `librdkafka` out). Instead, stream
+Kafka Connect / Kafka-REST HTTP NDJSON endpoints or piped `kcat` output incrementally with
+`--stream`:
 
 ```sh
-kcat -C -b broker:9092 -t shop.shop.orders -t shop.shop.shipments -t shop.transaction -e -f '%s\n' \
-  | deedglass witness debezium --events - --schema shop --pk shop.orders=id …
+kcat -C -b broker:9092 -t shop.shop.orders -t shop.shop.shipments -t shop.transaction -f '%s\n' \
+  | deedglass witness debezium --stream --events - --schema shop --pk shop.orders=id --pk shop.shipments=order_id …
 ```
+
+Or pull from an HTTPS Kafka-REST / HTTP sink proxy routed through `internal/connector/egress`
+(HTTPS required outside `DEEDGLASS_ENV=dev`):
+
+```sh
+deedglass witness debezium --stream --events https://kafka-rest.internal.example.org/topics/orders …
+```
+
+Each committed transaction (`BEGIN` + ordered events + `END`) is verified and emitted immediately,
+freeing buffered events immediately after commit. Unclosed or partial transactions present at EOF
+are flagged `feed_incomplete` (`UNVERIFIABLE`).
 
 Keep every topic of the tables and the transaction topic in one stream, in commit order.
 

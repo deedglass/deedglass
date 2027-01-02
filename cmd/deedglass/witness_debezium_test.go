@@ -4,11 +4,15 @@ import (
 	"compress/gzip"
 	"encoding/json"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/deedglass/deedglass/internal/connector/egress"
 )
 
 // The recorded feeds of internal/witness/feed/debezium (make debezium-it RECORD=1).
@@ -109,5 +113,57 @@ func TestWitnessDebeziumGoldens(t *testing.T) {
 		"--sql", "UPDATE orders SET total_cents = 2000 WHERE id = 7"}, pk...)...)
 	if big.code != 2 || !strings.Contains(big.stderr, "larger than") {
 		t.Fatalf("over the cap: exit %d\n%s%s", big.code, big.stdout, big.stderr)
+	}
+}
+
+func TestWitnessDebeziumStreamCLI(t *testing.T) {
+	trigger := filepath.Join(debeziumFixtures, "mysql-trigger.jsonl.gz")
+	fh, err := os.Open(trigger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zr, err := gzip.NewReader(fh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := io.ReadAll(zr)
+	_ = zr.Close()
+	_ = fh.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pk := []string{"--schema", "shop", "--pk", "shop.orders=id", "--pk", "shop.shipments=order_id"}
+	r := cliIn(t, raw, map[string]string{"NO_COLOR": "1"}, false,
+		append([]string{"witness", "debezium", "--stream", "--json", "--events", "-", "--reported", "1",
+			"--sql", "UPDATE orders SET status = 'shipped' WHERE id = 42", "--action", "act_01k82m4v9q5n3d7f8g2h6j0kxp"}, pk...)...)
+	if r.code != 1 || !strings.Contains(r.stdout, `"object":"foreign_witness_tx"`) || !strings.Contains(r.stdout, `"unexpected_table"`) {
+		t.Fatalf("stream CLI mismatch test: code=%d out=%s err=%s", r.code, r.stdout, r.stderr)
+	}
+
+	// Hermetic HTTP Kafka-REST chunked NDJSON stream via connector/egress.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/x-ndjson")
+		_, _ = io.WriteString(w, `{"status":"BEGIN","id":"k-1"}`+"\n"+
+			`{"before":{"id":7,"total_cents":100},"after":{"id":7,"total_cents":2000},"source":{"connector":"mysql","db":"shop","table":"orders","ts_ms":1000,"file":"bin.1","pos":10,"row":0,"gtid":"k-1"},"op":"u","transaction":{"id":"k-1","total_order":1,"data_collection_order":1}}`+"\n"+
+			`{"status":"END","id":"k-1","event_count":1,"data_collections":[{"data_collection":"shop.orders","event_count":1}]}`+"\n")
+	}))
+	defer srv.Close()
+
+	// Prod policy rejects http:// loopback before dialing.
+	blocked := cliIn(t, nil, map[string]string{"NO_COLOR": "1"}, false,
+		append([]string{"witness", "debezium", "--stream", "--events", srv.URL + "/topics/orders", "--reported", "1",
+			"--sql", "UPDATE orders SET total_cents = 2000 WHERE id = 7"}, pk...)...)
+	if blocked.code != 2 {
+		t.Fatalf("expected prod egress block on http stream URL, got code=%d out=%s err=%s", blocked.code, blocked.stdout, blocked.stderr)
+	}
+
+	prev := debeziumStreamPolicy
+	debeziumStreamPolicy = func(*Env) *egress.Policy { return &egress.Policy{Env: egress.EnvDev, AllowPrivate: true} }
+	defer func() { debeziumStreamPolicy = prev }()
+	okRes := cliIn(t, nil, map[string]string{"NO_COLOR": "1"}, false,
+		append([]string{"witness", "debezium", "--stream", "--json", "--events", srv.URL + "/topics/orders", "--reported", "1",
+			"--sql", "UPDATE orders SET total_cents = 2000 WHERE id = 7"}, pk...)...)
+	if okRes.code != 0 || !strings.Contains(okRes.stdout, `"verdict":"VERIFIED"`) {
+		t.Fatalf("HTTP stream verify test: code=%d out=%s err=%s", okRes.code, okRes.stdout, okRes.stderr)
 	}
 }
