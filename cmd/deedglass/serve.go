@@ -48,6 +48,7 @@ import (
 	"github.com/deedglass/deedglass/internal/phimode"
 	"github.com/deedglass/deedglass/internal/policy"
 	"github.com/deedglass/deedglass/internal/policyapi"
+	"github.com/deedglass/deedglass/internal/ratelimit"
 	"github.com/deedglass/deedglass/internal/securitypackapi"
 	"github.com/deedglass/deedglass/internal/store"
 	"github.com/deedglass/deedglass/internal/store/learnstore"
@@ -244,7 +245,14 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 		return err
 	}
 
-	// 5. People: the mailer, its queue and sign-in (S07).
+	// 5. People: the mailer, its queue, distributed rate limiter and sign-in (S07, S13).
+	rlBackend, closeRL, err := buildRateLimiters(ctx, cfg, db, log)
+	if err != nil {
+		return err
+	}
+	if closeRL != nil {
+		defer closeRL()
+	}
 	led := newLedger(db, signer, cfg, log, ledger.WithOrgCrypto(oc))
 	queue, err := newMailQueue(e, cfg, log)
 	if err != nil {
@@ -252,7 +260,7 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 	}
 	queue.Start(context.WithoutCancel(ctx))
 	defer queue.Close()
-	people, err := newIdentity(cfg, db, led, queue, log)
+	people, err := newIdentity(cfg, db, led, queue, rlBackend, log)
 	if err != nil {
 		return err
 	}
@@ -357,9 +365,12 @@ func runServe(ctx context.Context, e *Env, args []string) error {
 	}
 
 	// 6. Mount and listen.
-	keys, err := newKeyAuth(cfg, db, log)
+	keys, err := newKeyAuth(cfg, db, rlBackend, log)
 	if err != nil {
 		return err
+	}
+	if pgRL, ok := rlBackend.(*ratelimit.PostgresBackend); ok {
+		pgRL.BindListener(keys.Listener())
 	}
 	var wkInvalidate lazyCallback
 	people.AttachKeys(keys)
@@ -906,13 +917,33 @@ func instanceName() string {
 	return fmt.Sprintf("%s-%d", h, os.Getpid())
 }
 
+func buildRateLimiters(ctx context.Context, cfg *config.Config, db *store.DB, log *slog.Logger) (httpx.LimiterBackend, func(), error) {
+	pepper, err := cfg.Pepper()
+	if err != nil {
+		return nil, nil, err
+	}
+	switch cfg.RateLimit.Store {
+	case "memory":
+		return httpx.MemoryBackend{}, nil, nil
+	case "redis":
+		pol := egressPolicy(ctx, cfg, log)
+		rb, err := ratelimit.NewRedisBackend(ratelimit.RedisOptions{URL: cfg.RedisURL.Reveal(), Egress: pol, Pepper: pepper})
+		if err != nil {
+			return nil, nil, err
+		}
+		return rb, rb.Close, nil
+	default:
+		return ratelimit.NewPostgresBackend(db, pepper, log), nil, nil
+	}
+}
+
 // newKeyAuth is the API-key authenticator and Stop guard (S08). serve runs its listener.
-func newKeyAuth(cfg *config.Config, db *store.DB, log *slog.Logger) (*identity.KeyAuth, error) {
+func newKeyAuth(cfg *config.Config, db *store.DB, rl httpx.LimiterBackend, log *slog.Logger) (*identity.KeyAuth, error) {
 	pepper, err := cfg.Pepper()
 	if err != nil {
 		return nil, err
 	}
-	return identity.NewKeyAuth(identity.KeyAuthOptions{DB: db, Pepper: pepper, Logger: log})
+	return identity.NewKeyAuth(identity.KeyAuthOptions{DB: db, Pepper: pepper, Logger: log, RateLimits: rl})
 }
 
 // routeListingIdentity is an identity.Service with no database, for route-table tests.
@@ -950,13 +981,13 @@ func newMailQueue(e *Env, cfg *config.Config, log *slog.Logger) (*mailer.Queue, 
 }
 
 // newIdentity is sign-in, sessions and members for serve.
-func newIdentity(cfg *config.Config, db *store.DB, led *ledger.Ledger, q identity.MailQueue, log *slog.Logger) (*identity.Service, error) {
+func newIdentity(cfg *config.Config, db *store.DB, led *ledger.Ledger, q identity.MailQueue, rl httpx.LimiterBackend, log *slog.Logger) (*identity.Service, error) {
 	pepper, err := cfg.Pepper()
 	if err != nil {
 		return nil, err
 	}
 	return identity.New(identity.Options{DB: db, Ledger: led, Mail: q, Pepper: pepper, BaseURL: cfg.BaseURL,
-		Signup: cfg.Signup, Prod: cfg.Env == config.Prod, Logger: log})
+		Signup: cfg.Signup, Prod: cfg.Env == config.Prod, Logger: log, RateLimits: rl})
 }
 
 func newOrgCrypto(db *store.DB, signer deed.Signer, cfg *config.Config, perOrg bool) (*orgcrypto.Manager, error) {
@@ -1067,6 +1098,11 @@ func pruneOnce(ctx context.Context, db *store.DB, log *slog.Logger) {
 		log.Warn("pruning sign-in tokens and sessions failed", "error", err.Error())
 	} else if n > 0 {
 		log.Info("pruned sign-in tokens and sessions", "deleted", n)
+	}
+	if n, err := db.PreAuth().PruneRateLimits(ctx, identityPruneBatch); err != nil {
+		log.Warn("pruning rate limit buckets failed", "error", err.Error())
+	} else if n > 0 {
+		log.Info("pruned rate limit buckets", "deleted", n)
 	}
 }
 

@@ -334,3 +334,17 @@ func TestOpenFilesAndObserveEdges(t *testing.T) {
 		t.Fatalf("observe active: got %+v", r)
 	}
 }
+
+func TestPoolerDetectionWarnings(t *testing.T) {
+	if msg, fix := checkPoolerProbe("postgres://deedglass_app:pw@db.hospital.internal:5432/deedglass?sslmode=require", "deedglass-doctor", "2s"); msg != "" || fix != "" {
+		t.Fatalf("direct postgres flagged unexpectedly: %q %q", msg, fix)
+	}
+	msg, fix := checkPoolerProbe("postgres://deedglass_app:pw@db.hospital.internal:5432/deedglass?sslmode=require", "", "0")
+	if !strings.Contains(msg, "transaction-mode pooler") || !strings.HasSuffix(fix, ".") {
+		t.Fatalf("dropped startup params not warned: msg=%q fix=%q", msg, fix)
+	}
+	msg2, fix2 := checkPoolerProbe("postgres://deedglass_app:pw@pgbouncer.hospital.internal:6432/deedglass?sslmode=require", "deedglass-doctor", "2s")
+	if !strings.Contains(msg2, "pooler endpoint") || !strings.Contains(fix2, "POSTGRES_DEPLOYMENT.md") {
+		t.Fatalf("pgbouncer port/host not warned: msg=%q fix=%q", msg2, fix2)
+	}
+}

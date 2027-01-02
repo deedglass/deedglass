@@ -11,6 +11,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -188,14 +189,43 @@ func checkDB(ctx context.Context, env *Env) Result {
 		return fail("can't connect: "+dbErr(err), "Start Postgres (deedglass init starts it in Docker), then run deedglass doctor again.")
 	}
 	defer c.Close(context.WithoutCancel(ctx))
-	var ver, role string
-	if err := c.QueryRow(ctx, "SELECT current_setting('server_version'), current_user").Scan(&ver, &role); err != nil {
+	var ver, role, appName, stmtTimeout string
+	if err := c.QueryRow(ctx, `SELECT current_setting('server_version'), current_user,
+	    COALESCE(current_setting('application_name', true), ''),
+	    COALESCE(current_setting('statement_timeout', true), '')`).Scan(&ver, &role, &appName, &stmtTimeout); err != nil {
 		return fail("the database didn't answer: "+dbErr(err), "Check the database's logs, then run deedglass doctor again.")
 	}
 	if i := strings.IndexByte(ver, ' '); i > 0 {
 		ver = ver[:i]
 	}
-	return ok(fmt.Sprintf("postgres %s · %d ms · role %s", ver, time.Since(t0).Milliseconds(), role))
+	detail := fmt.Sprintf("postgres %s · %d ms · role %s", ver, time.Since(t0).Milliseconds(), role)
+	if w, fix := checkPoolerProbe(env.DBURL, appName, stmtTimeout); w != "" {
+		return warn(detail+" · "+w, fix)
+	}
+	return ok(detail)
+}
+
+func checkPoolerProbe(dbURL, appName, stmtTimeout string) (string, string) {
+	if appName != "deedglass-doctor" || (stmtTimeout != "2s" && stmtTimeout != "2000ms") {
+		return "transaction-mode pooler detected (startup parameters dropped)",
+			"Point DEEDGLASS_DATABASE_URL directly at Postgres or switch your pooler to session mode; transaction pooling drops session timeouts and breaks LISTEN/NOTIFY (docs/POSTGRES_DEPLOYMENT.md)."
+	}
+	u, err := url.Parse(dbURL)
+	if err == nil {
+		host := strings.ToLower(u.Hostname())
+		port := u.Port()
+		q := strings.ToLower(u.RawQuery)
+		if port == "6432" || port == "6543" ||
+			strings.Contains(host, "pgbouncer") ||
+			strings.Contains(host, "-pooler.") ||
+			strings.Contains(host, ".pooler.") ||
+			strings.Contains(q, "pgbouncer") ||
+			strings.Contains(q, "pool_mode=transaction") {
+			return "connection pooler endpoint detected (verify session mode)",
+				"Verify the pooler runs in session mode or point DEEDGLASS_DATABASE_URL directly at Postgres; transaction mode breaks LISTEN/NOTIFY and session timeouts (docs/POSTGRES_DEPLOYMENT.md)."
+		}
+	}
+	return "", ""
 }
 
 func checkRole(ctx context.Context, env *Env) Result {

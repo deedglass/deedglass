@@ -893,7 +893,7 @@ func (l *Ledger) ListDeeds(ctx context.Context, org ids.OrgID, f DeedFilter, p P
 	}
 	if f.OwnAgent != "" {
 		conds = append(conds, "kind IN ('action', 'amendment')")
-		add("body->'agent'->>'id' = $?", f.OwnAgent)
+		add("agent_id = $?", f.OwnAgent)
 	}
 	if c != nil {
 		after, err := strconv.ParseInt(c.K, 10, 64)

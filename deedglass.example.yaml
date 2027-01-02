@@ -45,6 +45,9 @@
 # vault_addr: ""
 # vault_mount: transit
 
+# Auth and failed-key rate-limiter backend (S13, docs/CONFIG.md). Keep redis_url in the environment only.
+# ratelimit_store: postgres
+
 # debug, info, warn or error.
 # log_level: info
 

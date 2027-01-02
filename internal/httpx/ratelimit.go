@@ -1,11 +1,47 @@
 package httpx
 
 import (
+	"context"
 	"hash/maphash"
 	"math"
 	"sync"
 	"time"
 )
+
+// RateLimiter enforces per-key token-bucket limits. Allow spends a token when available; Check
+// reports whether a token is available without spending it. Non-nil errors indicate store failures,
+// which callers must handle by failing closed.
+type RateLimiter interface {
+	Allow(ctx context.Context, key string) (ok bool, retryAfter time.Duration, err error)
+	Check(ctx context.Context, key string) (ok bool, retryAfter time.Duration, err error)
+}
+
+// FailLimiter enforces escalating failure lockouts per key (used for invalid API keys and SCIM
+// tokens). Check reports whether key is currently unblocked; Fail records a failure and returns
+// whether key was already blocked prior to this attempt along with any active lockout duration.
+type FailLimiter interface {
+	Check(ctx context.Context, key string) (ok bool, retryAfter time.Duration, err error)
+	Fail(ctx context.Context, key string) (alreadyBlocked bool, retryAfter time.Duration, err error)
+}
+
+// LimiterBackend constructs rate-limit and backoff limiters for identity and auth paths.
+type LimiterBackend interface {
+	TokenBucket(name string, burst int, window time.Duration, now func() time.Time) RateLimiter
+	Backoff(name string, limit int, window, cleanReset, maxPenalty time.Duration, now func() time.Time) FailLimiter
+}
+
+// MemoryBackend creates in-process limiters (suitable for single-node local runs and tests).
+type MemoryBackend struct{}
+
+// TokenBucket returns an in-process RateLimiter backed by Limiter.
+func (MemoryBackend) TokenBucket(_ string, burst int, window time.Duration, now func() time.Time) RateLimiter {
+	return NewLimiter(burst, window, now).AsRateLimiter()
+}
+
+// Backoff returns an in-process FailLimiter with doubling lockout penalties.
+func (MemoryBackend) Backoff(_ string, limit int, window, cleanReset, maxPenalty time.Duration, now func() time.Time) FailLimiter {
+	return NewMemoryFailLimiter(limit, window, cleanReset, maxPenalty, now)
+}
 
 // Limiter is an in-process token-bucket rate limiter keyed by string (a client IP, a hashed email,
 // a key id). Each key may spend Burst tokens at once and earns them back at Burst per Window. It
@@ -117,4 +153,99 @@ func (l *Limiter) Len() int {
 // minutes.").
 func RetryMinutes(d time.Duration) int {
 	return max(1, int(math.Ceil(d.Minutes())))
+}
+
+// AsRateLimiter adapts Limiter to the context-aware RateLimiter interface.
+func (l *Limiter) AsRateLimiter() RateLimiter { return limiterAdapter{l} }
+
+type limiterAdapter struct{ *Limiter }
+
+func (a limiterAdapter) Allow(_ context.Context, key string) (bool, time.Duration, error) {
+	ok, wait := a.Limiter.Allow(key)
+	return ok, wait, nil
+}
+
+func (a limiterAdapter) Check(_ context.Context, key string) (bool, time.Duration, error) {
+	ok, wait := a.Limiter.Check(key)
+	return ok, wait, nil
+}
+
+// MemoryFailLimiter counts failures per key in memory and applies an escalating penalty once the
+// per-window limit is reached.
+type MemoryFailLimiter struct {
+	limit      int
+	window     time.Duration
+	cleanReset time.Duration
+	maxPenalty time.Duration
+	now        func() time.Time
+
+	mu        sync.Mutex
+	m         map[string]*failState
+	lastSweep time.Time
+}
+
+type failState struct {
+	windowStart time.Time
+	count       int
+	penalty     time.Duration
+	until       time.Time
+	lastFail    time.Time
+}
+
+// NewMemoryFailLimiter builds an in-process escalating FailLimiter.
+func NewMemoryFailLimiter(limit int, window, cleanReset, maxPenalty time.Duration, now func() time.Time) *MemoryFailLimiter {
+	if now == nil {
+		now = time.Now
+	}
+	return &MemoryFailLimiter{limit: limit, window: window, cleanReset: cleanReset, maxPenalty: maxPenalty, now: now, m: map[string]*failState{}}
+}
+
+// Check reports whether key is currently unblocked.
+func (f *MemoryFailLimiter) Check(_ context.Context, key string) (bool, time.Duration, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	st := f.m[key]
+	now := f.now()
+	if st == nil || !now.Before(st.until) {
+		return true, 0, nil
+	}
+	return false, st.until.Sub(now), nil
+}
+
+// Fail records a failed attempt for key and arms/doubles its lockout penalty when over limit.
+func (f *MemoryFailLimiter) Fail(_ context.Context, key string) (bool, time.Duration, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	now := f.now()
+	if now.Sub(f.lastSweep) > time.Minute {
+		for k, st := range f.m {
+			if now.Sub(st.lastFail) > f.cleanReset && !now.Before(st.until) {
+				delete(f.m, k)
+			}
+		}
+		f.lastSweep = now
+	}
+	st := f.m[key]
+	if st != nil && now.Before(st.until) {
+		return true, st.until.Sub(now), nil
+	}
+	if st == nil || now.Sub(st.lastFail) >= f.cleanReset {
+		st = &failState{windowStart: now}
+		f.m[key] = st
+	}
+	if now.Sub(st.windowStart) >= f.window {
+		st.windowStart, st.count = now, 0
+	}
+	st.count++
+	st.lastFail = now
+	if st.count >= f.limit {
+		if st.penalty == 0 {
+			st.penalty = time.Second
+		} else {
+			st.penalty = min(st.penalty*2, f.maxPenalty)
+		}
+		st.until = now.Add(st.penalty)
+		return false, st.penalty, nil
+	}
+	return false, 0, nil
 }

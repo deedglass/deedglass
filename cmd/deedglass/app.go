@@ -395,10 +395,11 @@ func appEnvFor(dir, server string, pgPort int) map[string]string {
 	ls := localstore.New(dir, nil)
 	st, _ := ls.ReadState()
 	env := map[string]string{
-		"DEEDGLASS_ENV":       "dev",
-		"DEEDGLASS_LISTEN":    strings.TrimPrefix(server, "http://"),
-		"DEEDGLASS_BASE_URL":  server,
-		"DEEDGLASS_LOG_LEVEL": "info",
+		"DEEDGLASS_ENV":             "dev",
+		"DEEDGLASS_LISTEN":          strings.TrimPrefix(server, "http://"),
+		"DEEDGLASS_BASE_URL":        server,
+		"DEEDGLASS_LOG_LEVEL":       "info",
+		"DEEDGLASS_RATELIMIT_STORE": "memory",
 		// Connections to a FHIR server or database on the clinic's own network (Connect).
 		"DEEDGLASS_ALLOW_PRIVATE_NETWORKS": "1",
 	}

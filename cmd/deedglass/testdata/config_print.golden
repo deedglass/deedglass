@@ -47,6 +47,8 @@ DEEDGLASS_OIDC_CLIENT_SECRET      —                                           
 DEEDGLASS_OIDC_REDIRECT_URI       —                                                            not set
 DEEDGLASS_OIDC_ROLE_MAPPING       —                                                            not set
 DEEDGLASS_OIDC_MOCK               false                                                        default
+DEEDGLASS_RATELIMIT_STORE         postgres                                                     default
+DEEDGLASS_REDIS_URL               —                                                            not set
 DEEDGLASS_API_KEY                 —                                                            not set
 DEEDGLASS_API_KEY_FILE            —                                                            not set
 DEEDGLASS_SERVER                  —                                                            not set

@@ -86,4 +86,13 @@ spec:
         - protocol: TCP
           port: 443
     {{- end }}
+    # 5. Optional distributed rate-limiter Redis CIDR (when ratelimit.store=redis).
+    {{- if .Values.networkPolicy.egress.redisCIDR }}
+    - to:
+        - ipBlock:
+            cidr: {{ .Values.networkPolicy.egress.redisCIDR | quote }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.networkPolicy.egress.redisPort | default 6379 }}
+    {{- end }}
 {{- end }}

@@ -253,36 +253,37 @@ func TestLRU(t *testing.T) {
 
 func TestFailLimiterDoubles(t *testing.T) {
 	now := time.Unix(1_000_000, 0)
-	f := newFailLimiter(func() time.Time { return now })
+	ctx := context.Background()
+	f := httpx.NewMemoryFailLimiter(FailuresPerIPMinute, time.Minute, cleanReset, maxPenalty, func() time.Time { return now })
 	for range 9 {
-		f.fail("ip")
+		_, _, _ = f.Fail(ctx, "ip")
 	}
-	if ok, _ := f.check("ip"); !ok {
+	if ok, _, _ := f.Check(ctx, "ip"); !ok {
 		t.Fatal("nine failures don't block")
 	}
-	f.fail("ip")
-	ok, wait := f.check("ip")
+	_, _, _ = f.Fail(ctx, "ip")
+	ok, wait, _ := f.Check(ctx, "ip")
 	if ok || wait != time.Second {
 		t.Fatalf("10th failure: %v %v", ok, wait)
 	}
 	now = now.Add(time.Second)
-	f.fail("ip")
-	if _, wait := f.check("ip"); wait != 2*time.Second {
+	_, _, _ = f.Fail(ctx, "ip")
+	if _, wait, _ := f.Check(ctx, "ip"); wait != 2*time.Second {
 		t.Fatalf("doubled: %v", wait)
 	}
 	for range 20 {
 		now = now.Add(time.Minute)
-		f.fail("ip")
+		_, _, _ = f.Fail(ctx, "ip")
 	}
-	if _, wait := f.check("ip"); wait > maxPenalty {
+	if _, wait, _ := f.Check(ctx, "ip"); wait > maxPenalty {
 		t.Fatalf("capped: %v", wait)
 	}
-	if ok, _ := f.check("other"); !ok {
+	if ok, _, _ := f.Check(ctx, "other"); !ok {
 		t.Fatal("another address is unaffected")
 	}
 	now = now.Add(maxPenalty + cleanReset + time.Second)
-	f.fail("ip") // after ten clean minutes the penalty starts over
-	if ok, _ := f.check("ip"); !ok {
+	_, _, _ = f.Fail(ctx, "ip") // after ten clean minutes the penalty starts over
+	if ok, _, _ := f.Check(ctx, "ip"); !ok {
 		t.Fatal("reset")
 	}
 }

@@ -43,15 +43,16 @@ type MailQueue interface {
 
 // Options configure a Service.
 type Options struct {
-	DB      *store.DB
-	Ledger  *ledger.Ledger // seals admin deeds
-	Mail    MailQueue      // nil: no email (prod without Resend; use deedglass org login-link)
-	Pepper  []byte         // DEEDGLASS_API_KEY_PEPPER, decoded: peppers code hashes and email-limit keys
-	BaseURL *url.URL       // links in emails and the one trusted origin
-	Signup  string         // "invite" (default) | "closed"
-	Prod    bool
-	Logger  *slog.Logger
-	Now     func() time.Time
+	DB         *store.DB
+	Ledger     *ledger.Ledger // seals admin deeds
+	Mail       MailQueue      // nil: no email (prod without Resend; use deedglass org login-link)
+	Pepper     []byte         // DEEDGLASS_API_KEY_PEPPER, decoded: peppers code hashes and email-limit keys
+	BaseURL    *url.URL       // links in emails and the one trusted origin
+	Signup     string         // "invite" (default) | "closed"
+	Prod       bool
+	Logger     *slog.Logger
+	Now        func() time.Time
+	RateLimits httpx.LimiterBackend // nil defaults to MemoryBackend
 }
 
 // Service is people: sign-in, sessions, orgs and members. It implements
@@ -70,10 +71,10 @@ type Service struct {
 	cookies cookieNames
 	cop     *http.CrossOriginProtection
 
-	loginIP    *httpx.Limiter
-	loginEmail *httpx.Limiter
-	failIP     *httpx.Limiter
-	scimFail   *failLimiter
+	loginIP    httpx.RateLimiter
+	loginEmail httpx.RateLimiter
+	failIP     httpx.RateLimiter
+	scimFail   httpx.FailLimiter
 	keys       *KeyAuth
 
 	// failNotify, when set (tests), fails deedglass_identity notifications: the change must roll
@@ -106,12 +107,16 @@ func New(o Options) (*Service, error) {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
+	rl := o.RateLimits
+	if rl == nil {
+		rl = httpx.MemoryBackend{}
+	}
 	s := &Service{db: o.DB, led: o.Ledger, mail: o.Mail, pepper: o.Pepper, base: o.BaseURL, signup: o.Signup,
 		prod: o.Prod, log: o.Logger, now: o.Now, cookies: cookieNamesFor(o.Prod, o.BaseURL),
-		loginIP:    httpx.NewLimiter(LoginPerIP, limitWindow, o.Now),
-		loginEmail: httpx.NewLimiter(LoginPerEmail, limitWindow, o.Now),
-		failIP:     httpx.NewLimiter(FailuresPerIP, limitWindow, o.Now),
-		scimFail:   newFailLimiter(o.Now),
+		loginIP:    rl.TokenBucket("login_ip", LoginPerIP, limitWindow, o.Now),
+		loginEmail: rl.TokenBucket("login_email", LoginPerEmail, limitWindow, o.Now),
+		failIP:     rl.TokenBucket("login_fail_ip", FailuresPerIP, limitWindow, o.Now),
+		scimFail:   rl.Backoff("scim_fail", FailuresPerIPMinute, time.Minute, cleanReset, maxPenalty, o.Now),
 	}
 	if o.DB != nil {
 		s.pre = o.DB.PreAuth()

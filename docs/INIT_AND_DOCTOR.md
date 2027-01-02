@@ -134,7 +134,8 @@ server refused the API key.
 Skipped where there is no `.deedglass/`.
 
 <a id="db-reachable"></a>
-**db.reachable** · Deedglass's own database answers: its version, the round trip and the role.
+**db.reachable** · Deedglass's own database answers: its version, the round trip, the role, and whether
+a transaction-mode connection pooler (such as PgBouncer) dropped startup session settings.
 
 <a id="db-role"></a>
 **db.role** · The runtime role isn't a superuser and doesn't bypass row-level security. A warning in
