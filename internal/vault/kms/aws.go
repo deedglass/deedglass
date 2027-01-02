@@ -25,14 +25,15 @@ const awsAADContextKey = "deedglass_aad"
 
 // AWSProvider implements vault.KeyStatusProvider over AWS KMS Encrypt/Decrypt using pure-stdlib SigV4.
 type AWSProvider struct {
-	keyID    string
-	kekID    string
-	region   string
-	endpoint string
-	client   *http.Client
-	timeout  time.Duration
-	static   AWSCredentials
-	now      func() time.Time
+	keyID       string
+	kekID       string
+	region      string
+	endpoint    string
+	stsEndpoint string
+	client      *http.Client
+	timeout     time.Duration
+	static      AWSCredentials
+	now         func() time.Time
 
 	stsMu    sync.Mutex
 	cached   AWSCredentials
@@ -60,14 +61,15 @@ func newAWS(cfg Config, client *http.Client, timeout time.Duration) (*AWSProvide
 		ep = "https://kms." + region + ".amazonaws.com"
 	}
 	return &AWSProvider{
-		keyID:    keyID,
-		kekID:    kekID,
-		region:   region,
-		endpoint: ep,
-		client:   client,
-		timeout:  timeout,
-		static:   cfg.AWSCredentials,
-		now:      func() time.Time { return time.Now().UTC() },
+		keyID:       keyID,
+		kekID:       kekID,
+		region:      region,
+		endpoint:    ep,
+		stsEndpoint: "https://sts." + region + ".amazonaws.com",
+		client:      client,
+		timeout:     timeout,
+		static:      cfg.AWSCredentials,
+		now:         func() time.Time { return time.Now().UTC() },
 	}, nil
 }
 
@@ -252,7 +254,7 @@ func (p *AWSProvider) webIdentityCredentials(ctx context.Context, tokFile, roleA
 		"RoleSessionName":  {"deedglass-kms"},
 		"WebIdentityToken": {strings.TrimSpace(string(tokBytes))},
 	}
-	stsURL := "https://sts." + p.region + ".amazonaws.com/"
+	stsURL := strings.TrimRight(p.stsEndpoint, "/") + "/"
 	status, raw, err := postBounded(ctx, p.client, p.timeout, ProviderAWS, stsURL, []byte(form.Encode()), func(r *http.Request) error {
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		return nil

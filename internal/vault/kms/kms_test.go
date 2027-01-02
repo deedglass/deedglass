@@ -13,6 +13,9 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -370,5 +373,160 @@ func TestConfigPrintAndDefaultTimeoutContract(t *testing.T) {
 	}
 	if strings.Contains(buf.String(), canaryVaultTok) {
 		t.Fatalf("DEEDGLASS_VAULT_TOKEN leaked in config.Print(): %s", buf.String())
+	}
+}
+
+func TestKMSFactoryEdgeCasesKeyMismatchAndWebIdentitySTS(t *testing.T) {
+	ctx := context.Background()
+	if kp, err := NewFromConfig(nil, nil); err != nil || kp != nil {
+		t.Fatalf("NewFromConfig(nil): %v %v", kp, err)
+	}
+	ring := testRing(t, 0x11)
+	localCfg, _, err := config.Load(config.LoadOptions{
+		Dir: t.TempDir(),
+		Env: map[string]string{
+			"DEEDGLASS_VAULT_KEY":      base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{0x11}, 32)),
+			"DEEDGLASS_API_KEY_PEPPER": base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{0x22}, 32)),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kp, err := NewFromConfig(localCfg, &egress.Policy{Env: egress.EnvDev}); err != nil || kp.ActiveID() != ring.ActiveID() {
+		t.Fatalf("NewFromConfig local: %v", err)
+	}
+
+	// Empty local New fails cleanly with ErrNoVault.
+	if _, err := New(Config{Provider: ProviderLocal}); !errors.Is(err, vault.ErrNoVault) {
+		t.Fatalf("New(local without ring) err=%v want ErrNoVault", err)
+	}
+	if _, err := New(Config{Provider: "gcp-unknown"}); err == nil {
+		t.Fatal("expected unknown provider error")
+	}
+	if _, err := New(Config{Provider: ProviderAWS, KeyID: strings.Repeat("k", 260), AWSRegion: "us-east-1"}); err == nil {
+		t.Fatal("expected kek_id length >256 error")
+	}
+	if _, err := New(Config{Provider: ProviderAWS, KeyID: "k\nbad", AWSRegion: "us-east-1"}); err == nil {
+		t.Fatal("expected kek_id control char error")
+	}
+	if _, err := New(Config{Provider: ProviderVault, KeyID: "k", AWSRegion: "us-east-1"}); err == nil {
+		t.Fatal("expected missing vault_addr error")
+	}
+	if _, err := New(Config{Provider: ProviderVault, KeyID: "k", VaultAddr: "https://vault.test"}); err == nil {
+		t.Fatal("expected missing vault_token error")
+	}
+
+	// Test AWS KeyId substitution attack rejection + IRSA WebIdentity STS credential exchange.
+	var returnWrongKey atomic.Bool
+	var seenSecTok atomic.Value
+	seenSecTok.Store("")
+
+	awsSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		if r.URL.Path == "/" && r.Header.Get("X-Amz-Target") == "" {
+			if !strings.Contains(string(raw), "AssumeRoleWithWebIdentity") {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			w.Header().Set("Content-Type", "application/xml")
+			_, _ = w.Write([]byte(`<AssumeRoleWithWebIdentityResponse><AssumeRoleWithWebIdentityResult><Credentials><AccessKeyId>` + canaryAWSKey + `</AccessKeyId><SecretAccessKey>` + canaryAWSSecret + `</SecretAccessKey><SessionToken>sts-tok-canary</SessionToken><Expiration>` + time.Now().Add(time.Hour).UTC().Format(time.RFC3339) + `</Expiration></Credentials></AssumeRoleWithWebIdentityResult></AssumeRoleWithWebIdentityResponse>`))
+			return
+		}
+		seenSecTok.Store(r.Header.Get("X-Amz-Security-Token"))
+		if !verifySigV4(t, r, raw, canaryAWSSecret, "us-east-1", "kms") {
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"__type":"AccessDeniedException","message":"bad auth"}`))
+			return
+		}
+		switch r.Header.Get("X-Amz-Target") {
+		case "TrentService.Encrypt":
+			_ = json.NewEncoder(w).Encode(map[string]string{
+				"KeyId":          "arn:aws:kms:us-east-1:111122223333:key/expected-id",
+				"CiphertextBlob": base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{0x77}, 96)),
+			})
+		case "TrentService.Decrypt":
+			kid := "arn:aws:kms:us-east-1:111122223333:key/expected-id"
+			if returnWrongKey.Load() {
+				kid = "arn:aws:kms:us-east-1:111122223333:key/attacker-key"
+			}
+			_ = json.NewEncoder(w).Encode(map[string]string{
+				"KeyId":     kid,
+				"Plaintext": base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{0x22}, 32)),
+			})
+		}
+	}))
+	defer func() { awsSrv.CloseClientConnections(); awsSrv.Close() }()
+
+	tokPath := filepath.Join(t.TempDir(), "web-id-token")
+	_ = os.WriteFile(tokPath, []byte("jwt-token"), 0o600)
+	t.Setenv("AWS_WEB_IDENTITY_TOKEN_FILE", tokPath)
+	t.Setenv("AWS_ROLE_ARN", "arn:aws:iam::111122223333:role/deedglass")
+	t.Setenv("AWS_ACCESS_KEY_ID", "")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "")
+
+	client := egress.Wrap(awsSrv.Client().Transport, egress.ClientOptions{Timeout: time.Second, Redirects: egress.RedirectNone})
+	awsCfg, _, err := config.Load(config.LoadOptions{
+		Dir: t.TempDir(),
+		Env: map[string]string{
+			"DEEDGLASS_KMS_PROVIDER":   "aws",
+			"DEEDGLASS_KMS_KEY_ID":     "arn:aws:kms:us-east-1:111122223333:key/expected-id",
+			"DEEDGLASS_AWS_REGION":     "us-east-1",
+			"DEEDGLASS_KMS_ENDPOINT":   awsSrv.URL,
+			"DEEDGLASS_API_KEY_PEPPER": base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{0x44}, 32)),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	kp, err := NewFromConfig(awsCfg, nil, WithHTTPClient(client), WithEgress(&egress.Policy{Env: egress.EnvDev}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	awsP := kp.(*AWSProvider)
+	awsP.stsEndpoint = awsSrv.URL
+
+	kid, blob, err := kp.Wrap(ctx, bytes.Repeat([]byte{0x22}, 32), []byte("aad-1"))
+	if err != nil || seenSecTok.Load().(string) != "sts-tok-canary" {
+		t.Fatalf("IRSA Wrap failed: err=%v sec=%v", err, seenSecTok.Load())
+	}
+	if !slices.Equal(awsP.KnownIDs(), []string{kid}) {
+		t.Fatalf("KnownIDs=%v", awsP.KnownIDs())
+	}
+	// Cached STS creds work without re-fetching STS; key substitution fails closed with vault.ErrIntegrity!
+	returnWrongKey.Store(true)
+	if _, err := kp.Unwrap(ctx, kid, blob, []byte("aad-1")); !errors.Is(err, vault.ErrIntegrity) {
+		t.Fatalf("KeyId mismatch err=%v want vault.ErrIntegrity", err)
+	}
+
+	// Verify MultiProvider KnownIDs / HasKEK / UnknownKEKError and Vault Namespace header.
+	var seenNS atomic.Value
+	seenNS.Store("")
+	vSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seenNS.Store(r.Header.Get("X-Vault-Namespace"))
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"errors":["permission denied"]}`))
+	}))
+	defer func() { vSrv.CloseClientConnections(); vSrv.Close() }()
+
+	vp, err := New(Config{
+		Provider:       ProviderVault,
+		KeyID:          "dg-ns-key",
+		VaultAddr:      vSrv.URL,
+		VaultMount:     "transit",
+		VaultToken:     canaryVaultTok,
+		VaultNamespace: "hospital-ns",
+	}, WithHTTPClient(egress.Wrap(vSrv.Client().Transport, egress.ClientOptions{Timeout: time.Second, Redirects: egress.RedirectNone})), WithFallbackRing(ring))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sp := vp.(vault.KeyStatusProvider)
+	if !sp.HasKEK(vp.ActiveID()) || !sp.HasKEK(ring.ActiveID()) || sp.HasKEK("kek:000000000000") || len(sp.KnownIDs()) != 2 {
+		t.Fatalf("MultiProvider status mismatch: known=%v", sp.KnownIDs())
+	}
+	if _, err := vp.Unwrap(ctx, "kek:000000000000", bytes.Repeat([]byte{1}, 60), []byte("aad")); err == nil {
+		t.Fatal("expected UnknownKEKError")
+	}
+	if _, _, err := vp.Wrap(ctx, bytes.Repeat([]byte{1}, 32), []byte("aad")); err == nil || seenNS.Load().(string) != "hospital-ns" {
+		t.Fatalf("expected 403 error & X-Vault-Namespace, got err=%v ns=%v", err, seenNS.Load())
 	}
 }

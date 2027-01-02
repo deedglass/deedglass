@@ -537,6 +537,9 @@ func TestExternalKEKVariableLengthAndScrubVaultToken(t *testing.T) {
 	if strings.Contains(scrubbed, "AKIA") || strings.Contains(scrubbed, "hvs.") {
 		t.Fatalf("canary survived Scrub: %s", scrubbed)
 	}
+	if !r.HasKEK(r.ActiveID()) || r.HasKEK("kek:000000000000") || len(r.KnownIDs()) != 1 {
+		t.Fatalf("Ring KeyStatusProvider mismatch: known=%v", r.KnownIDs())
+	}
 }
 
 func BenchmarkOpen(b *testing.B) {
