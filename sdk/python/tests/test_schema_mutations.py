@@ -136,7 +136,7 @@ def test_envelope_rules() -> None:
             verify_deed(canonicalize(e), KEYS)
         assert err.value.field == k
     e = copy.deepcopy(ACTION)
-    e["body"]["v"] = 2
+    e["body"]["v"] = 3
     with pytest.raises(VerifyError) as err:
         verify_deed(canonicalize(e), KEYS)
     assert err.value.code == "unsupported_version"

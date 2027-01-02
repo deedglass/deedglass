@@ -34,6 +34,24 @@ func BenchmarkVerifyEnvelope(b *testing.B) {
 	}
 }
 
+// BenchmarkVerifyEnvelopeDual: strict verify of one v2 dual-sealed (Ed25519 + ML-DSA-65) envelope.
+func BenchmarkVerifyEnvelopeDual(b *testing.B) {
+	c := deedtest.NewChainV2(1, deedtest.V2ChainOpts{
+		ChainOpts: deedtest.ChainOpts{Start: deedtest.QActivated},
+		SignersFor: func(int64) []deed.AlgSigner {
+			return []deed.AlgSigner{deedtest.TestKey("b").Signer, deedtest.KeyQ()}
+		},
+	})
+	raw := c.Lines[0]
+	ks := deedtest.KeySetV2()
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := deed.VerifyEnvelope(raw, ks, deed.VerifyOptions{Strict: true}); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 // BenchmarkSealerMemStore: the Sealer's own work around a store (no database).
 func BenchmarkSealerMemStore(b *testing.B) {
 	now := deedtest.T0.Add(time.Hour)

@@ -1,7 +1,6 @@
 package deed
 
 import (
-	"bytes"
 	"fmt"
 	"slices"
 	"time"
@@ -99,7 +98,7 @@ func VerifyEnvelope(raw []byte, ks *KeySet, opt VerifyOptions) (*Result, error) 
 	if detail := acceptPolicy(seals, ks, issued); detail != "" {
 		return nil, fail(CodeSealMissing, env.SealKeyID, detail)
 	}
-	canonical := bytes.Equal(raw, p.envJCS)
+	canonical := canonicalEnvelopeMatches(raw, env, p.bodyJCS)
 	if opt.Strict && !canonical {
 		return nil, fail(CodeNonCanonical, env.SealKeyID, "")
 	}

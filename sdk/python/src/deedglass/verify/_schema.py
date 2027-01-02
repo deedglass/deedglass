@@ -125,6 +125,8 @@ class Decoder:
 
 RE_DIGEST = re.compile(r"^sha256:[0-9a-f]{64}\Z")
 RE_SEAL = re.compile(r"^ed25519:[A-Za-z0-9_-]{86}\Z")
+RE_ALG = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,31}\Z")
+RE_GENERIC_SEAL = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}:[A-Za-z0-9_-]+\Z")
 RE_TIME = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z\Z", re.ASCII)
 RE_HEADER_REF = re.compile(r"^[A-Za-z0-9._~:@/+=-]{1,256}\Z")
 RE_METHOD = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}\Z")

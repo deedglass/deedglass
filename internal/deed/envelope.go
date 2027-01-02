@@ -1,6 +1,7 @@
 package deed
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 
@@ -65,7 +66,6 @@ func maxEnvelopeBytes(v int64) int {
 type parsed struct {
 	env     *Envelope
 	bodyJCS []byte
-	envJCS  []byte
 }
 
 // ParseEnvelope reads a deed envelope under the strict profile and the closed schema, in the
@@ -165,11 +165,129 @@ func parseEnvelope(raw []byte) (*parsed, *VerifyError) {
 		return nil, withRefs(verr, bodyTree)
 	}
 	p := &parsed{env: env, bodyJCS: c}
-	p.envJCS = canonicalEnvelope(env, c)
-	if limit := maxEnvelopeBytes(ver); len(p.envJCS) > limit {
+	if limit := maxEnvelopeBytes(ver); canonicalEnvelopeLen(env, len(c)) > limit {
 		return nil, withRefs(errMalformed(fmt.Sprintf("its canonical form is larger than %d KiB", limit>>10)), bodyTree)
 	}
 	return p, nil
+}
+
+// canonicalEnvelopeLen returns len(canonicalEnvelope(e, bodyJCS)) without allocating.
+func canonicalEnvelopeLen(e *Envelope, bodyLen int) int {
+	// `{"body":` (8) + `,"body_hash":"` (14) + `","id":"` (8) + `","object":"deed"` (17) = 47
+	n := 47 + bodyLen + len(e.BodyHash) + len(e.ID)
+	if e.Body.V == VersionV2 {
+		// `,"seals":[` (10) + `]}` (2) = 12
+		n += 12
+		for i, s := range e.Seals {
+			if i > 0 {
+				n++
+			}
+			// `{"alg":"` (8) + `","seal":"` (10) + `","seal_key_id":"` (17) + `"}` (2) = 37
+			n += 37 + len(s.Alg) + len(s.Seal) + len(s.SealKeyID)
+		}
+		return n
+	}
+	// `,"seal":"` (9) + `","seal_key_id":"` (17) + `"}` (2) = 28
+	return n + 28 + len(e.Seal) + len(e.SealKeyID)
+}
+
+func matchLit(b []byte, lit string) ([]byte, bool) {
+	if len(b) < len(lit) {
+		return nil, false
+	}
+	for i := 0; i < len(lit); i++ {
+		if b[i] != lit[i] {
+			return nil, false
+		}
+	}
+	return b[len(lit):], true
+}
+
+func matchStr(b []byte, s string) ([]byte, bool) {
+	if len(b) < len(s) || string(b[:len(s)]) != s {
+		return nil, false
+	}
+	return b[len(s):], true
+}
+
+func matchBytes(b, s []byte) ([]byte, bool) {
+	if len(b) < len(s) || !bytes.Equal(b[:len(s)], s) {
+		return nil, false
+	}
+	return b[len(s):], true
+}
+
+// canonicalEnvelopeMatches reports whether raw == canonicalEnvelope(e, bodyJCS) with 0 allocations.
+func canonicalEnvelopeMatches(raw []byte, e *Envelope, bodyJCS []byte) bool {
+	if len(raw) != canonicalEnvelopeLen(e, len(bodyJCS)) {
+		return false
+	}
+	b, ok := matchLit(raw, `{"body":`)
+	if !ok {
+		return false
+	}
+	if b, ok = matchBytes(b, bodyJCS); !ok {
+		return false
+	}
+	if b, ok = matchLit(b, `,"body_hash":"`); !ok {
+		return false
+	}
+	if b, ok = matchStr(b, e.BodyHash); !ok {
+		return false
+	}
+	if b, ok = matchLit(b, `","id":"`); !ok {
+		return false
+	}
+	if b, ok = matchStr(b, e.ID); !ok {
+		return false
+	}
+	if e.Body.V == VersionV2 {
+		if b, ok = matchLit(b, `","object":"deed","seals":[`); !ok {
+			return false
+		}
+		for i, s := range e.Seals {
+			if i > 0 {
+				if b, ok = matchLit(b, `,`); !ok {
+					return false
+				}
+			}
+			if b, ok = matchLit(b, `{"alg":"`); !ok {
+				return false
+			}
+			if b, ok = matchStr(b, s.Alg); !ok {
+				return false
+			}
+			if b, ok = matchLit(b, `","seal":"`); !ok {
+				return false
+			}
+			if b, ok = matchStr(b, s.Seal); !ok {
+				return false
+			}
+			if b, ok = matchLit(b, `","seal_key_id":"`); !ok {
+				return false
+			}
+			if b, ok = matchStr(b, s.SealKeyID); !ok {
+				return false
+			}
+			if b, ok = matchLit(b, `"}`); !ok {
+				return false
+			}
+		}
+		return len(b) == 2 && b[0] == ']' && b[1] == '}'
+	}
+	if b, ok = matchLit(b, `","object":"deed","seal":"`); !ok {
+		return false
+	}
+	if b, ok = matchStr(b, e.Seal); !ok {
+		return false
+	}
+	if b, ok = matchLit(b, `","seal_key_id":"`); !ok {
+		return false
+	}
+	if b, ok = matchStr(b, e.SealKeyID); !ok {
+		return false
+	}
+	return len(b) == 2 && b[0] == '"' && b[1] == '}'
 }
 
 // canonicalEnvelope assembles JCS(envelope) from JCS(body). Every other member is an ASCII string
@@ -178,7 +296,14 @@ func parseEnvelope(raw []byte) (*parsed, *VerifyError) {
 //
 // A v2 envelope orders body, body_hash, id, object, seals; each seal is alg, seal, seal_key_id.
 func canonicalEnvelope(e *Envelope, bodyJCS []byte) []byte {
-	b := make([]byte, 0, len(bodyJCS)+320)
+	need := len(bodyJCS) + 256
+	if e.Body.V == VersionV2 {
+		need = len(bodyJCS) + 128
+		for _, s := range e.Seals {
+			need += len(s.Alg) + len(s.Seal) + len(s.SealKeyID) + 36
+		}
+	}
+	b := make([]byte, 0, need)
 	b = append(b, `{"body":`...)
 	b = append(b, bodyJCS...)
 	b = append(b, `,"body_hash":"`...)

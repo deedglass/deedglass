@@ -32,7 +32,7 @@ type Limits struct {
 // DefaultLimits are the v1 limits (BUNDLE_FORMAT.md §2), with edition 2's timestamps.json (1 MiB).
 // verify --max-bytes changes Deeds.
 func DefaultLimits() Limits {
-	return Limits{README: 64 << 10, Keys: 1 << 20, Timestamps: 1 << 20, Deeds: 8 << 30, Manifest: 64 << 10, Seal: 4 << 10}
+	return Limits{README: 64 << 10, Keys: 1 << 20, Timestamps: 1 << 20, Deeds: 8 << 30, Manifest: 64 << 10, Seal: 16 << 10}
 }
 
 func (l Limits) of(name string) int64 {

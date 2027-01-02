@@ -68,6 +68,17 @@ type AlgSigner interface {
 	Sign(msg []byte) ([]byte, error)
 }
 
+// AsAlgSigner adapts an Ed25519 Signer to AlgSigner without losing existing AlgSigner methods.
+func AsAlgSigner(s Signer) AlgSigner {
+	if s == nil {
+		return nil
+	}
+	if a, ok := s.(AlgSigner); ok {
+		return a
+	}
+	return edAlgSigner{s}
+}
+
 // Thumbprint returns "sha256:" + hex(SHA-256(raw 32-byte public key)).
 func Thumbprint(pub ed25519.PublicKey) string { return Digest(pub) }
 

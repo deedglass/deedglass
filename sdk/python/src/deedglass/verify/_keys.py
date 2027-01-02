@@ -7,25 +7,24 @@ the whole set with ``seal_key_rejected``: a verifier never picks and chooses.
 from __future__ import annotations
 
 import hashlib
-import re
 from dataclasses import dataclass, field
 from typing import Any
 
+from . import _mldsa
 from ._b64 import decode_b64url
 from ._keys_gen import SMALL_ORDER_KEYS
-from ._schema import Decoder, as_obj, closed, is_id, parse_time
+from ._schema import RE_ALG, Decoder, as_obj, closed, is_id, parse_time
 from ._strict import StrictError, malformed_from, parse_strict_value
 from ._verror import VerifyError, key_rejected, malformed, schema_field
 
-# Deed v2 (ADR-109): every key names its algorithm. This verifier checks Ed25519 seals; a key of
-# another algorithm is kept (checked for what can be checked without the algorithm) and never used,
-# so a key set that also lists the issuer's ML-DSA-65 key still verifies its Ed25519 deeds.
+# Deed v2 (ADR-109): every key names its algorithm. This verifier checks Ed25519 and ML-DSA-65
+# seals; a key of an unknown algorithm is kept (for what can be checked without it) and never used.
 ALG_ED25519 = "Ed25519"
-# The algorithms the deed v2 spec registers: the key-set rule (DEED_SPEC.md §11.4) requires a seal of
-# each that is active at a deed's issued_at, even one this verifier can't check, so a v1 deed sealed
-# after the issuer added an ML-DSA-65 key is refused (seal_missing), never verified.
+ALG_MLDSA65 = "ML-DSA-65"
+# The algorithms implemented and spec-registered for DEED_SPEC.md §11.4 key-set checks.
+IMPLEMENTED_ALGS = (ALG_ED25519, ALG_MLDSA65)
 SPEC_ALGS = ("Ed25519", "ML-DSA-65")
-_RE_ALG = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,31}$")
+_RE_ALG = RE_ALG
 _MAX_UNKNOWN_KEY_BYTES = 8 << 10
 
 _KEY_FIELDS = (
@@ -162,6 +161,8 @@ def parse_key_set(data: bytes | str) -> KeySet:
         )
         if k.alg == ALG_ED25519:
             jkeys: tuple[str, ...] = ("kty", "crv", "x", "kid", "use")
+        elif k.alg == ALG_MLDSA65:
+            jkeys = ("kty", "alg", "pub", "kid", "use")
         else:
             jm = o.m.get("jwk")
             present = jm if isinstance(jm, dict) else {}
@@ -190,6 +191,7 @@ def _index(ks: KeySet, objects: list[str]) -> None:
             raise key_rejected(k.id, "unknown alg " + k.alg)
         raw = decode_b64url(k.public_key)
         j = k.jwk
+        verifier: Any = None
         if k.alg == ALG_ED25519:
             if raw is None or len(raw) != 32:
                 raise key_rejected(k.id, "public_key is not 32 bytes of base64url")
@@ -204,6 +206,18 @@ def _index(ks: KeySet, objects: list[str]) -> None:
                 or j.get("use") != "sig"
             ):
                 raise key_rejected(k.id, "jwk does not match the key")
+        elif k.alg == ALG_MLDSA65:
+            if raw is None or len(raw) != _mldsa.PK_BYTES:
+                raise key_rejected(k.id, f"public_key is not {_mldsa.PK_BYTES} bytes of base64url")
+            if (
+                j.get("kty") != "AKP"
+                or j.get("alg") != ALG_MLDSA65
+                or j.get("pub") != k.public_key
+                or j.get("kid") != k.id
+                or j.get("use") != "sig"
+            ):
+                raise key_rejected(k.id, "jwk does not match the key")
+            verifier = _mldsa.prepare_public_key(raw)
         else:
             if raw is None or len(raw) == 0 or len(raw) > _MAX_UNKNOWN_KEY_BYTES:
                 raise key_rejected(k.id, "public_key is not base64url")
@@ -230,7 +244,7 @@ def _index(ks: KeySet, objects: list[str]) -> None:
         )
         if not ok:
             raise key_rejected(k.id, f"status {k.status} does not match retired_at and revoked_at")
-        ks._by_id[k.id] = _Entry(k, raw, activated, retired, revoked)
+        ks._by_id[k.id] = _Entry(k, raw, activated, retired, revoked, verifier)
     ks.keys = sorted(ks.keys, key=lambda k: k.activated_at)
 
 
