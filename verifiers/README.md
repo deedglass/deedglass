@@ -22,11 +22,11 @@ checked by both, so a dual-sealed record gets the same answer as from `deedglass
 
 ```sh
 # Python (from verifiers/python, or with it on PYTHONPATH)
-python3 -m deedglass_verify bundle.tar.gz --keys keys.json
+python3 -m deedglass_verify bundle.tar.gz --keys keys.json [--timestamps timestamps.json] [--tsa-roots roots.pem]
 python3 -m deedglass_verify deeds.jsonl --keys keys.json --strict --json
 
 # JavaScript (Node)
-node verifiers/js/deedglass-verify.mjs bundle.tar.gz --keys keys.json
+node verifiers/js/deedglass-verify.mjs bundle.tar.gz --keys keys.json [--timestamps timestamps.json] [--tsa-roots roots.pem]
 ```
 
 ```js
@@ -51,11 +51,12 @@ order), the key set's safety rules (small-order and non-canonical Ed25519 keys r
 bundle, the reader rules, the manifest against the files and the records, and the manifest's seal.
 
 Not covered: the optional COSE_Sign1 encoding (spec §12), `--anchor`, `--all`, `--pin`, key URLs,
-directories of records, and **head timestamps** (TY-03, `spec/v2/BUNDLE_FORMAT.md` §9). A bundle that
-carries `timestamps.json` is read and the file is checked against the manifest like any other, with
-the warning `timestamps_not_checked`; its RFC 3161 tokens and transparency-service inclusion proofs
-are not checked, and heads are not compared with the chain (so a cut chain that only a timestamp
-shows passes here). Use `deedglass verify` for those.
+directories of records, and SCITT transparency-service COSE inclusion proofs (`--scitt-key`, which
+emit `service_not_pinned` when present). Both standalone verifiers DO check **RFC 3161 head timestamps**
+(`timestamps.json` inside bundles or passed via `--timestamps` alongside `--tsa-roots`) using pure
+stdlib/WebCrypto ASN.1 DER decoding, ESS signing-cert matching, `TimeStamping` EKU validation, and
+head-to-chain comparisons (`chain_tail_missing`, `timestamp_mismatch`). Use `deedglass verify` for
+SCITT COSE inclusion checks.
 
 ## How they are kept in agreement
 

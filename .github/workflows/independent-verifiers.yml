@@ -37,4 +37,6 @@ jobs:
       - name: build this tree's deedglass
         run: go build -o "$RUNNER_TEMP/deedglass" ./cmd/deedglass
       - name: three verifiers agree on every release bundle, its tampered copies and every vector
-        run: python3 verifiers/crosscheck.py "$RUNNER_TEMP/deedglass"
+        run: |
+          python3 verifiers/crosscheck.py "$RUNNER_TEMP/deedglass"
+          python3 verifiers/test_rfc3161.py

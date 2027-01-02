@@ -114,6 +114,9 @@ the inclusion proof are public signatures. No API key or credential is stored or
 
 ## Independent verifiers
 
-The Python and JavaScript verifiers in `verifiers/` accept a bundle that carries `timestamps.json`
-(its bytes are checked against the manifest) but don't check the tokens or the inclusion proof, and
-don't compare heads with the chain. Use `deedglass verify` for that.
+The Python and JavaScript verifiers in `verifiers/` check `timestamps.json` (both inside `.tar.gz`
+bundles and passed via `--timestamps`): they verify canonical DER RFC 3161 CMS tokens (`RSA` PKCS#1
+v1.5, `ECDSA`, and `Ed25519`), signed attributes, ESS signing-cert hashes, `TimeStamping` EKU,
+signer cert validity at `genTime`, optional `--tsa-roots` trust chains, and head-to-chain comparison
+(`chain_tail_missing`, `timestamp_mismatch`). Transparency-service (`scitt`) RFC 9942 COSE inclusion
+proofs require `deedglass verify --scitt-key`.

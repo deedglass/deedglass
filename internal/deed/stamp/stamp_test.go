@@ -3,8 +3,14 @@ package stamp_test
 import (
 	"bytes"
 	"context"
+	"crypto"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"math/big"
 	"os"
 	"strings"
 	"testing"
@@ -14,6 +20,7 @@ import (
 	"github.com/deedglass/deedglass/internal/deed/stamp"
 	"github.com/deedglass/deedglass/internal/deed/stamp/fetch"
 	"github.com/deedglass/deedglass/internal/deed/stamp/stamptest"
+	"github.com/veraison/go-cose"
 )
 
 func headOf(t *testing.T, c *deedtest.Chain, seq int) stamp.Head {
@@ -345,6 +352,136 @@ func TestOpenSSLTokens(t *testing.T) {
 			other := sha256.Sum256(append(head, ' '))
 			if _, err := stamp.VerifyToken(tok, other[:], roots); err == nil {
 				t.Fatal("a token was accepted for other data")
+			}
+		})
+	}
+}
+
+func TestRFC9942CanonicalVectors(t *testing.T) {
+	// Deterministic multi-node non-power-of-two trees (RFC 9162 / RFC 9942) verified offline
+	// with zero network calls across both ES256 and EdDSA COSE_Sign1 checkpoints.
+	const treeSize = 7
+	leaves := make([][]byte, treeSize)
+	stmts := make([][]byte, treeSize)
+	for i := 0; i < treeSize; i++ {
+		stmts[i] = []byte{0xd2, 0x84, 0x41, byte(i + 1), byte(i * 17)}
+		leaves[i] = stamp.LeafHash(stmts[i])
+	}
+	root := stamptest.TreeHead(leaves)
+
+	ecD := new(big.Int).SetBytes([]byte{
+		0x42, 0x11, 0x99, 0x33, 0x77, 0x55, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a,
+		0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x80, 0x90, 0xa0, 0xb0, 0xc0, 0xd0, 0xe0, 0xf0, 0x01,
+	})
+	curve := elliptic.P256()
+	ecPriv := &ecdsa.PrivateKey{PublicKey: ecdsa.PublicKey{Curve: curve}, D: ecD}
+	ecPriv.PublicKey.X, ecPriv.PublicKey.Y = curve.ScalarBaseMult(ecD.Bytes())
+	ecJWK, err := stamp.JWKOf(&ecPriv.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var edSeed [ed25519.SeedSize]byte
+	for i := range edSeed {
+		edSeed[i] = byte(i + 1)
+	}
+	edPriv := ed25519.NewKeyFromSeed(edSeed[:])
+	edJWK, err := stamp.JWKOf(edPriv.Public().(ed25519.PublicKey))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	signInclusion := func(t *testing.T, alg cose.Algorithm, key crypto.Signer, size, index uint64, path [][]byte, payload []byte) []byte {
+		t.Helper()
+		signer, err := cose.NewSigner(alg, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		msg := cose.NewSign1Message()
+		msg.Headers.Protected = cose.ProtectedHeader{cose.HeaderLabelAlgorithm: alg, int64(395): int64(1)}
+		msg.Headers.Unprotected = cose.UnprotectedHeader{
+			int64(396): map[any]any{int64(-1): [][]byte{stamp.EncodeInclusion(size, index, path)}},
+		}
+		msg.Payload = payload
+		if err := msg.Sign(rand.Reader, nil, signer); err != nil {
+			t.Fatal(err)
+		}
+		msg.Payload = nil
+		b, err := msg.MarshalCBOR()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+
+	signers := []struct {
+		name string
+		alg  cose.Algorithm
+		priv crypto.Signer
+		jwk  stamp.JWK
+		alt  stamp.JWK
+	}{
+		{"ES256", cose.AlgorithmES256, ecPriv, ecJWK, edJWK},
+		{"EdDSA", cose.AlgorithmEdDSA, edPriv, edJWK, ecJWK},
+	}
+
+	for _, sc := range signers {
+		t.Run(sc.name, func(t *testing.T) {
+			for _, leafIdx := range []uint64{0, 2, 4, 6} {
+				path := stamptest.Path(leafIdx, leaves)
+				if len(path) < 2 {
+					t.Fatalf("expected multi-step path for n=%d m=%d, got %d", treeSize, leafIdx, len(path))
+				}
+				valid := signInclusion(t, sc.alg, sc.priv, treeSize, leafIdx, path, root)
+				info, err := stamp.VerifyInclusion(valid, stmts[leafIdx], sc.jwk)
+				if err != nil {
+					t.Fatalf("valid multi-node vector (idx=%d) rejected: %v", leafIdx, err)
+				}
+				if info.TreeSize != treeSize || info.LeafIndex != leafIdx {
+					t.Fatalf("unexpected info %+v", info)
+				}
+
+				// 1. Tampered sibling hash must fail.
+				badSib := make([][]byte, len(path))
+				for i := range path {
+					badSib[i] = append([]byte(nil), path[i]...)
+				}
+				badSib[0][0] ^= 0xff
+				if _, err := stamp.VerifyInclusion(signInclusion(t, sc.alg, sc.priv, treeSize, leafIdx, badSib, root), stmts[leafIdx], sc.jwk); err == nil {
+					t.Fatalf("idx=%d accepted tampered sibling hash", leafIdx)
+				}
+
+				// 2. Swapped sibling order must fail.
+				swapped := make([][]byte, len(path))
+				copy(swapped, path)
+				swapped[0], swapped[1] = swapped[1], swapped[0]
+				if _, err := stamp.VerifyInclusion(signInclusion(t, sc.alg, sc.priv, treeSize, leafIdx, swapped, root), stmts[leafIdx], sc.jwk); err == nil {
+					t.Fatalf("idx=%d accepted swapped sibling order", leafIdx)
+				}
+
+				// 3. Wrong leaf statement must fail.
+				if _, err := stamp.VerifyInclusion(valid, stmts[(leafIdx+1)%treeSize], sc.jwk); err == nil {
+					t.Fatalf("idx=%d accepted wrong leaf statement", leafIdx)
+				}
+
+				// 4. leafIndex >= treeSize must fail.
+				if _, err := stamp.VerifyInclusion(signInclusion(t, sc.alg, sc.priv, treeSize, treeSize, path, root), stmts[leafIdx], sc.jwk); err == nil {
+					t.Fatalf("accepted leafIndex >= treeSize")
+				}
+
+				// 5. Path too short / too long must fail.
+				if _, err := stamp.VerifyInclusion(signInclusion(t, sc.alg, sc.priv, treeSize, leafIdx, path[:len(path)-1], root), stmts[leafIdx], sc.jwk); err == nil {
+					t.Fatalf("idx=%d accepted short inclusion path", leafIdx)
+				}
+				tooLong := append(append([][]byte(nil), path...), leaves[0])
+				if _, err := stamp.VerifyInclusion(signInclusion(t, sc.alg, sc.priv, treeSize, leafIdx, tooLong, root), stmts[leafIdx], sc.jwk); err == nil {
+					t.Fatalf("idx=%d accepted long inclusion path", leafIdx)
+				}
+
+				// 6. Algorithm / key confusion must fail.
+				if _, err := stamp.VerifyInclusion(valid, stmts[leafIdx], sc.alt); err == nil {
+					t.Fatalf("accepted mismatched service key algorithm")
+				}
 			}
 		})
 	}

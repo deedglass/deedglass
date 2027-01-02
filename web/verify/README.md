@@ -46,7 +46,9 @@ make web-verify-serve    # build to dist/ and serve http://127.0.0.1:5178
 - Integers from the strict parser are at most 2^53−1, so `String(n)` is exact.
 - Browsers disagree on edge-case Ed25519 inputs. Key safety and `s < L` are checked here before
   WebCrypto. A browser without WebCrypto Ed25519 gets the "use the CLI" state, never a verdict.
-- Bundles (`.tar.gz`) are CLI-only for now.
+- Bundles (`.tar.gz` / `.tgz`) are verified offline in-browser via streaming `DecompressionStream`
+  (`untarGzip` and `verifyBundle`), enforcing entry bounds, path safety, v1 Ed25519 and v2
+  dual-sealed (`Ed25519 + ML-DSA-65`) manifest seals, and post-quantum anti-downgrade rules.
 
 ## Tests
 

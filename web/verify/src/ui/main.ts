@@ -1,7 +1,7 @@
 // The verify page. Everything runs here: nothing pasted is sent or stored. The only network call is
 // the key fetch the person starts (fetchkeys.ts). Text goes into the page with textContent only.
 
-import { cannotDetermine, type Failure, manyLines, parseKeySet, type Report, SealKeySet, splitLines, splitTextLines, Verifier, VerifyError } from '../index.js';
+import { cannotDetermine, type Failure, manyLines, parseKeySet, type Report, SealKeySet, splitLines, splitTextLines, verifyBundle, Verifier, VerifyError } from '../index.js';
 import { ed25519Supported } from '../keys.js';
 import { SAMPLE_DEEDS, SAMPLE_KEYS } from '../sample.gen.js';
 import { decodeUTF8 } from '../strict.js';
@@ -24,7 +24,7 @@ const COPY = {
   badURL: 'Use an https URL (http only for localhost).',
   fetched: (host: string, n: number) => `Seal keys from ${host} · ${n} ${n === 1 ? 'key' : 'keys'} · pinned to this URL`,
   keysInvalid: 'The seal keys are not a valid key set.',
-  bundle: 'Bundles (.tar.gz) are checked by the CLI for now: deedglass verify bundle.tar.gz',
+  bundleChecking: (name: string) => `Checking bundle ${name}…`,
   copied: 'Report copied.',
   copyFailed: 'Copy did not work here. Select the text instead.',
   sample: 'Sample · test key',
@@ -60,7 +60,7 @@ if (!/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)) $<HTMLEl
 const mirror = new Mirror('The Deedglass mark');
 markEl.append(mirror.svg);
 
-let loadedFile: { name: string; bytes: Uint8Array } | null = null;
+let loadedFile: { name: string; bytes: Uint8Array; bundle?: File } | null = null;
 let fetchedKeys: { host: string; text: string } | null = null;
 let lastReport: Report | null = null;
 let running = false;
@@ -193,8 +193,19 @@ fetchBtn.addEventListener('click', async () => {
 
 async function takeFile(f: File): Promise<void> {
   if (/\.(tar\.gz|tgz)$/i.test(f.name)) {
-    resetResult();
-    say('cannot', '○', COPY.bundle);
+    loadedFile = { name: f.name, bytes: new Uint8Array(0), bundle: f };
+    sampleChip.hidden = true;
+    deedsEl.value = '';
+    clear(fileLine);
+    fileLine.append(text('span', `${f.name} · ${fmt(f.size)} bytes · bundle loaded`), document.createTextNode(' '));
+    const remove = text('button', 'Clear', 'link') as HTMLButtonElement;
+    remove.type = 'button';
+    remove.addEventListener('click', () => {
+      useText();
+      deedsEl.focus();
+    });
+    fileLine.append(remove);
+    fileLine.hidden = false;
     return;
   }
   const bytes = new Uint8Array(await f.arrayBuffer());
@@ -289,6 +300,21 @@ async function run(): Promise<void> {
       }
     }
     const pinned = fetchedKeys !== null && fetchedKeys.text.trim() === keyText;
+    if (loadedFile?.bundle) {
+      say('checking', '◐', COPY.bundleChecking(loadedFile.name));
+      progressEl.hidden = true;
+      const rep = await verifyBundle(loadedFile.bundle.stream(), {
+        keys,
+        keysPinned: pinned,
+        keySource: pinned ? `https://${fetchedKeys!.host}` : keys ? 'pasted' : 'bundle',
+        input: loadedFile.name,
+        onProgress: (n) => {
+          headlineEl.lastChild!.textContent = COPY.checking(fmt(n));
+        },
+      });
+      show(rep, rep.chain.status !== 'not_checked', rep.keys_pinned);
+      return;
+    }
     const v = new Verifier(keys, {
       keysPinned: pinned,
       keySource: pinned ? `https://${fetchedKeys!.host}` : 'pasted',
@@ -352,14 +378,17 @@ function show(rep: Report, chain: boolean, pinned: boolean): void {
     parts.push(`${rep.seal_keys.length} ${rep.seal_keys.length === 1 ? 'seal key' : 'seal keys'}`);
     if (chain && rep.from && rep.to) parts.push(`${rep.from.slice(0, 10)} → ${rep.to.slice(0, 10)}`);
     say('valid', '✓', parts);
-    if (!pinned) note(COPY.pastedKeys, COPY.pastedKeysNext);
+    if (!pinned && !rep.bundle) note(COPY.pastedKeys, COPY.pastedKeysNext);
     for (const w of rep.warnings) {
-      if (w.code === 'test_keys') {
+      if (w.code === 'test_keys' || w.code === 'keys_not_pinned' || w.code === 'manifest_unsealed') {
         const p = text('p', '', 'note');
         p.append(text('span', '○', 'sym'), document.createTextNode(w.message));
         noteEl.append(p);
         noteEl.hidden = false;
       }
+    }
+    if (rep.bundle) {
+      row('bundle', `manifest ${rep.bundle.manifest} · seal ${rep.bundle.manifest_seal} · ${rep.bundle.files} files`);
     }
     if (rep.org) row('org', rep.org);
     if (rep.first_seq !== null && rep.last_seq !== null) {
