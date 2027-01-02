@@ -431,3 +431,108 @@ func TestSealDualOnPostgres(t *testing.T) {
 		t.Fatalf("second: %v %+v %+v", err, row2, retired2)
 	}
 }
+
+func TestRevokeGlobalSealKey(t *testing.T) {
+	se := newSealEnv(t, 1, 4)
+	org := se.orgs[0]
+
+	// Unknown key returns ErrNotFound.
+	if _, err := se.e.DB.RevokeGlobalSealKey(ctx, ids.New[ids.SealKeyKind]().String(), nil, "lost", false); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("unknown key: %v", err)
+	}
+	// Sole active Ed25519 key is blocked unless allowNoActive is true.
+	if _, err := se.e.DB.RevokeGlobalSealKey(ctx, se.signer.KeyID(), nil, "compromised", false); !errors.Is(err, store.ErrSoleActiveSealKey) {
+		t.Fatalf("sole active blocked: %v", err)
+	}
+
+	// Rotate to a replacement key, then revoke the first key with an effective compromise timestamp.
+	next, err := deed.NewFileSigner(ids.New[ids.SealKeyKind]().String(), randomSeed(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := se.e.DB.RotateSealKey(ctx, next.KeyID(), next.PublicKey(), 5*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	eff := time.Now().UTC().Add(-2 * time.Minute).Truncate(time.Millisecond)
+	res, err := se.e.DB.RevokeGlobalSealKey(ctx, se.signer.KeyID(), &eff, "leaked laptop", false)
+	if err != nil || res.AlreadyRevoked || res.Row.Status != deed.KeyRevoked || res.Row.RevokedAt == nil || !res.Row.RevokedAt.Equal(eff) {
+		t.Fatalf("revoke with effective: %+v %v", res, err)
+	}
+	if res.Row.RetiredAt == nil {
+		t.Fatalf("retired_at cleared on revoke: %+v", res.Row)
+	}
+	// Sealer must refuse sealing with the revoked key.
+	if _, err := se.seal(org); !errors.Is(err, deed.ErrSealKeyRetired) {
+		t.Fatalf("seal with revoked key: %v", err)
+	}
+	// Double-revoke preserves earliest revoked_at and returns AlreadyRevoked without mutating DB.
+	later := eff.Add(time.Minute)
+	res2, err := se.e.DB.RevokeGlobalSealKey(ctx, se.signer.KeyID(), &later, "second attempt", false)
+	if err != nil || !res2.AlreadyRevoked || res2.Row.RevokedAt == nil || !res2.Row.RevokedAt.Equal(eff) {
+		t.Fatalf("double revoke: %+v %v", res2, err)
+	}
+	// Explicit allowNoActive=true can revoke the remaining sole active key.
+	res3, err := se.e.DB.RevokeGlobalSealKey(ctx, next.KeyID(), nil, "emergency purge", true)
+	if err != nil || res3.AlreadyRevoked || res3.Row.Status != deed.KeyRevoked || res3.Row.RevokedAt == nil {
+		t.Fatalf("allow-no-active-key revoke: %+v %v", res3, err)
+	}
+}
+
+func TestRevokeOrgSealKeyIsolationAndDoubleRevoke(t *testing.T) {
+	se := newSealEnv(t, 2, 4)
+	orgA, orgB := se.orgs[0], se.orgs[1]
+
+	kA1 := ids.New[ids.SealKeyKind]().String()
+	kA2 := ids.New[ids.SealKeyKind]().String()
+	kB1 := ids.New[ids.SealKeyKind]().String()
+	sA1, _ := deed.NewFileSigner(kA1, randomSeed(t))
+	sA2, _ := deed.NewFileSigner(kA2, randomSeed(t))
+	sB1, _ := deed.NewFileSigner(kB1, randomSeed(t))
+	wrapped := make([]byte, 60)
+
+	if err := se.e.DB.OrgTx(ctx, orgA, func(ctx context.Context, tx pgx.Tx) error {
+		if _, err := store.InsertOrgSealKey(ctx, tx, orgA, kA1, deed.AlgEd25519, sA1.PublicKey(), wrapped, "local-v1", 1); err != nil {
+			return err
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := se.e.DB.OrgTx(ctx, orgB, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := store.InsertOrgSealKey(ctx, tx, orgB, kB1, deed.AlgEd25519, sB1.PublicKey(), wrapped, "local-v1", 1)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := se.e.DB.OrgTx(ctx, orgA, func(ctx context.Context, tx pgx.Tx) error {
+		// Cross-org isolation: orgA cannot revoke orgB's key or the global deployment key.
+		if _, err := store.RevokeOrgSealKey(ctx, tx, orgA, kB1, nil, "cross org", false); !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("cross-org key: %v", err)
+		}
+		if _, err := store.RevokeOrgSealKey(ctx, tx, orgA, se.signer.KeyID(), nil, "global", false); !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("global key from org scope: %v", err)
+		}
+		// Sole active guard in org scope.
+		if _, err := store.RevokeOrgSealKey(ctx, tx, orgA, kA1, nil, "sole", false); !errors.Is(err, store.ErrSoleActiveSealKey) {
+			t.Fatalf("org sole active: %v", err)
+		}
+		// Rotate to kA2 then revoke kA1.
+		if _, _, err := store.RotateOrgSealKey(ctx, tx, orgA, kA2, deed.AlgEd25519, sA2.PublicKey(), wrapped, "local-v1", 1, 5*time.Minute); err != nil {
+			return err
+		}
+		eff := time.Now().UTC().Add(-time.Minute).Truncate(time.Millisecond)
+		res, err := store.RevokeOrgSealKey(ctx, tx, orgA, kA1, &eff, "incident", false)
+		if err != nil || res.AlreadyRevoked || res.Row.RevokedAt == nil || !res.Row.RevokedAt.Equal(eff) {
+			return fmt.Errorf("org revoke: %+v %w", res, err)
+		}
+		later := eff.Add(30 * time.Second)
+		res2, err := store.RevokeOrgSealKey(ctx, tx, orgA, kA1, &later, "repeat", false)
+		if err != nil || !res2.AlreadyRevoked || !res2.Row.RevokedAt.Equal(eff) {
+			return fmt.Errorf("org double revoke: %+v %w", res2, err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -120,13 +120,12 @@ sk_01j9x0c3e5g7j9m1p3r5t7v9x1  retired   2026-10-01 18:40 UTC  2026-10-02 09:22 
 `keys list --server` reads the public `keys.json` (no credentials) and checks every key the way a
 verifier does; it refuses a set that contains an unsafe key.
 
-## Revocation (planned)
+## Revocation
 
-`deedglass keys revoke` is planned (S04 stretch). The verifier side is in place: a key with
-`revoked_at` set fails every deed it sealed, whatever their `issued_at`, because someone holding a
-stolen key can write any `issued_at`. Until the command ships, revoke a key by setting
-`status = 'revoked'`, `revoked_at` and `revocation_reason` on its `deedglass.seal_keys` row as the
-runtime role, then rotate.
+`deedglass keys revoke --kid <sk_…> --reason "…" [--org <org>] [--effective <rfc3339>] [--allow-no-active-key] [--json]`
+marks a key revoked (`status = 'revoked'`, `revoked_at`, `revocation_reason`), broadcasts `NOTIFY deedglass_sealkeys` so running servers clear key caches within 2 seconds, and seals `seal_key.revoked` when revoking an org-scoped key with an active surviving key.
+
+The verifier side rejects every deed sealed by a revoked key with `seal_key_revoked`, whatever its `issued_at`, because someone holding a stolen key can write any `issued_at`. Rotate first (or pass `--allow-no-active-key` in an emergency), then revoke.
 
 ## Backups
 
@@ -151,7 +150,6 @@ runtime role, then rotate.
 ## What this doesn't do
 
 - It doesn't protect a seed on a compromised host: whoever can read the file can seal deeds.
-- It doesn't revoke keys from the CLI yet.
-- It doesn't push new keys to verifiers: they fetch `keys.json`, which updates within 60 seconds.
+- It doesn't push new keys to offline verifiers: they fetch `keys.json` (the server invalidates its cache on `NOTIFY deedglass_sealkeys`; clients may cache up to `300` seconds).
 - Without `seal.per_org_keys: true` or `deedglass keys gen --org`, deployment-wide seal keys are
   shared across orgs; enable per-org seal keys with `DEEDGLASS_VAULT_KEY` for multi-tenant key isolation.

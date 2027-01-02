@@ -102,6 +102,18 @@ func TestLists(t *testing.T) {
 	if _, err := ParseListParams(httptest.NewRequest("GET", "/v1/x?cursor=nope", nil)); AsError(err) == nil {
 		t.Fatal("bad cursor param accepted")
 	}
+	for q, want := range map[string]int{"": 100, "?limit=1": 1, "?limit=200": 200} {
+		p, err := ParseListParamsMax(httptest.NewRequest("GET", "/v1/x"+q, nil), 100, 200)
+		if err != nil || p.Limit != want {
+			t.Errorf("max200 %q: %v %d", q, err, p.Limit)
+		}
+	}
+	for _, q := range []string{"?limit=0", "?limit=201", "?limit=x"} {
+		_, err := ParseListParamsMax(httptest.NewRequest("GET", "/v1/x"+q, nil), 100, 200)
+		if e := AsError(err); e == nil || e.Param != "limit" || e.Message != "`limit` must be between 1 and 200." {
+			t.Errorf("max200 %q: %v", q, err)
+		}
+	}
 }
 
 func TestDecodePositions(t *testing.T) {

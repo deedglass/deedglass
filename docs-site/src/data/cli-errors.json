@@ -1055,6 +1055,16 @@
     ]
   },
   {
+    "code": "seal_key_revoke_failed",
+    "exit": [
+      1
+    ],
+    "messages": null,
+    "next": [
+      "Nothing changed. Check the database connection and run deedglass keys revoke again."
+    ]
+  },
+  {
     "code": "seal_key_rotation_failed",
     "exit": [
       1
@@ -1132,6 +1142,16 @@
       1
     ],
     "messages": null
+  },
+  {
+    "code": "sole_active_seal_key",
+    "exit": [
+      1
+    ],
+    "messages": null,
+    "next": [
+      "Generate or rotate to a replacement seal key first, or pass --allow-no-active-key."
+    ]
   },
   {
     "code": "source_missing",

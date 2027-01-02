@@ -913,3 +913,100 @@ func TestSystemAgent(t *testing.T) {
 		t.Fatalf("Stop all counted %d agents, want 1 (console is skipped): %s", st.AgentsAffected, r.body)
 	}
 }
+
+func TestAgentAndAdminKeyCursorPagination155(t *testing.T) {
+	w := newWorld(t)
+	f := newFleet(t, w, "Acme", "priya@acme.test")
+	a := f.agent(t, "bulk-bot")
+	otherOrg := newFleet(t, w, "Globex", "ceo@globex.test")
+	otherAgent := otherOrg.agent(t, "globex-bot")
+
+	const total = 155
+	hash := make([]byte, 32)
+	if err := w.e.DB.OrgTx(ctx, f.org.Org.ID, func(ctx context.Context, tx pgx.Tx) error {
+		for i := range total {
+			idA := ids.New[ids.APIKeyKind]()
+			if _, err := tx.Exec(ctx, `INSERT INTO deedglass.api_keys (id, org_id, agent_id, name, mode, prefix, secret_hash, scopes, revoked_at)
+			    VALUES ($1, $2, $3, $4, 'test', $5, $6, ARRAY['actions:read']::text[], pg_catalog.now())`,
+				idA, f.org.Org.ID, a.ID, fmt.Sprintf("ag-%03d", i), fmt.Sprintf("Ag%06d", i), hash); err != nil {
+				return err
+			}
+			idO := ids.New[ids.APIKeyKind]()
+			if _, err := tx.Exec(ctx, `INSERT INTO deedglass.api_keys (id, org_id, agent_id, name, mode, prefix, secret_hash, scopes, revoked_at)
+			    VALUES ($1, $2, NULL, $3, 'live', $4, $5, ARRAY['admin']::text[], pg_catalog.now())`,
+				idO, f.org.Org.ID, fmt.Sprintf("adm-%03d", i), fmt.Sprintf("Ad%06d", i), hash); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	collectPages := func(doGet func(path string) resp, basePath string, limit int) []identity.APIKey {
+		t.Helper()
+		var all []identity.APIKey
+		seen := map[string]bool{}
+		cursor := ""
+		for pageNum := 0; ; pageNum++ {
+			q := fmt.Sprintf("%s?limit=%d", basePath, limit)
+			if cursor != "" {
+				q += "&cursor=" + cursor
+			}
+			r := doGet(q)
+			expect(t, r, 200, "")
+			var page httpx.List[identity.APIKey]
+			r.json(t, &page)
+			for _, k := range page.Data {
+				if seen[k.ID] {
+					t.Fatalf("%s duplicate key %s on page %d", basePath, k.ID, pageNum)
+				}
+				seen[k.ID] = true
+				if len(all) > 0 && all[len(all)-1].ID <= k.ID {
+					t.Fatalf("%s sort order violated: %s <= %s", basePath, all[len(all)-1].ID, k.ID)
+				}
+				all = append(all, k)
+			}
+			if !page.HasMore {
+				if page.NextCursor != nil {
+					t.Fatalf("%s next_cursor set when has_more=false", basePath)
+				}
+				return all
+			}
+			if page.NextCursor == nil || *page.NextCursor == "" {
+				t.Fatalf("%s next_cursor empty when has_more=true", basePath)
+			}
+			cursor = *page.NextCursor
+		}
+	}
+
+	agentGet := func(path string) resp { return w.call(t, f.admin, "GET", path, "") }
+	ownerGet := func(path string) resp { return f.owner.do("GET", path, "") }
+
+	gotAgent50 := collectPages(agentGet, "/v1/agents/"+a.ID+"/keys", 50)
+	if len(gotAgent50) != total {
+		t.Fatalf("agent keys (limit=50): got %d, want %d", len(gotAgent50), total)
+	}
+	gotAgent200 := collectPages(agentGet, "/v1/agents/"+a.ID+"/keys", 200)
+	if len(gotAgent200) != total {
+		t.Fatalf("agent keys (limit=200): got %d, want %d", len(gotAgent200), total)
+	}
+
+	// Admin keys include newFleet's initial admin key plus the 155 inserted rows.
+	gotAdmin50 := collectPages(ownerGet, "/v1/org/keys", 50)
+	if len(gotAdmin50) != total+1 {
+		t.Fatalf("admin keys (limit=50): got %d, want %d", len(gotAdmin50), total+1)
+	}
+	gotAdmin200 := collectPages(ownerGet, "/v1/org/keys", 200)
+	if len(gotAdmin200) != total+1 {
+		t.Fatalf("admin keys (limit=200): got %d, want %d", len(gotAdmin200), total+1)
+	}
+
+	// Invalid limit and cursor parameters fail with 400 validation_failed.
+	for _, bad := range []string{"limit=0", "limit=201", "cursor=bad", "extra=1"} {
+		expect(t, agentGet("/v1/agents/"+a.ID+"/keys?"+bad), 400, "validation_failed")
+		expect(t, ownerGet("/v1/org/keys?"+bad), 400, "validation_failed")
+	}
+	// Cross-org agent lookup returns 404.
+	expect(t, agentGet("/v1/agents/"+otherAgent.ID+"/keys"), 404, "not_found")
+}

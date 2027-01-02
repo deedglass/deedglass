@@ -82,6 +82,30 @@ func TestKeysJSON(t *testing.T) {
 	if r := get(nil); r.Code != 200 || calls.Load() != 3 {
 		t.Fatalf("recovery: %d after %d calls", r.Code, calls.Load())
 	}
+	// Explicit cache invalidation clears cached keys inside the TTL immediately.
+	h2 := &harness{log: &logBuf{}}
+	h2.srv = New(Options{Logger: NewLogger(h2.log, true, nil)})
+	invRoutes, invalidate := h2.srv.WellKnownRoutesWithInvalidator(src, func() time.Time { return now })
+	h2.srv.Mount(invRoutes...)
+	beforeCalls := calls.Load()
+	for range 2 {
+		req := httptest.NewRequest("GET", "/.well-known/deedglass/keys.json", nil)
+		w := httptest.NewRecorder()
+		h2.srv.ServeHTTP(w, req)
+		if w.Code != 200 {
+			t.Fatalf("before invalidate: %d", w.Code)
+		}
+	}
+	if calls.Load() != beforeCalls+1 {
+		t.Fatalf("cache miss count = %d, want %d", calls.Load(), beforeCalls+1)
+	}
+	invalidate()
+	req2 := httptest.NewRequest("GET", "/.well-known/deedglass/keys.json", nil)
+	w2 := httptest.NewRecorder()
+	h2.srv.ServeHTTP(w2, req2)
+	if w2.Code != 200 || calls.Load() != beforeCalls+2 {
+		t.Fatalf("after invalidate: code=%d calls=%d want=%d", w2.Code, calls.Load(), beforeCalls+2)
+	}
 	req := httptest.NewRequest("HEAD", "/.well-known/deedglass/keys.json", nil)
 	w := httptest.NewRecorder()
 	h.srv.ServeHTTP(w, req)

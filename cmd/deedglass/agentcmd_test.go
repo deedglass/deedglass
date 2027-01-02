@@ -63,6 +63,15 @@ func fakeAPI(t *testing.T) *httptest.Server {
 			}
 		case "GET /v1/agents/agt_01k633rrmh3bcz2p39gg4vp46q":
 			io.WriteString(w, sb+"}")
+		case "GET /v1/agents/agt_01k633rrmh3bcz2p39gg4vp46q/keys":
+			switch r.URL.Query().Get("cursor") {
+			case "":
+				io.WriteString(w, `{"object":"list","data":[`+strings.ReplaceAll(key, `,"deed":"deed_01k6vrddq2atgb2023qvhhct3g"`, "")+`],"has_more":true,"next_cursor":"cur_page_2"}`)
+			case "cur_page_2":
+				k2 := strings.Replace(key, "key_01k6jz12ptrvg2zn5vts5xc1ay", "key_01k6jz12ptrvg2zn5vts5xc1az", 1)
+				k2 = strings.Replace(k2, `,"deed":"deed_01k6vrddq2atgb2023qvhhct3g"`, "", 1)
+				io.WriteString(w, `{"object":"list","data":[`+k2+`],"has_more":false,"next_cursor":null}`)
+			}
 		case "POST /v1/agents/agt_01k633rrmh3bcz2p39gg4vp46q/keys":
 			w.WriteHeader(201)
 			io.WriteString(w, key)
@@ -135,5 +144,31 @@ func TestAgentCommandGoldens(t *testing.T) {
 		}
 		// Relative times move; the fixture makes them 2m and 1h ago.
 		golden(t, c.name, r)
+	}
+
+	// Paginated agent keys list (--limit, --cursor, --all).
+	r1 := cli(t, env("adm"), false, "agent", "keys", "list", "support-bot", "--limit", "1", "--json")
+	var p1 struct {
+		HasMore    bool    `json:"has_more"`
+		NextCursor *string `json:"next_cursor"`
+		Data       []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(r1.stdout), &p1); r1.code != 0 || err != nil || !p1.HasMore || p1.NextCursor == nil || *p1.NextCursor != "cur_page_2" {
+		t.Fatalf("agent keys page 1: exit=%d err=%v out=%s stderr=%s", r1.code, err, r1.stdout, r1.stderr)
+	}
+	rAll := cli(t, env("adm"), false, "agent", "keys", "list", "support-bot", "--all", "--json")
+	var all struct {
+		HasMore bool `json:"has_more"`
+		Data    []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(rAll.stdout), &all); rAll.code != 0 || err != nil || all.HasMore || len(all.Data) != 2 {
+		t.Fatalf("agent keys --all: exit=%d err=%v out=%s stderr=%s", rAll.code, err, rAll.stdout, rAll.stderr)
+	}
+	if rBad := cli(t, env("adm"), false, "agent", "keys", "list", "support-bot", "--limit", "201"); rBad.code != ExitUsage {
+		t.Fatalf("bad limit: exit=%d", rBad.code)
 	}
 }

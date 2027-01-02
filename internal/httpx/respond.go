@@ -223,12 +223,17 @@ const (
 
 // ParseListParams reads ?limit= and ?cursor=.
 func ParseListParams(r *http.Request) (ListParams, error) {
+	return ParseListParamsMax(r, DefaultLimit, MaxLimit)
+}
+
+// ParseListParamsMax reads ?limit= and ?cursor= using an endpoint-specific default and max limit.
+func ParseListParamsMax(r *http.Request, defaultLimit, maxLimit int) (ListParams, error) {
 	q := r.URL.Query()
-	p := ListParams{Limit: DefaultLimit}
+	p := ListParams{Limit: defaultLimit}
 	if v := q.Get("limit"); v != "" || q.Has("limit") {
 		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 || n > MaxLimit {
-			return p, ErrValidation("limit", "`limit` must be between 1 and 100.")
+		if err != nil || n < 1 || n > maxLimit {
+			return p, ErrValidation("limit", "`limit` must be between 1 and "+strconv.Itoa(maxLimit)+".")
 		}
 		p.Limit = n
 	}

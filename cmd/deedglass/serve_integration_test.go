@@ -5,6 +5,9 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -19,6 +22,8 @@ import (
 	"testing"
 	"testing/fstest"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/deedglass/deedglass/internal/config"
 	"github.com/deedglass/deedglass/internal/deed"
@@ -102,7 +107,7 @@ func TestServeRefusesSuperuserInProd(t *testing.T) {
 func TestServeRefusesPendingMigrationsInProd(t *testing.T) {
 	e := storetest.New(t, storetest.Options{NoMigrate: true})
 	s := startServe(t, prodEnv(e.AppURL))
-	if code := s.wait(t); code != 1 || !strings.Contains(s.err.String(), "Refusing to start: 36 migrations are pending.") ||
+	if code := s.wait(t); code != 1 || !strings.Contains(s.err.String(), "Refusing to start: 37 migrations are pending.") ||
 		!strings.Contains(s.err.String(), "Run deedglass migrate up first.") {
 		t.Fatalf("exit %d\n%s%s", code, s.out, s.err)
 	}
@@ -137,7 +142,7 @@ func TestServeLive(t *testing.T) {
 	case <-time.After(30 * time.Second):
 		t.Fatal("serve never listened")
 	}
-	t.Logf("startup (with 36 migrations) took %v", time.Since(start))
+	t.Logf("startup (with 37 migrations) took %v", time.Since(start))
 
 	get := func(p string) (int, http.Header, string) {
 		res, err := http.Get(base + p)
@@ -149,7 +154,7 @@ func TestServeLive(t *testing.T) {
 		return res.StatusCode, res.Header, string(b)
 	}
 	code, h, body := get("/v1/health")
-	if code != 200 || !strings.Contains(body, `"status": "ok"`) || !strings.Contains(body, `"applied": 36`) ||
+	if code != 200 || !strings.Contains(body, `"status": "ok"`) || !strings.Contains(body, `"applied": 37`) ||
 		!strings.HasPrefix(h.Get("Deedglass-Request-Id"), "req_") || h.Get("Deedglass-Version") != "2026-10-01" {
 		t.Fatalf("health %d %v\n%s", code, h, body)
 	}
@@ -182,7 +187,7 @@ func TestServeLive(t *testing.T) {
 		t.Fatalf("exit %d\n%s%s", c, s.out, s.err)
 	}
 	out := s.out.String()
-	for _, want := range []string{"api 2026-10-01 · env dev", "✓ Migrations · 36 applied", "✓ Database · postgres ", "schema at 0036 · role deedglass_app",
+	for _, want := range []string{"api 2026-10-01 · env dev", "✓ Migrations · 37 applied", "✓ Database · postgres ", "schema at 0037 · role deedglass_app",
 		"○ No seal key set. Created .deedglass/keys/sk_", "for this dev instance.", "✓ Seal key · sk_", "· sha256:", "✓ Listening on http://127.0.0.1:", "✓ Console on http://127.0.0.1:", "✓ Stopped cleanly in ", "· 0 requests cut off"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("stdout lacks %q", want)
@@ -442,4 +447,231 @@ func mustMigrations(t *testing.T) []migrate.Migration {
 		t.Fatal(err)
 	}
 	return ms
+}
+
+// TestKeysRevokeNotifyAndCLI155Live verifies live serve NOTIFY cache clearing on global key revoke,
+// per-org key revoke with seal_key.revoked deed sealing + cross-org isolation + offline verify,
+// and paginated CLI org keys listing across 155 keys.
+func TestKeysRevokeNotifyAndCLI155Live(t *testing.T) {
+	ctx := context.Background()
+	e := storetest.New(t, storetest.Options{})
+	get := func(t *testing.T, url string) (int, http.Header, string) {
+		t.Helper()
+		res, err := http.Get(url)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		return res.StatusCode, res.Header, string(b)
+	}
+	dir := t.TempDir()
+	_, s1 := newKeyFile(t, filepath.Join(dir, ".deedglass/keys"), 7)
+	p2, s2 := newKeyFile(t, filepath.Join(dir, ".deedglass/keys"), 8)
+	if _, _, err := e.DB.RegisterSealKey(ctx, s1.KeyID(), s1.PublicKey()); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := e.DB.RotateSealKey(ctx, s2.KeyID(), s2.PublicKey(), time.Minute); err != nil {
+		t.Fatal(err)
+	}
+
+	vaultHex := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{0x11}, 32))
+	srv := startServe(t, map[string]string{
+		"DEEDGLASS_DATABASE_URL":  e.AppURL,
+		"DEEDGLASS_LISTEN":        "127.0.0.1:0",
+		"DEEDGLASS_SEAL_KEY_FILE": p2,
+		"DEEDGLASS_VAULT_KEY":     vaultHex,
+	})
+	var addr net.Addr
+	select {
+	case addr = <-srv.addr:
+	case code := <-srv.code:
+		t.Fatalf("serve exited early %d\n%s%s", code, srv.out, srv.err)
+	case <-time.After(15 * time.Second):
+		t.Fatal("timeout waiting for serve")
+	}
+	base := "http://" + addr.String()
+
+	// Warm well-known keys.json cache before revoking s1.
+	st, _, body := get(t, base+"/.well-known/deedglass/keys.json")
+	if st != 200 || strings.Contains(body, `"status":"revoked"`) {
+		t.Fatalf("initial keys.json: %d %s", st, body)
+	}
+
+	env := map[string]string{
+		"DEEDGLASS_DATABASE_URL": e.AppURL,
+		"DEEDGLASS_VAULT_KEY":    vaultHex,
+		"DEEDGLASS_BASE_URL":     base,
+		"NO_COLOR":               "1",
+	}
+	runIn := func(args ...string) (int, string, string) {
+		var out, errb bytes.Buffer
+		ev := &Env{Stdout: &out, Stderr: &errb, Getenv: func(k string) string { return env[k] },
+			LoadOptions: func() config.LoadOptions { return config.LoadOptions{Env: env, FS: fstest.MapFS{}, Dir: dir} }}
+		return run(ctx, ev, args), out.String(), errb.String()
+	}
+
+	eff := time.Now().UTC().Add(-30 * time.Second).Truncate(time.Millisecond).Format(time.RFC3339Nano)
+	code, out, errb := runIn("keys", "revoke", "--kid", s1.KeyID(), "--reason", "leaked backup", "--effective", eff, "--json")
+	if code != 0 || !strings.Contains(out, `"status": "revoked"`) && !strings.Contains(out, `"status":"revoked"`) {
+		t.Fatalf("global keys revoke: exit=%d out=%s err=%s", code, out, errb)
+	}
+
+	// WellKnownRoutes cache must refresh via NOTIFY deedglass_sealkeys well inside 60s TTL.
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		st, _, body = get(t, base+"/.well-known/deedglass/keys.json")
+		if st == 200 {
+			ks, err := deed.ParseKeySet([]byte(body))
+			if err == nil {
+				if k, _, ok := ks.Lookup(s1.KeyID()); ok && k.Status == deed.KeyRevoked && k.RevokedAt != nil {
+					break
+				}
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("keys.json cache did not reflect revocation via NOTIFY: %s", body)
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	srv.sigs <- syscall.SIGTERM
+	if c := srv.wait(t); c != 0 {
+		t.Fatalf("serve shutdown: %d\n%s%s", c, srv.out, srv.err)
+	}
+
+	// Per-org seal key revoke, cross-org isolation, seal_key.revoked deed, and offline verify.
+	orgA, _, _, err := e.DB.CreateOrg(ctx, store.NewOrg{Name: "Hospital A", Slug: "hosp-a", OwnerEmail: "a@hosp.test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	orgB, _, _, err := e.DB.CreateOrg(ctx, store.NewOrg{Name: "Hospital B", Slug: "hosp-b", OwnerEmail: "b@hosp.test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	extractKeyID := func(raw string) string {
+		var s struct {
+			ID  string `json:"id"`
+			Key *struct {
+				ID string `json:"id"`
+			} `json:"key"`
+			SealKey *struct {
+				ID string `json:"id"`
+			} `json:"seal_key"`
+		}
+		if err := json.Unmarshal([]byte(raw), &s); err != nil {
+			t.Fatalf("unmarshal key gen %v: %s", err, raw)
+		}
+		switch {
+		case s.SealKey != nil && s.SealKey.ID != "":
+			return s.SealKey.ID
+		case s.Key != nil && s.Key.ID != "":
+			return s.Key.ID
+		case s.ID != "":
+			return s.ID
+		}
+		t.Fatalf("keys gen --org --json returned empty key id: %s", raw)
+		return ""
+	}
+	code, out, errb = runIn("--org", orgA.Slug, "keys", "gen", "--org", orgA.ID.String(), "--json")
+	if code != 0 {
+		t.Fatalf("keys gen orgA #1: %d %s %s", code, out, errb)
+	}
+	gen1ID := extractKeyID(out)
+	code, out, errb = runIn("--org", orgA.Slug, "keys", "gen", "--org", orgA.ID.String(), "--json")
+	if code != 0 {
+		t.Fatalf("keys gen orgA #2: %d %s %s", code, out, errb)
+	}
+	gen2ID := extractKeyID(out)
+	code, out, errb = runIn("--org", orgB.Slug, "keys", "gen", "--org", orgB.ID.String(), "--json")
+	if code != 0 {
+		t.Fatalf("keys gen orgB: %d %s %s", code, out, errb)
+	}
+	genBID := extractKeyID(out)
+
+	// Cross-org revoke must fail with not_found.
+	if cCross, _, errCross := runIn("--org", orgA.Slug, "keys", "revoke", "--kid", genBID, "--reason", "cross"); cCross == 0 || !strings.Contains(errCross, "no seal key") {
+		t.Fatalf("cross-org revoke: code=%d err=%s", cCross, errCross)
+	}
+
+	// Revoke gen1 under orgA; surviving active key gen2 seals seal_key.revoked.
+	code, out, errb = runIn("--org", orgA.Slug, "keys", "revoke", "--kid", gen1ID, "--reason", "incident-7", "--json")
+	if code != 0 {
+		t.Fatalf("orgA keys revoke: code=%d out=%s err=%s", code, out, errb)
+	}
+	var orgRev struct {
+		Deed           *string      `json:"deed"`
+		AlreadyRevoked bool         `json:"already_revoked"`
+		Key            deed.SealKey `json:"key"`
+	}
+	if err := json.Unmarshal([]byte(out), &orgRev); err != nil || orgRev.Deed == nil || orgRev.Key.Status != deed.KeyRevoked || orgRev.AlreadyRevoked {
+		t.Fatalf("orgA revoke json: err=%v res=%+v raw=%s", err, orgRev, out)
+	}
+	_ = gen2ID
+	// Sealed deed using gen1 fails offline verify with seal_key_revoked.
+	deedPath := filepath.Join(dir, "revoked-deed.json")
+	keysPath := filepath.Join(dir, "org-keys.json")
+	orgRows, err := e.DB.OrgSealKeys(ctx, orgA.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recs := make([]deed.KeyRecord, 0, len(orgRows))
+	for _, r := range orgRows {
+		recs = append(recs, r.Record())
+	}
+	ksOrg, err := deed.NewKeySet(base, recs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ksBytes, _ := json.Marshal(ksOrg)
+	_ = os.WriteFile(keysPath, ksBytes, 0o600)
+	fakeSigner, _ := deed.NewFileSigner(gen1ID, bytes.Repeat([]byte{9}, 32))
+	// Check VerifyEnvelope against the published key set containing gen1 as revoked: fails with seal_key_revoked.
+	chain := deedtest.NewChain(1, deedtest.ChainOpts{Org: orgA.ID.String()})
+	sealedBad := deedtest.Canonical(deedtest.Reseal(chain.Deeds[0], deedtest.Key{ID: gen1ID, Signer: fakeSigner}, func(b *deed.Body) {
+		b.IssuedAt = deed.FormatTime(time.Now().UTC().Truncate(time.Millisecond))
+	}))
+	_ = os.WriteFile(deedPath, sealedBad, 0o600)
+	vCode, vOut, _ := runIn("verify", deedPath, "--keys", keysPath, "--json")
+	if vCode != 1 || !strings.Contains(vOut, "seal_key_revoked") {
+		t.Fatalf("verify revoked org key: code=%d out=%s", vCode, vOut)
+	}
+
+	// CLI pagination across 155 org admin keys.
+	hash := make([]byte, 32)
+	if err := e.DB.OrgTx(ctx, orgA.ID, func(ctx context.Context, tx pgx.Tx) error {
+		for i := range 155 {
+			id := ids.New[ids.APIKeyKind]()
+			if _, err := tx.Exec(ctx, `INSERT INTO deedglass.api_keys (id, org_id, agent_id, name, mode, prefix, secret_hash, scopes, revoked_at)
+			    VALUES ($1, $2, NULL, $3, 'live', $4, $5, ARRAY['admin']::text[], pg_catalog.now())`,
+				id, orgA.ID, fmt.Sprintf("adm-%03d", i), fmt.Sprintf("Pg%06d", i), hash); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errb = runIn("--org", orgA.Slug, "org", "keys", "list", "--limit", "50", "--json")
+	if code != 0 {
+		t.Fatalf("org keys page 1: %d %s %s", code, out, errb)
+	}
+	var p1 struct {
+		HasMore    bool    `json:"has_more"`
+		NextCursor *string `json:"next_cursor"`
+		Data       []any   `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(out), &p1); err != nil || !p1.HasMore || p1.NextCursor == nil || len(p1.Data) != 50 {
+		t.Fatalf("org keys page 1 parsed: %v %+v", err, p1)
+	}
+	code, out, errb = runIn("--org", orgA.Slug, "org", "keys", "list", "--all", "--json")
+	if code != 0 {
+		t.Fatalf("org keys --all: %d %s %s", code, out, errb)
+	}
+	var pAll struct {
+		HasMore bool  `json:"has_more"`
+		Data    []any `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(out), &pAll); err != nil || pAll.HasMore || len(pAll.Data) != 155 {
+		t.Fatalf("org keys --all parsed: %v len=%d has_more=%v", err, len(pAll.Data), pAll.HasMore)
+	}
 }

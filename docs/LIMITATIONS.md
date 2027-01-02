@@ -55,8 +55,8 @@ If an MCP gateway, an approval tool or a proxy already sits in front of your age
 - **The seal key holder can write any deed.** Including any `issued_at`. A deed shows what this Deedglass deployment recorded, signed by that deployment, not by an independent party. Revoking a key makes every deed it sealed fail.
 - **One signer per deed.** A deed is not countersigned by a transparency service or a second party in v1.
 - **Small payloads can be guessed from their digests.** A digest of a yes/no answer or a short amount can be found by trying values.
-- **New seal keys reach `keys.json` within 60 seconds,** not at once, and clients may cache it for 300 seconds.
-- **No `keys revoke` command yet.** Revocation is a manual database change until it ships (`docs/SEAL_KEYS.md`).
+- **New seal keys reach `keys.json` quickly,** cleared on `NOTIFY deedglass_sealkeys` (or within 60 seconds), while HTTP clients may cache it for 300 seconds.
+- **Revoking a key needs a database connection (`deedglass keys revoke`).** Offline verifiers fail every deed sealed by a revoked key with `seal_key_revoked`.
 
 ## Verifier limits (S05)
 

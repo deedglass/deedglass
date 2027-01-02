@@ -62,6 +62,41 @@ func (f *fakeKeys) AddPQSealKey(_ context.Context, id string, pub []byte, overla
 	return n, nil, nil
 }
 
+func (f *fakeKeys) RevokeGlobalSealKey(_ context.Context, id string, effective *time.Time, reason string, allowNoActive bool) (store.SealKeyRevokeResult, error) {
+	rem := 0
+	idx := -1
+	for i := range f.rows {
+		if f.rows[i].ID == id {
+			idx = i
+			continue
+		}
+		if idx >= 0 {
+			// counted after idx is found
+		}
+	}
+	if idx < 0 {
+		return store.SealKeyRevokeResult{}, store.ErrNotFound
+	}
+	for i := range f.rows {
+		if i != idx && f.rows[i].Alg == f.rows[idx].Alg && f.rows[i].Status == deed.KeyActive && f.rows[i].RevokedAt == nil {
+			rem++
+		}
+	}
+	if f.rows[idx].Status == deed.KeyRevoked || f.rows[idx].RevokedAt != nil {
+		return store.SealKeyRevokeResult{Row: f.rows[idx], AlreadyRevoked: true, RemainingActive: rem}, nil
+	}
+	if f.rows[idx].Status == deed.KeyActive && rem == 0 && !allowNoActive {
+		return store.SealKeyRevokeResult{}, store.ErrSoleActiveSealKey
+	}
+	at := keysNow().UTC().Truncate(time.Millisecond)
+	if effective != nil {
+		at = effective.UTC().Truncate(time.Millisecond)
+	}
+	f.rows[idx].Status = deed.KeyRevoked
+	f.rows[idx].RevokedAt = &at
+	return store.SealKeyRevokeResult{Row: f.rows[idx], RemainingActive: rem}, nil
+}
+
 // keysSeams fixes the clock, randomness and ids, and the database.
 func keysSeams(t *testing.T, fk *fakeKeys) {
 	t.Helper()
@@ -253,6 +288,76 @@ func TestServeSealKeyRefusals(t *testing.T) {
 			golden(t, c.name, r)
 		})
 	}
+}
+
+func TestKeysRevokeUnit(t *testing.T) {
+	a, b := deedtest.TestKey("a"), deedtest.TestKey("b")
+	sole := func() *fakeKeys {
+		return &fakeKeys{rows: []store.SealKeyRow{
+			{ID: b.ID, Alg: deed.AlgEd25519, PublicKey: b.Signer.PublicKey(), Thumbprint: deed.Thumbprint(b.Signer.PublicKey()),
+				Status: deed.KeyActive, ActivatedAt: time.Date(2026, 10, 2, 9, 17, 14, 0, time.UTC)},
+		}}
+	}
+
+	// Usage validation checks.
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{"missing kid", []string{"keys", "revoke", "--reason", "leaked"}},
+		{"missing reason", []string{"keys", "revoke", "--kid", b.ID}},
+		{"bad kid", []string{"keys", "revoke", "--kid", "bad_123", "--reason", "leaked"}},
+		{"bad effective", []string{"keys", "revoke", "--kid", b.ID, "--reason", "leaked", "--effective", "soon"}},
+		{"future effective", []string{"keys", "revoke", "--kid", b.ID, "--reason", "leaked", "--effective", "2026-10-02T09:23:00Z"}},
+	} {
+		keysSeams(t, twoKeys())
+		r := cli(t, dbEnv, false, tc.args...)
+		if r.code != ExitUsage {
+			t.Errorf("%s: exit %d, want %d (%s)", tc.name, r.code, ExitUsage, r.stderr)
+		}
+	}
+
+	// Sole active key is blocked without --allow-no-active-key.
+	keysSeams(t, sole())
+	r := cli(t, dbEnv, false, "keys", "revoke", "--kid", b.ID, "--reason", "lost")
+	if r.code != 1 || !strings.Contains(r.stderr, "sole active") {
+		t.Fatalf("sole active blocked: exit=%d err=%s", r.code, r.stderr)
+	}
+
+	// Revoking with --effective preserves compromise timestamp in JSON and works with --allow-no-active-key.
+	fk := twoKeys()
+	keysSeams(t, fk)
+	eff := "2026-10-02T09:00:00Z"
+	r = cli(t, dbEnv, false, "keys", "revoke", "--kid", a.ID, "--reason", "incident-42", "--effective", eff, "--json")
+	if r.code != 0 {
+		t.Fatalf("revoke retired: exit=%d err=%s out=%s", r.code, r.stderr, r.stdout)
+	}
+	var res struct {
+		Object         string       `json:"object"`
+		Key            deed.SealKey `json:"key"`
+		AlreadyRevoked bool         `json:"already_revoked"`
+		Deed           *string      `json:"deed"`
+	}
+	if err := json.Unmarshal([]byte(r.stdout), &res); err != nil {
+		t.Fatalf("json: %v\n%s", err, r.stdout)
+	}
+	if res.Object != "seal_key_revocation" || res.Key.ID != a.ID || res.Key.Status != deed.KeyRevoked ||
+		res.Key.RevokedAt == nil || *res.Key.RevokedAt != "2026-10-02T09:00:00.000Z" || res.AlreadyRevoked {
+		t.Fatalf("unexpected result: %+v", res)
+	}
+
+	// Double revoke preserves earliest revoked_at and reports already_revoked=true.
+	r2 := cli(t, dbEnv, false, "keys", "revoke", "--kid", a.ID, "--reason", "repeat", "--effective", "2026-10-02T09:10:00Z", "--json")
+	if r2.code != 0 {
+		t.Fatalf("double revoke: exit=%d err=%s", r2.code, r2.stderr)
+	}
+	if err := json.Unmarshal([]byte(r2.stdout), &res); err != nil {
+		t.Fatal(err)
+	}
+	if !res.AlreadyRevoked || res.Key.RevokedAt == nil || *res.Key.RevokedAt != "2026-10-02T09:00:00.000Z" || res.Deed != nil {
+		t.Fatalf("double revoke result: %+v", res)
+	}
+	_ = errors.New
 }
 
 func plainStyle() ui.Style { return ui.Style{} }

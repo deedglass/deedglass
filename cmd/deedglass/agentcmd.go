@@ -582,8 +582,50 @@ func printKeys(e *Env, keys []identity.APIKey) {
 	})
 }
 
+var keyListValues struct {
+	limit  int
+	cursor string
+	all    bool
+}
+
+func keyListFlags(fs *flag.FlagSet) {
+	keyListValues.limit = 0
+	keyListValues.cursor = ""
+	keyListValues.all = false
+	fs.IntVar(&keyListValues.limit, "limit", 0, "page size, 1 to 200")
+	fs.StringVar(&keyListValues.cursor, "cursor", "", "next_cursor from the previous page")
+	fs.BoolVar(&keyListValues.all, "all", false, "fetch every page of keys")
+}
+
+func validateKeyListFlags(cmd, example string) (int, string, bool, error) {
+	if keyListValues.limit < 0 || keyListValues.limit > identity.KeyListLimitMax {
+		return 0, "", false, usageErr(fmt.Errorf("--limit must be between 1 and %d (got %d)", identity.KeyListLimitMax, keyListValues.limit), example)
+	}
+	cur := strings.TrimSpace(keyListValues.cursor)
+	if keyListValues.all && cur != "" {
+		return 0, "", false, usageErr(errors.New("--all and --cursor cannot be used together"), example)
+	}
+	limit := keyListValues.limit
+	if limit == 0 {
+		if keyListValues.all {
+			limit = identity.KeyListLimitMax
+		} else {
+			limit = identity.KeyListLimitDefault
+		}
+	}
+	return limit, cur, keyListValues.all, nil
+}
+
 func runAgentKeysList(ctx context.Context, e *Env, args []string) error {
-	ref, err := oneArg("deedglass agent keys list", "an agent name or id", "deedglass agent keys list support-bot", args)
+	pos, err := mixedArgs("deedglass agent keys list", keyListFlags, args)
+	if err != nil {
+		return err
+	}
+	ref, err := oneArg("deedglass agent keys list", "an agent name or id", "deedglass agent keys list support-bot", pos)
+	if err != nil {
+		return err
+	}
+	limit, cur, allPages, err := validateKeyListFlags("deedglass agent keys list", "deedglass agent keys list support-bot --limit 100")
 	if err != nil {
 		return err
 	}
@@ -595,14 +637,53 @@ func runAgentKeysList(ctx context.Context, e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
+	fetchPage := func(cursor string) (httpx.List[identity.APIKey], error) {
+		q := url.Values{}
+		if allPages || keyListValues.limit > 0 {
+			q.Set("limit", strconv.Itoa(limit))
+		}
+		if cursor != "" {
+			q.Set("cursor", cursor)
+		}
+		path := "/v1/agents/" + a.ID + "/keys"
+		if enc := q.Encode(); enc != "" {
+			path += "?" + enc
+		}
+		var page httpx.List[identity.APIKey]
+		if _, err := c.Do(ctx, "GET", path, nil, &page); err != nil {
+			return httpx.List[identity.APIKey]{}, apiErr(e, c, err)
+		}
+		return page, nil
+	}
 	var l httpx.List[identity.APIKey]
-	if _, err := c.Do(ctx, "GET", "/v1/agents/"+a.ID+"/keys", nil, &l); err != nil {
-		return apiErr(e, c, err)
+	if allPages {
+		var all []identity.APIKey
+		cursor := ""
+		for {
+			page, err := fetchPage(cursor)
+			if err != nil {
+				return err
+			}
+			all = append(all, page.Data...)
+			if !page.HasMore || page.NextCursor == nil {
+				break
+			}
+			cursor = *page.NextCursor
+		}
+		l = httpx.NewList(all, false, nil)
+	} else {
+		l, err = fetchPage(cur)
+		if err != nil {
+			return err
+		}
 	}
 	if e.Globals.JSON {
 		return writeJSON(e, l)
 	}
 	printKeys(e, l.Data)
+	if l.HasMore && l.NextCursor != nil {
+		fmt.Fprintln(e.Stdout, e.Style.Dim("More keys available · pass --cursor "+*l.NextCursor+" or --all"))
+	}
 	return nil
 }
 
@@ -889,6 +970,19 @@ func runOrgKeysList(ctx context.Context, e *Env, args []string) error {
 	if len(args) > 0 {
 		return usageErr(fmt.Errorf("deedglass org keys list takes flags only (got %q)", args[0]), "deedglass org keys list --org acme")
 	}
+	limit, cur, allPages, err := validateKeyListFlags("deedglass org keys list", "deedglass org keys list --org acme --limit 100")
+	if err != nil {
+		return err
+	}
+	afterID := ""
+	if cur != "" {
+		c, err := httpx.DecodeCursor(cur)
+		if err != nil {
+			return failNext(e, ExitUsage, "validation_failed", "`cursor` isn't a cursor this API issued. Pass the next_cursor value from the previous page unchanged.",
+				"Run deedglass org keys list --org acme to start from the first page.")
+		}
+		afterID = c.ID
+	}
 	_, db, _, people, done, err := openPeople(ctx, e)
 	if err != nil {
 		return err
@@ -898,14 +992,48 @@ func runOrgKeysList(ctx context.Context, e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	keys, err := people.ListAdminKeys(ctx, org.ID)
-	if err != nil {
-		return err
+	var l httpx.List[identity.APIKey]
+	if allPages {
+		var all []identity.APIKey
+		after := ""
+		for {
+			page, more, err := people.ListAdminKeysPage(ctx, org.ID, limit, after)
+			if err != nil {
+				if he := httpx.AsError(err); he != nil {
+					return failNext(e, ExitUsage, string(he.Code), he.Message, "")
+				}
+				return err
+			}
+			all = append(all, page...)
+			if !more || len(page) == 0 {
+				break
+			}
+			after = page[len(page)-1].ID
+		}
+		l = httpx.NewList(all, false, nil)
+	} else {
+		keys, more, err := people.ListAdminKeysPage(ctx, org.ID, limit, afterID)
+		if err != nil {
+			if he := httpx.AsError(err); he != nil {
+				return failNext(e, ExitUsage, string(he.Code), he.Message, "")
+			}
+			return err
+		}
+		var next *httpx.Cursor
+		if more && len(keys) > 0 {
+			if next, err = httpx.NewCursor(keys[len(keys)-1].ID); err != nil {
+				return err
+			}
+		}
+		l = httpx.NewList(keys, more, next)
 	}
 	if e.Globals.JSON {
-		return writeJSON(e, httpx.NewList(keys, false, nil))
+		return writeJSON(e, l)
 	}
-	printKeys(e, keys)
+	printKeys(e, l.Data)
+	if l.HasMore && l.NextCursor != nil {
+		fmt.Fprintln(e.Stdout, e.Style.Dim("More keys available · pass --cursor "+*l.NextCursor+" or --all"))
+	}
 	return nil
 }
 

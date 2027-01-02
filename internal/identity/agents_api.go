@@ -269,20 +269,45 @@ func (s *Service) handleStartAll(w http.ResponseWriter, r *http.Request) error {
 	return httpx.WriteJSON(w, http.StatusOK, out)
 }
 
+func parseKeyListParams(r *http.Request) (httpx.ListParams, string, error) {
+	if err := onlyQuery(r, "limit", "cursor"); err != nil {
+		return httpx.ListParams{}, "", err
+	}
+	lp, err := httpx.ParseListParamsMax(r, KeyListLimitDefault, KeyListLimitMax)
+	if err != nil {
+		return httpx.ListParams{}, "", err
+	}
+	afterID := ""
+	if lp.Cursor != nil {
+		if ids.Check(ids.APIKey, lp.Cursor.ID) != nil {
+			return httpx.ListParams{}, "", httpx.ErrValidation("cursor", "`cursor` isn't a cursor this API issued. Pass the next_cursor value from the previous page unchanged.")
+		}
+		afterID = lp.Cursor.ID
+	}
+	return lp, afterID, nil
+}
+
 func (s *Service) handleListAgentKeys(w http.ResponseWriter, r *http.Request) error {
 	p, ok := PrincipalFrom(r.Context())
 	if !ok {
 		return httpx.E(httpx.CodeAuthenticationRequired)
 	}
-	if err := onlyQuery(r); err != nil {
+	lp, afterID, err := parseKeyListParams(r)
+	if err != nil {
 		return err
 	}
 	id := r.PathValue("id")
-	keys, err := s.ListAgentKeys(r.Context(), p.OrgID, id)
+	keys, more, err := s.ListAgentKeysPage(r.Context(), p.OrgID, id, lp.Limit, afterID)
 	if err != nil {
 		return notFoundAs(err, func() *httpx.Error { return ErrAgentNotFound(id) })
 	}
-	return httpx.WriteJSON(w, http.StatusOK, httpx.NewList(keys, false, nil))
+	var next *httpx.Cursor
+	if more && len(keys) > 0 {
+		if next, err = httpx.NewCursor(keys[len(keys)-1].ID); err != nil {
+			return err
+		}
+	}
+	return httpx.WriteJSON(w, http.StatusOK, httpx.NewList(keys, more, next))
 }
 
 func (s *Service) handleCreateAgentKey(w http.ResponseWriter, r *http.Request) error {
@@ -350,14 +375,21 @@ func (s *Service) handleListAdminKeys(w http.ResponseWriter, r *http.Request) er
 	if err != nil {
 		return err
 	}
-	if err := onlyQuery(r); err != nil {
-		return err
-	}
-	keys, err := s.ListAdminKeys(r.Context(), p.OrgID)
+	lp, afterID, err := parseKeyListParams(r)
 	if err != nil {
 		return err
 	}
-	return httpx.WriteJSON(w, http.StatusOK, httpx.NewList(keys, false, nil))
+	keys, more, err := s.ListAdminKeysPage(r.Context(), p.OrgID, lp.Limit, afterID)
+	if err != nil {
+		return err
+	}
+	var next *httpx.Cursor
+	if more && len(keys) > 0 {
+		if next, err = httpx.NewCursor(keys[len(keys)-1].ID); err != nil {
+			return err
+		}
+	}
+	return httpx.WriteJSON(w, http.StatusOK, httpx.NewList(keys, more, next))
 }
 
 func (s *Service) handleCreateAdminKey(w http.ResponseWriter, r *http.Request) error {

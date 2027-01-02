@@ -245,3 +245,21 @@ func TestNewFileSignerRefusals(t *testing.T) {
 		t.Error("short seed")
 	}
 }
+
+func TestRetiredThenRevokedKeyStillFailsWithRevoked(t *testing.T) {
+	ks := deedtest.KeySet()
+	ret := ks.Keys[1].RetiredAt
+	ks.Keys[0].RetiredAt = ret
+	raw := keySetJSON(t, ks)
+	parsed, err := deed.ParseKeySet(raw)
+	if err != nil {
+		t.Fatalf("ParseKeySet retired+revoked: %v", err)
+	}
+	c := deedtest.NewChain(1, deedtest.ChainOpts{})
+	rev := deedtest.Canonical(deedtest.Reseal(c.Deeds[0], deedtest.TestKey("r"), func(b *deed.Body) {
+		b.IssuedAt = deed.FormatTime(deedtest.T0)
+	}))
+	if _, err := deed.VerifyEnvelope(rev, parsed, deed.VerifyOptions{}); deed.CodeOf(err) != deed.CodeSealKeyRevoked {
+		t.Fatalf("VerifyEnvelope retired+revoked: got %v, want %s", err, deed.CodeSealKeyRevoked)
+	}
+}

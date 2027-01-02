@@ -36,12 +36,36 @@ type keySetCache struct {
 // WellKnownRoutes returns GET /.well-known/deedglass/keys.json: public, not versioned, cacheable,
 // readable cross-origin (the browser verifier and the site fetch it), and never a partial list.
 func (s *Server) WellKnownRoutes(src KeySetSource, now func() time.Time) []Route {
+	routes, _ := s.WellKnownRoutesWithInvalidator(src, now)
+	return routes
+}
+
+// WellKnownRoutesWithInvalidator returns the well-known seal-keys route plus a callback that
+// clears the in-memory cache immediately on NOTIFY deedglass_sealkeys.
+func (s *Server) WellKnownRoutesWithInvalidator(src KeySetSource, now func() time.Time) ([]Route, func()) {
 	if now == nil {
 		now = time.Now
 	}
 	c := &keySetCache{src: src, now: now}
+	inv := c.invalidate
+	s.wkInvalidate.Store(&inv)
 	return []Route{{Method: "GET", Pattern: "/.well-known/deedglass/keys.json", OperationID: "getSealKeys", Auth: Public,
-		Timeout: 2 * time.Second, Since: "2026-10-01", Handler: c.serve}}
+		Timeout: 2 * time.Second, Since: "2026-10-01", Handler: c.serve}}, inv
+}
+
+// InvalidateWellKnownKeys clears the /.well-known/deedglass/keys.json cache if mounted.
+func (s *Server) InvalidateWellKnownKeys() {
+	if fn := s.wkInvalidate.Load(); fn != nil {
+		(*fn)()
+	}
+}
+
+func (c *keySetCache) invalidate() {
+	c.mu.Lock()
+	c.body = nil
+	c.etag = ""
+	c.at = time.Time{}
+	c.mu.Unlock()
 }
 
 // get returns the cached body and ETag, or fetches them. One fetch at a time: concurrent misses
