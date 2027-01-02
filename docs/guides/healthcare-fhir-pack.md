@@ -77,8 +77,10 @@ A call that carries its own emergency reason, and a review queue in the Console,
 
 - **No clinical judgement.** No rule reads a value, a dose or a diagnosis to decide; the coded
   fields in `request.fhir` aren't used by any rule.
-- **ABDM consent artefacts aren't checked.** That needs a consent input the connector doesn't send
-  yet.
+- **ABDM consent artefacts require `india-health`.** The base `healthcare-fhir` pack does not
+  enforce ABDM Consent Manager rules; configure `profile: abdm` with `cm_id` and install `india-health`
+  (or follow the [ABDM and NHCX FHIR gateway profile](abdm-nhcx-fhir.md)) to gate on
+  `request.fhir.consent_artefact_present`.
 - **Approvers are people, not groups,** until approver groups ship.
 - **`_count` is checked by length.** A value of up to two characters, or exactly `100`, passes; the
   server decides what to do with one that isn't a number.

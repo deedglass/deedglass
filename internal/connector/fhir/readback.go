@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/big"
+	"net/http"
 	"net/url"
 	"slices"
 	"sort"
@@ -24,6 +25,7 @@ const (
 	ReasonNoNewVersion       = "fhir_no_new_version"
 	ReasonFieldChanged       = "fhir_field_changed"
 	ReasonHistoryNoMatch     = "fhir_history_no_match"
+	ReasonAsyncPending       = "async_pending"
 )
 
 // MaxDiffs is the most changed fields one read-back reports.
@@ -62,6 +64,8 @@ func (c *Connector) NativeReadBack(ctx context.Context, inst *connector.Instance
 	}
 	obs := connector.Observation{Target: r.target()}
 	switch {
+	case status == http.StatusAccepted:
+		return c.readBackAsync(ctx, cl, st, r, ev["fhir_async_location"], obs)
 	case status < 200 || status > 299:
 		return c.fromHistory(ctx, cl, st, r, call, obs)
 	case r.inter == "delete":
@@ -244,8 +248,9 @@ func (c *Connector) compare(st *state, r *req, got map[string]any) []connector.L
 	b, _ := json.Marshal(r.resource)
 	_ = decodeJSON(b, &sent)
 	clientSuppliedID := r.inter == "create" && sent["id"] != nil
-	normalise(got, sent, st.cfg.ServerTagSystems, r.inter == "create" && !clientSuppliedID)
-	normalise(sent, nil, nil, r.inter == "create" && !clientSuppliedID)
+	p := st.profileSpec()
+	normaliseForProfile(p, got, sent, st.cfg.ServerTagSystems, r.inter == "create" && !clientSuppliedID)
+	normaliseForProfile(p, sent, nil, nil, r.inter == "create" && !clientSuppliedID)
 	var fs []connector.L1Finding
 	diff("", sent, got, &fs)
 	if len(fs) > 0 {
@@ -260,6 +265,69 @@ func (c *Connector) compare(st *state, r *req, got map[string]any) []connector.L
 		fs = append(fs, connector.L1Finding{Field: k, Match: true})
 	}
 	return fs
+}
+
+// readBackAsync handles HTTP 202 Accepted async writes by attempting at most one bounded
+// same-origin poll of Content-Location and returning ReasonAsyncPending (Gap -> UNVERIFIABLE) if
+// no committed resource version is available yet.
+func (c *Connector) readBackAsync(ctx context.Context, cl *saas.Client, st *state, r *req, asyncLoc string, obs connector.Observation) (connector.Observation, []connector.L1Finding, error) {
+	obs.Status = http.StatusAccepted
+	if pollPath, pollQuery, ok := safeAsyncPollPath(st.base, asyncLoc); ok {
+		resp, err := cl.Do(ctx, saas.Request{Path: pollPath, Query: pollQuery, Idempotent: true})
+		if err == nil && resp != nil {
+			obs.Status, obs.LatencyMS = resp.Status, resp.Latency.Milliseconds()
+			if resp.Status >= 200 && resp.Status < 300 && resp.Status != http.StatusAccepted {
+				if got, err := decodeResource(resp.Body, r.typ); err == nil {
+					id, vid := versionOf(resp, r)
+					if vid != "" && reID.MatchString(id) {
+						obs.Target = r.typ + "/" + id + " version " + vid
+						fs := c.compare(st, r, got)
+						if st.cfg.VerifyReferences {
+							if refs := VerifyReferenceTargets(ctx, cl, got); len(refs) > 0 {
+								fs = append(fs, refs...)
+							}
+						}
+						if r.inter == "create" {
+							if dup := VerifyCreateUniqueness(ctx, cl, r.typ, got); dup != nil {
+								fs = append(fs, *dup)
+							}
+						}
+						return obs, fs, nil
+					}
+				}
+			}
+		}
+	}
+	return obs, []connector.L1Finding{{
+		Field:    "async",
+		Expected: "committed " + r.typ,
+		Observed: "202 Accepted (pending)",
+		Code:     ReasonAsyncPending,
+	}}, nil
+}
+
+func safeAsyncPollPath(base *url.URL, loc string) (string, url.Values, bool) {
+	if loc == "" || strings.HasPrefix(loc, "//") {
+		return "", nil, false
+	}
+	u, err := url.Parse(loc)
+	if err != nil {
+		return "", nil, false
+	}
+	p := u.Path
+	if u.IsAbs() {
+		if base == nil || !strings.EqualFold(u.Scheme, base.Scheme) || !strings.EqualFold(u.Host, base.Host) {
+			return "", nil, false
+		}
+		bp := strings.TrimSuffix(base.Path, "/")
+		if bp != "" && strings.HasPrefix(p, bp+"/") {
+			p = strings.TrimPrefix(p, bp)
+		}
+	}
+	if !strings.HasPrefix(p, "/") {
+		return "", nil, false
+	}
+	return p, u.Query(), true
 }
 
 // diff walks what the agent sent: objects field by field, anything else as a whole JSON value.

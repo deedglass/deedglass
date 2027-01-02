@@ -15,9 +15,9 @@ stand-in server (`internal/connector/fhir/fhirtest`); see [what it doesn't do](#
 Use synthetic data while you try it. The [guide](../guides/fhir-server.md) walks through a run.
 Attack cases I01 to I12 run in `make attack` against the stand-in server (I05 to I08 against its
 Postgres store, read as HAPI's tables); the [results page](../ATTACK_SUITE.md) shows the last release-stamped run.
-The [healthcare-fhir policy pack](../guides/healthcare-fhir-pack.md) is a starting policy for this
-connector. Using Medplum (including Medplum Bots)? [Medplum and Deedglass](../integrations/medplum.md)
-has the setup and a runnable example.
+- [The healthcare-fhir policy pack](../guides/healthcare-fhir-pack.md) is a starting policy for this connector.
+- Vendor setup guides: [Epic SMART on FHIR](../guides/epic-smart-fhir.md), [Oracle Health and MEDITECH FHIR profiles](../guides/oracle-meditech-fhir.md), and [ABDM and NHCX FHIR gateway profile](../guides/abdm-nhcx-fhir.md).
+- Using Medplum (including Medplum Bots)? [Medplum and Deedglass](../integrations/medplum.md) has the setup and a runnable example.
 
 ## The boundary
 
@@ -38,6 +38,8 @@ has the setup and a runnable example.
 | Key | Default | What it does |
 |---|---|---|
 | `base_url` | required | The FHIR base, like `https://fhir.example.org/r4`. `/metadata` hangs off it. |
+| `profile` | `generic` | Vendor profile: `generic`, `medplum`, `hapi`, `epic`, `oracle_health`, `meditech`, or `abdm`. Sets `checked_l1_max` on managed EHRs and normalizes benign server-enriched fields on read-back without relaxing clinical keys. |
+| `cm_id` | | ABDM Consent Manager id (`X-CM-ID` outbound header and `request.fhir.abdm_cm_id`) when using `abdm` or `generic`. |
 | `fhir_version` | `R4` | Only `R4` (4.0.1) is accepted. |
 | `auth.kind` | required | `smart_backend`, `bearer`, or `none` (dev only). |
 | `auth.token_url` | discovered | `smart_backend`: the token endpoint. Left out, it is read from `<base_url>/.well-known/smart-configuration`. |
@@ -71,7 +73,8 @@ has the setup and a runnable example.
 
 | Server answer | Execution | Error code |
 |---|---|---|
-| 2xx | succeeded | |
+| 200, 201, 204 | succeeded | |
+| 202 Accepted | async pending | Read-back runs one bounded same-origin poll of `Content-Location`; while pending, L1 records `async_pending` (`UNVERIFIABLE`) |
 | 400, 422 | failed | `upstream_error`, with the OperationOutcome's issue severities and codes (never its diagnostics, which can echo clinical values) |
 | 401, 403 | failed | `upstream_auth_failed` (a cached SMART token is dropped) |
 | 404, 410 | failed | `upstream_not_found` |
@@ -105,6 +108,7 @@ header's `_history/<vid>`, then `ETag: W/"<vid>"`, then the body's `meta.version
    - a delete: a later `read` must answer 410 (or 404);
    - a `patch`: the version is read back and the paths a JSON Patch adds, replaces or removes are
      checked; a FHIRPath Patch only for the version;
+   - **an async `202 Accepted` answer:** one bounded same-origin poll of `Content-Location` runs; if a committed resource version returns, normal diffing runs, otherwise L1 records `async_pending` (`Gap`, `UNVERIFIABLE`);
    - **a 5xx or a timeout:** the resource's history (the type's, for a create) since one second
      before the action started is searched for exactly one version whose `meta.source` ends in
      `#<binding token>`. HAPI writes that only when it stores request ids

@@ -125,17 +125,20 @@ type FHIRFacts struct {
 	// HC-P15 (ADR-119): what a create or update's resource is in India's national profiles (the
 	// NRCeS FHIR IG for ABDM 6.5.0, which carries the NHCX profiles). Read from meta.profile and,
 	// for a Bundle, from what it holds; zero for reads, deletes and patches.
-	BundleType      string   `json:"bundle_type,omitempty" cel:"bundle_type"`           // Bundle.type; "" when not a Bundle
-	EntryTypes      []string `json:"entry_types,omitempty" cel:"entry_types"`           // the resource types a Bundle holds, nested ones too, sorted
-	Record          string   `json:"record,omitempty" cel:"record"`                     // ABDM record: OPConsultRecord, DischargeSummaryRecord, …
-	RecordStatus    string   `json:"record_status,omitempty" cel:"record_status"`       // that record's Composition.status
-	NHCX            string   `json:"nhcx,omitempty" cel:"nhcx"`                         // ClaimBundle, CoverageEligibilityRequestBundle, …
-	ProfileMismatch bool     `json:"profile_mismatch,omitempty" cel:"profile_mismatch"` // the NHCX profile names another kind than the bundle holds
-	Claims          int64    `json:"claims,omitempty" cel:"claims"`                     // Claim resources in the request
-	ClaimUse        string   `json:"claim_use,omitempty" cel:"claim_use"`               // the first Claim's use: claim, preauthorization, predetermination, other
-	ClaimUses       []string `json:"claim_uses,omitempty" cel:"claim_uses"`             // every Claim's use, sorted
-	ClaimAmount     int64    `json:"claim_amount,omitempty" cel:"claim_amount"`         // the largest Claim.total in minor units; -1 when unknown
-	ClaimCurrency   string   `json:"claim_currency,omitempty" cel:"claim_currency"`     // lowercase ISO 4217
+	BundleType             string   `json:"bundle_type,omitempty" cel:"bundle_type"`           // Bundle.type; "" when not a Bundle
+	EntryTypes             []string `json:"entry_types,omitempty" cel:"entry_types"`           // the resource types a Bundle holds, nested ones too, sorted
+	Record                 string   `json:"record,omitempty" cel:"record"`                     // ABDM record: OPConsultRecord, DischargeSummaryRecord, …
+	RecordStatus           string   `json:"record_status,omitempty" cel:"record_status"`       // that record's Composition.status
+	NHCX                   string   `json:"nhcx,omitempty" cel:"nhcx"`                         // ClaimBundle, CoverageEligibilityRequestBundle, …
+	ProfileMismatch        bool     `json:"profile_mismatch,omitempty" cel:"profile_mismatch"` // the NHCX profile names another kind than the bundle holds
+	Claims                 int64    `json:"claims,omitempty" cel:"claims"`                     // Claim resources in the request
+	ClaimUse               string   `json:"claim_use,omitempty" cel:"claim_use"`               // the first Claim's use: claim, preauthorization, predetermination, other
+	ClaimUses              []string `json:"claim_uses,omitempty" cel:"claim_uses"`             // every Claim's use, sorted
+	ClaimAmount            int64    `json:"claim_amount,omitempty" cel:"claim_amount"`         // the largest Claim.total in minor units; -1 when unknown
+	ClaimCurrency          string   `json:"claim_currency,omitempty" cel:"claim_currency"`     // lowercase ISO 4217
+	ABDMCMID               string   `json:"abdm_cm_id,omitempty" cel:"abdm_cm_id"`
+	ConsentArtefactPresent bool     `json:"consent_artefact_present,omitempty" cel:"consent_artefact_present"`
+	ConsentArtefactDigest  string   `json:"consent_artefact_digest,omitempty" cel:"consent_artefact_digest"`
 }
 
 // RequestFacts describes the request that carried the action.
