@@ -217,6 +217,23 @@ cases:
       args: { resource_type: AllergyIntolerance, resource: { resourceType: AllergyIntolerance } }
       request: { fhir: { enriched: true, interaction: create, resource_type: AllergyIntolerance } }
     expect: { decision: require_approval, rule: allergy-problem-list-review }
+  - name: a draft DischargeSummaryRecord on ABDM without consent artefact metadata waits for a clinician
+    input:
+      tool: { name: ehr.create, connector_type: fhir, side_effect: write }
+      args: { resource_type: Bundle, resource: { resourceType: Bundle, type: document } }
+      request: { fhir: { enriched: true, interaction: create, resource_type: Bundle, bundle_type: document, record: DischargeSummaryRecord, record_status: preliminary,
+        abdm_cm_id: sbx-hie-01, consent_artefact_present: false,
+        entry_types: [Composition, Condition, Encounter, Observation, Patient, Practitioner, Procedure] } }
+    expect: { decision: require_approval, rule: abdm-consent-artefact-required, reason_contains: "consent artefact metadata" }
+  - name: a draft DischargeSummaryRecord on ABDM with consent artefact digest runs
+    input:
+      tool: { name: ehr.create, connector_type: fhir, side_effect: write }
+      args: { resource_type: Bundle, resource: { resourceType: Bundle, type: document } }
+      request: { fhir: { enriched: true, interaction: create, resource_type: Bundle, bundle_type: document, record: DischargeSummaryRecord, record_status: preliminary,
+        abdm_cm_id: sbx-hie-01, consent_artefact_present: true,
+        consent_artefact_digest: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        entry_types: [Composition, Condition, Encounter, Observation, Patient, Practitioner, Procedure] } }
+    expect: { decision: allow, rule: abdm-record-draft, verify: L1 }
   - name: a draft DischargeSummaryRecord runs
     input:
       tool: { name: ehr.create, connector_type: fhir, side_effect: write }

@@ -67,4 +67,7 @@ func TestIndiaHealthPackBoundary(t *testing.T) {
 			t.Errorf("rule %q must have decision deny, got %q", id, r.Decision)
 		}
 	}
+	if r, ok := rulesByID["abdm-consent-artefact-required"]; !ok || r.Decision != "require_approval" {
+		t.Errorf("abdm-consent-artefact-required rule = (%+v, %v), want decision require_approval", r, ok)
+	}
 }

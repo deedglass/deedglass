@@ -19,6 +19,7 @@ import (
 	"github.com/deedglass/deedglass/internal/connector"
 	"github.com/deedglass/deedglass/internal/connector/egress"
 	"github.com/deedglass/deedglass/internal/connector/fhir/igclass"
+	"github.com/deedglass/deedglass/internal/connector/fhir/nhcx"
 	"github.com/deedglass/deedglass/internal/connector/saas"
 	"github.com/deedglass/deedglass/internal/ids"
 )
@@ -265,6 +266,9 @@ func (r *req) send(st *state, call connector.Call) saas.Request {
 	if r.ifNoneExist != "" {
 		h.Set("If-None-Exist", r.ifNoneExist)
 	}
+	if st.cfg.CMID != "" {
+		h.Set("X-CM-ID", st.cfg.CMID)
+	}
 	out := saas.Request{Method: r.method, Path: r.path, Query: r.query, Header: h, Idempotent: !r.write(), ContentType: r.ctype}
 	if r.body != nil {
 		out.JSON = r.body
@@ -470,6 +474,11 @@ func result(resp *saas.Response, r *req, clientID string) connector.Result {
 	res.Meta["http_status"], res.Meta["attempts"], res.Latency = resp.Status, resp.Attempts, resp.Latency
 	if res.Evidence != nil {
 		ev["fhir_status"] = strconv.Itoa(resp.Status)
+		if resp.Status == http.StatusAccepted {
+			if loc := resp.Header.Get("Content-Location"); loc != "" {
+				ev["fhir_async_location"] = clip(loc, 512)
+			}
+		}
 		if id, vid := versionOf(resp, r); resp.Status < 300 {
 			ev["fhir_id"], ev["fhir_version"] = id, vid
 		}
@@ -529,8 +538,83 @@ func (c *Connector) Enrich(_ context.Context, inst *connector.Instance, t connec
 		if ig.Claims > 0 {
 			f["claims"], f["claim_uses"], f["claim_amount"] = ig.Claims, ig.ClaimUses, ig.ClaimAmount
 		}
+		if present, digest := abdmConsentMetadata(r.resource); present {
+			f["consent_artefact_present"] = true
+			f["consent_artefact_digest"] = digest
+		} else if st.cfg.Profile == ProfileABDM || st.cfg.CMID != "" {
+			f["consent_artefact_present"] = false
+		}
+	}
+	if st.cfg.CMID != "" {
+		f["abdm_cm_id"] = st.cfg.CMID
 	}
 	return map[string]any{"fhir": f}, nil
+}
+
+// abdmConsentMetadata extracts a SHA-256 digest of ABDM consent artefact tags, extensions, or
+// Consent resources without exposing raw consent IDs or clinical text in request.fhir.
+func abdmConsentMetadata(res map[string]any) (bool, string) {
+	if res == nil {
+		return false, ""
+	}
+	if digest := consentDigestInResource(res); digest != "" {
+		return true, digest
+	}
+	if entries, _ := res["entry"].([]any); len(entries) > 0 {
+		for _, e := range entries {
+			em, _ := e.(map[string]any)
+			child, _ := em["resource"].(map[string]any)
+			if digest := consentDigestInResource(child); digest != "" {
+				return true, digest
+			}
+		}
+	}
+	return false, ""
+}
+
+func consentDigestInResource(res map[string]any) string {
+	if res == nil {
+		return ""
+	}
+	if meta, _ := res["meta"].(map[string]any); meta != nil {
+		if tags, _ := meta["tag"].([]any); len(tags) > 0 {
+			for _, t := range tags {
+				m, _ := t.(map[string]any)
+				sys, _ := m["system"].(string)
+				code, _ := m["code"].(string)
+				if code != "" && strings.HasPrefix(sys, nhcx.PrefixIndiaABDM) && strings.Contains(strings.ToLower(sys), "consent") {
+					sum := sha256.Sum256([]byte(sys + "|" + code))
+					return "sha256:" + hex.EncodeToString(sum[:])
+				}
+			}
+		}
+	}
+	if exts, _ := res["extension"].([]any); len(exts) > 0 {
+		for _, ext := range exts {
+			m, _ := ext.(map[string]any)
+			u, _ := m["url"].(string)
+			if strings.HasPrefix(u, nhcx.PrefixIndiaABDM) && strings.Contains(strings.ToLower(u), "consent") {
+				if raw, err := json.Marshal(m); err == nil {
+					sum := sha256.Sum256(raw)
+					return "sha256:" + hex.EncodeToString(sum[:])
+				}
+			}
+		}
+	}
+	if typ, _ := res["resourceType"].(string); typ == "Consent" {
+		id, _ := res["id"].(string)
+		if ids, _ := res["identifier"].([]any); len(ids) > 0 {
+			if raw, err := json.Marshal(ids[0]); err == nil {
+				sum := sha256.Sum256(raw)
+				return "sha256:" + hex.EncodeToString(sum[:])
+			}
+		}
+		if id != "" {
+			sum := sha256.Sum256([]byte("Consent|" + id))
+			return "sha256:" + hex.EncodeToString(sum[:])
+		}
+	}
+	return ""
 }
 
 // codes are the system|code pairs of the resource's code and category, never free text.

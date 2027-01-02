@@ -30,6 +30,9 @@ src/content/docs/reference/connectors/gmail.md
 src/content/docs/reference/connectors/notion.md
 src/content/docs/reference/connectors/fhir.md
 src/content/docs/guides/fhir-server.md
+src/content/docs/guides/epic-smart-fhir.md
+src/content/docs/guides/oracle-meditech-fhir.md
+src/content/docs/guides/abdm-nhcx-fhir.md
 src/content/docs/guides/healthcare-fhir-pack.md
 src/content/docs/guides/india.md
 src/content/docs/guides/medplum.md

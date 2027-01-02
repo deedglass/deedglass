@@ -70,6 +70,7 @@ const (
 	CodeFHIRLostUpdate         Code = "fhir_lost_update_version_jump"
 	CodeFHIRDanglingReference  Code = "fhir_dangling_reference"
 	CodeFHIRDuplicateCreate    Code = "fhir_duplicate_create"
+	CodeFHIRAsyncPending       Code = "async_pending"
 )
 
 // L2 for FHIR servers on Postgres (HC-P05, ADR-108): the server's own transaction, bound by the
@@ -252,6 +253,9 @@ var entries = []Entry{
 	{CodeFHIRDuplicateCreate, Violation, "L1", `{tool} reported creating one resource, but the server stored multiple matching records ({observed}) for the same {path}.`,
 		"Review duplicate resources created across retries and use conditional create (If-None-Exist).",
 		map[string]any{"tool": "fhir.create", "path": "identifier", "observed": "2 Observation resources sharing identifier"}},
+	{CodeFHIRAsyncPending, Gap, "L1", `{tool} returned 202 Accepted for {readback} and the async job has not committed a version yet.`,
+		"Poll the Content-Location status endpoint before assuming the write committed.",
+		map[string]any{"tool": "fhir.create", "readback": "Observation write"}},
 	// L2 for FHIR servers on Postgres (HC-P05, ADR-108).
 	{CodeVersionMatched, Pass, "L2", `The server's database committed {resource} version {version} in this action's transaction, as {tool} sent it.`,
 		"Nothing.", map[string]any{"resource": "Observation/1001", "version": "2", "tool": "fhir.update"}},

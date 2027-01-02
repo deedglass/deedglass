@@ -13,6 +13,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math/big"
 	"net/http"
 	"net/url"
@@ -60,6 +61,44 @@ func bigOf(s string) (*big.Int, error) {
 		return nil, errors.New("fhir: a JWK number isn't base64url")
 	}
 	return new(big.Int).SetBytes(b), nil
+}
+
+var _ connector.CredentialChecker = (*Connector)(nil)
+
+// ValidateClientAssertionJWK validates a single private JWK or a JWK Set of 1-2 keys for SMART
+// Backend Services (RS384 >= 2048-bit RSA or ES384 EC P-384). Returned errors never quote key bytes.
+func ValidateClientAssertionJWK(raw string) error {
+	if len(raw) > 16<<10 {
+		return errors.New("private_jwk exceeds 16 KiB")
+	}
+	_, err := parseJWK(raw)
+	return err
+}
+
+// CheckCredential refuses invalid private_jwk credentials at upload time before vault encryption.
+func (c *Connector) CheckCredential(kind string, fields map[string]string) *connector.CredentialRefusal {
+	if kind != vault.KindFields {
+		return nil
+	}
+	jwkRaw := strings.TrimSpace(fields["private_jwk"])
+	if jwkRaw == "" {
+		return nil
+	}
+	if err := ValidateClientAssertionJWK(jwkRaw); err != nil {
+		return &connector.CredentialRefusal{
+			Code:    "invalid_private_jwk",
+			Param:   "secret.private_jwk",
+			Message: err.Error(),
+		}
+	}
+	return nil
+}
+
+func clampAssertionTTL(d time.Duration) time.Duration {
+	if d <= 0 || d > MaxTokenLife {
+		return MaxTokenLife
+	}
+	return d
 }
 
 // parseJWK reads a private JWK (RS384 or ES384), or a JWK Set of one or two keys whose first
@@ -170,7 +209,7 @@ func fingerprint(sec *vault.Secret) string {
 }
 
 func (c *Connector) cacheKey(inst *connector.Instance) string {
-	return "fhir:" + inst.ID.String() + ":" + inst.ConfigHash
+	return "fhir:" + inst.Env.Name + ":" + inst.ID.String() + ":" + inst.ConfigHash
 }
 
 // forget drops the instance's cached token (a 401: the next call mints again).
@@ -237,10 +276,13 @@ func (c *Connector) smartToken(ctx context.Context, inst *connector.Instance, st
 		}
 		now := c.clock()
 		id := sec.Field("client_id")
-		jti := make([]byte, 16)
-		_, _ = rand.Read(jti)
-		assertion, err := k.sign(map[string]any{"iss": id, "sub": id, "aud": tokenURL, "exp": now.Add(MaxTokenLife).Unix(),
-			"iat": now.Unix(), "jti": hex.EncodeToString(jti)})
+		var jti [16]byte
+		_, _ = rand.Read(jti[:])
+		jti[6] = (jti[6] & 0x0f) | 0x40
+		jti[8] = (jti[8] & 0x3f) | 0x80
+		jtiStr := fmt.Sprintf("%08x-%04x-%04x-%04x-%012x", jti[0:4], jti[4:6], jti[6:8], jti[8:10], jti[10:16])
+		assertion, err := k.sign(map[string]any{"iss": id, "sub": id, "aud": tokenURL, "exp": now.Add(clampAssertionTTL(MaxTokenLife)).Unix(),
+			"iat": now.Unix(), "jti": jtiStr})
 		if err != nil {
 			return nil, time.Time{}, credError("The client assertion can't be signed with the stored key.")
 		}
@@ -281,6 +323,12 @@ func (c *Connector) smartToken(ctx context.Context, inst *connector.Instance, st
 // checked against the egress rules like base_url.
 func (c *Connector) tokenURL(ctx context.Context, inst *connector.Instance, st *state) (string, error) {
 	if st.cfg.Auth.TokenURL != "" {
+		if pol := inst.Env.Egress; pol != nil {
+			if _, err := pol.CheckURL(ctx, st.cfg.Auth.TokenURL); err != nil {
+				return "", &connector.Error{Kind: connector.KindDestinationBlocked, Code: connector.CodeDestinationBlocked,
+					AgentMessage: "The FHIR server's token endpoint is blocked by Deedglass's network rules, so nothing was sent.", Err: err}
+			}
+		}
 		return st.cfg.Auth.TokenURL, nil
 	}
 	read, _ := st.clients(inst)

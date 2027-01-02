@@ -63,11 +63,14 @@ var (
 	reHeader    = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9-]{0,63}$`)
 	reScope     = regexp.MustCompile(`^system/(\*|[A-Z][A-Za-z]{1,63})\.(\*|read|write|c?r?u?d?s?)$`)
 	reTagSystem = regexp.MustCompile(`^[\x21-\x7e]{1,256}$`)
+	reCMID      = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
 )
 
 // Config is the normalized config.
 type Config struct {
 	BaseURL              string   `json:"base_url"`
+	Profile              string   `json:"profile,omitempty"`
+	CMID                 string   `json:"cm_id,omitempty"`
 	FHIRVersion          string   `json:"fhir_version"`
 	Auth                 Auth     `json:"auth"`
 	AllowedResourceTypes []string `json:"allowed_resource_types"`
@@ -119,6 +122,8 @@ func (c *Connector) Type() string { return Type }
 
 const configSchema = `{"type":"object","required":["base_url","auth","allowed_resource_types"],"properties":{
 "base_url":{"type":"string","description":"The FHIR base, like https://fhir.example.org/r4 (http in dev only)."},
+"profile":{"type":"string","enum":["generic","medplum","hapi","epic","oracle_health","meditech","abdm"],"description":"Optional EHR vendor profile for L1 normalization and L2 capability limits."},
+"cm_id":{"type":"string","description":"Optional ABDM Health Information Exchange Consent Manager id sent as X-CM-ID."},
 "fhir_version":{"type":"string","enum":["R4"]},
 "auth":{"type":"object","properties":{"kind":{"type":"string","enum":["smart_backend","bearer","none"]},"token_url":{"type":"string"},"scopes":{"type":"array","items":{"type":"string"}}}},
 "allowed_resource_types":{"type":"array","items":{"type":"string"},"description":"1 to 64 FHIR resource types, like Observation. Anything else is refused before a request is built."},
@@ -265,6 +270,19 @@ func (c *Connector) Validate(ctx context.Context, env connector.Env, raw json.Ra
 	} else {
 		cfg.BaseURL = checkURL("config.base_url", cfg.BaseURL)
 	}
+	if cfg.Profile != "" {
+		if _, ok := ProfileSpecOf(cfg.Profile); !ok {
+			add("config.profile", "profile must be one of: %s.", strings.Join(SupportedProfiles, ", "))
+		}
+	}
+	if cfg.CMID != "" {
+		if !reCMID.MatchString(cfg.CMID) {
+			add("config.cm_id", "cm_id must be 1 to 64 characters using A-Z, a-z, 0-9, '.', '_' or '-'.")
+		}
+		if cfg.Profile != "" && cfg.Profile != ProfileABDM && cfg.Profile != ProfileGeneric {
+			add("config.cm_id", "cm_id applies only to abdm or generic profiles.")
+		}
+	}
 	switch cfg.FHIRVersion {
 	case "":
 		cfg.FHIRVersion = "R4"
@@ -382,6 +400,7 @@ func (c *Connector) Validate(ctx context.Context, env connector.Env, raw json.Ra
 		add("config.redirects", "redirects must be none or same_host.")
 	}
 	validateWitness(&cfg.Witness, add)
+	validateWitnessProfile(cfg.Profile, &cfg.Witness, add)
 	if len(errs) > 0 {
 		return nil, errs
 	}

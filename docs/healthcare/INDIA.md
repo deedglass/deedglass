@@ -86,8 +86,11 @@ pack's README lists the steps.
 - **It doesn't validate against the profiles.** It reads `meta.profile` and what a bundle holds; it
   doesn't check every element against the guide's StructureDefinitions. Use the guide's validator
   for that.
-- **It doesn't check ABDM consent.** Consent artefacts aren't verified with the ABDM gateway, and
-  the connector doesn't send a consent artefact id to the policy yet.
+- **ABDM consent gateway verification is external.** When `profile: abdm` and `cm_id` are configured,
+  Deedglass sends `X-CM-ID`, exports `request.fhir.consent_artefact_present` and a SHA-256
+  `consent_artefact_digest`, and `india-health` (`abdm-consent-artefact-required`) holds gateway writes
+  without consent metadata for clinician review ([ABDM and NHCX FHIR gateway profile](../guides/abdm-nhcx-fhir.md)).
+  Live cryptographic consent verification with the ABDM HIE-CM API stays outside Deedglass.
 - **It doesn't talk to the ABDM gateway or NHCX.** It governs writes to your FHIR server. The NHCX
   gateway's response is outside Deedglass.
 - **It doesn't cover systems the agent doesn't go through Deedglass to reach.** Only calls that pass

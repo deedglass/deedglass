@@ -44,6 +44,6 @@ Activate it in shadow mode first, compare with `deedglass policy replay`, then e
 
 - No rule judges whether a clinical record, an order or a claim is right. The pack decides who may change what, and when a person looks first.
 - It doesn't validate a resource against the IG's profiles; it reads `meta.profile` and what a bundle holds.
-- ABDM consent artefacts aren't checked: that needs a consent input the connector doesn't send.
+- When `profile: abdm` and `cm_id` are set on the FHIR connector, `abdm-consent-artefact-required` checks `request.fhir.consent_artefact_present` (SHA-256 digest only); live cryptographic consent verification with the ABDM HIE-CM gateway stays outside Deedglass.
 - It doesn't send anything to the ABDM gateway or NHCX; it governs writes to your FHIR server.
 - A pack is a starting point, not a review of your setup. It decides only the calls it names; everything else falls to its default, which is deny.

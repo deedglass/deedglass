@@ -109,7 +109,7 @@ export const FULL_OUT = [
 // references, the limits in full and the specialist guides are in llms-full.txt.
 const SMALL_IN = [
   /^(index)?$/, /^quickstart$/, /^faq$/, /^get-started\//, /^concepts\//,
-  /^guides\/(?!(stripe-refunds|github|fhir-server|healthcare-fhir-pack|india|health-pilot|it-review-pack|medplum|phone-approvals|replay|rotate-keys|production|multi-agent|slack-approvals|supabase|neon|cursor-database-safety|prevent-agent-swarm-cascades)$)/,
+  /^guides\/(?!(stripe-refunds|github|fhir-server|epic-smart-fhir|oracle-meditech-fhir|abdm-nhcx-fhir|healthcare-fhir-pack|india|health-pilot|it-review-pack|medplum|phone-approvals|replay|rotate-keys|production|multi-agent|slack-approvals|supabase|neon|cursor-database-safety|prevent-agent-swarm-cascades)$)/,
   /^security\/(overview|data-handling|disclosure)$/,
 ];
 // llms-postgres.txt: checking and undoing what an agent changed in Postgres.
@@ -129,8 +129,8 @@ export const fullNote = () =>
   `- The complete documentation leaves out ${FULL_OUT.map((x) => x.what).join(', ').replace(/, ([^,]*)$/, ' and $1')}. Each is on the site: ${FULL_OUT.map((x) => SITE + x.at).filter((u, i, a) => a.indexOf(u) === i).join(', ')}`;
 export const inSmall = (id) => inFull(id) && SMALL_IN.some((re) => re.test(id));
 /** Byte budgets the gate enforces (check-llms.mjs). */
-// 0.15.0 raised small 150 → 160 KB and full 800 → 820 KB; raised to 840 KB for enterprise SIEM exports (CEF, Splunk, CSV).
-export const LLMS_BUDGET = { 'llms-small.txt': 160 * 1024, 'llms-full.txt': 840 * 1024, 'llms-postgres.txt': 150 * 1024 };
+// 0.15.0 raised small 150 → 160 KB and full 800 → 820 KB; 840 KB for SIEM exports; 860 KB for Tier-1 EHR vendor guides (S15).
+export const LLMS_BUDGET = { 'llms-small.txt': 160 * 1024, 'llms-full.txt': 860 * 1024, 'llms-postgres.txt': 150 * 1024 };
 /** The plugin joins pages with this; postbuild splits on it, drops pages and removes it. */
 export const PAGE_MARK = '\n\n<!-- deedglass:llms-page -->\n\n';
 

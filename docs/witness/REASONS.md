@@ -5,6 +5,7 @@ Every Witness verdict lists its reasons: what each check found, or what it could
 | Code | Class | Level | Message | What to do next |
 |---|---|---|---|---|
 | `any_writer` | note | L2 | `The Debezium feed from MySQL doesn't carry this action's id, so changes from any writer to these tables are compared as this action's.` | Write the ledger row in the action's own transaction so the feed names the action (docs/WITNESS_DEBEZIUM.md). |
+| `async_pending` | gap | L1 | `fhir.create returned 202 Accepted for Observation write and the async job has not committed a version yet.` | Poll the Content-Location status endpoint before assuming the write committed. |
 | `decoder_halted` | gap | L2 | `The decoder for this connector has stopped (publication_missing), so Postgres's change log wasn't read.` | Run deedglass decoder status; it names the cause and the fix. |
 | `edge_reported_success` | pass | L0 | `The edge reported success. Deedglass did not run this call itself.` | Nothing. Proxy-mode calls stay at L0 unless the system of record is witnessed (L2). |
 | `feed_incomplete` | gap | L2 | `The Debezium feed from MySQL holds only part of transaction 3e11fa47-71ca-11e1-9e33-c80aa9429562:23 (it starts at event 49 of 301), so Deedglass can't compare it.` | Turn on provide.transaction.metadata, then replay the feed from before the transaction began (docs/WITNESS_DEBEZIUM.md). |

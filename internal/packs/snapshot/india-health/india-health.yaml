@@ -205,6 +205,17 @@ rules:   # order matters: the first rule that matches decides
     notify: [email]
     verify: L1
 
+  - id: abdm-consent-artefact-required
+    description: ABDM health records sent through an ABDM gateway connector carry consent artefact metadata (digest only) before sharing.
+    match: { connector_type: fhir }
+    when: >-
+      request.fhir.interaction in ["create", "update"] && request.fhir.record != "" && request.fhir.abdm_cm_id != "" && !request.fhir.consent_artefact_present
+    decision: require_approval
+    reason: ABDM gateway writes require consent artefact metadata (digest only). Attach consent metadata or obtain clinician approval in Console › Approvals.
+    approval: { approvers: [user:clinician-1@example.org, user:clinician-2@example.org], required: 1, expires_in: 4h }
+    notify: [email]
+    verify: L1
+
   - id: abdm-record-draft
     description: An ABDM health record the agent writes as a draft (its Composition is preliminary); a clinician finalises it.
     match: { connector_type: fhir }

@@ -590,6 +590,9 @@ zero when it doesn't apply.
 | `request.fhir.claim_use`, `claim_uses` | string, list(string) | the first Claim's use, and every Claim's: `claim`, `preauthorization`, `predetermination` or `other` |
 | `request.fhir.claim_amount` | int | the largest `Claim.total` in minor units of `claim_currency` (paise for INR); `-1` when a total is missing, not a number, negative, or the claims use different or unknown currencies |
 | `request.fhir.claim_currency` | string | lowercase ISO 4217, compared with `minor("100000 inr")` |
+| `request.fhir.abdm_cm_id` | string | configured ABDM Consent Manager id (`cm_id`) when set on the connector |
+| `request.fhir.consent_artefact_present` | bool | whether the create/update payload carried ABDM consent artefact metadata |
+| `request.fhir.consent_artefact_digest` | string | `sha256:...` digest of the ABDM consent artefact metadata (raw identifiers are never stored) |
 
 A budget's `measure` sees the same variables as `when`, `request` included (S30 confirmed it with
 the starter's `refunds-per-day`):
