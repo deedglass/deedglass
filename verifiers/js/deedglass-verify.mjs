@@ -1230,7 +1230,7 @@ export async function verifyDeeds(lines, keys, { strict = false } = {}) {
 // Edition 2 adds an optional timestamps.json between keys.json and deeds.jsonl (spec/v2/BUNDLE_FORMAT.md
 // section 9). It is checked against the manifest like any file; its timestamps are not checked here.
 const NAMES = ['README.txt', 'keys.json', 'timestamps.json', 'deeds.jsonl', 'manifest.json', 'manifest.seal.json'];
-const LIMITS = { 'README.txt': 64 << 10, 'keys.json': 1 << 20, 'timestamps.json': 1 << 20, 'deeds.jsonl': 8 * 2 ** 30, 'manifest.json': 64 << 10, 'manifest.seal.json': 4 << 10 };
+const LIMITS = { 'README.txt': 64 << 10, 'keys.json': 1 << 20, 'timestamps.json': 1 << 20, 'deeds.jsonl': 8 * 2 ** 30, 'manifest.json': 64 << 10, 'manifest.seal.json': 16 << 10 };
 const invalid = (detail) => new VerifyError('bundle_invalid', { detail });
 
 /** A byte stream over the decompressed bundle, refused past the sum of the limits (a gzip bomb). */
@@ -1452,11 +1452,56 @@ async function checkManifestSeal(raw, manifestRaw, createdAt, keys) {
   } catch (e) {
     throw invalid(`The bundle manifest's seal is not strict JSON (${e.message}).`);
   }
+  const manifestDigest = await digestOf(manifestRaw);
+  const hasPQ = Boolean(keys && [...keys.keys.values()].some((k) => k.alg === 'ML-DSA-65' && !k.revoked && activeAt(k, createdAt)));
+  if (isObj(s) && 'v' in s) {
+    const hasKeys = (o, ks) => Object.keys(o).length === ks.length && ks.every((k) => k in o);
+    if (jcs(s) !== new TextDecoder().decode(raw) || !hasKeys(s, ['manifest_hash', 'object', 'seals', 'v']) ||
+        s.object !== 'deed_bundle_seal' || s.v !== 2 || !m(DIGEST, s.manifest_hash) ||
+        !Array.isArray(s.seals) || s.seals.length < 1 || s.seals.length > 4) {
+      throw invalid("The bundle manifest's seal is not as the format describes.");
+    }
+    const seenAlg = new Set();
+    const seenKid = new Set();
+    for (const item of s.seals) {
+      if (!isObj(item) || !hasKeys(item, ['alg', 'seal', 'seal_key_id']) ||
+          !m(/^[A-Za-z0-9][A-Za-z0-9-]{0,31}$/, item.alg) || seenAlg.has(item.alg) ||
+          !isId('sk', item.seal_key_id) || seenKid.has(item.seal_key_id) ||
+          !sealShape(item.alg, item.seal)) {
+        throw invalid("The bundle manifest's seal is not as the format describes.");
+      }
+      seenAlg.add(item.alg);
+      seenKid.add(item.seal_key_id);
+    }
+    const primary = s.seals[0].seal_key_id;
+    if (s.manifest_hash !== manifestDigest) throw new VerifyError('bundle_seal_invalid', { key: primary });
+    for (const item of s.seals) {
+      const bad = new VerifyError('bundle_seal_invalid', { key: item.seal_key_id });
+      if (!IMPLEMENTED.includes(item.alg)) throw bad;
+      const key = keys ? keys.keys.get(item.seal_key_id) : undefined;
+      if (!key || key.alg !== item.alg || key.revoked || !activeAt(key, createdAt)) throw bad;
+      const sig = b64urlDecode(item.seal.slice(item.seal.indexOf(':') + 1));
+      const tag = `deedglass/bundle/v2/${item.alg.toLowerCase()}\n`;
+      const ok = sig !== null && (item.alg === 'Ed25519'
+        ? await ed25519Verify(key.pub, utf8(tag + s.manifest_hash), sig)
+        : mldsa65Verify(key.pub, utf8(tag + s.manifest_hash), sig));
+      if (!ok) throw bad;
+    }
+    if (!seenAlg.has('ML-DSA-65')) throw new VerifyError('bundle_seal_invalid', { key: primary });
+    if (keys) {
+      for (const alg of IMPLEMENTED) {
+        if (!seenAlg.has(alg) && [...keys.keys.values()].some((k) => k.alg === alg && !k.revoked && activeAt(k, createdAt))) {
+          throw new VerifyError('bundle_seal_invalid', { key: primary });
+        }
+      }
+    }
+    return primary;
+  }
   const shape = isObj(s) && jcs(s) === new TextDecoder().decode(raw) && Object.keys(s).length === 4 &&
     s.object === 'deed_bundle_seal' && isId('sk', s.seal_key_id) && m(/^ed25519:[A-Za-z0-9_-]{86}$/, s.seal) && m(DIGEST, s.manifest_hash);
   if (!shape) throw invalid("The bundle manifest's seal is not as the format describes.");
   const bad = new VerifyError('bundle_seal_invalid', { key: s.seal_key_id });
-  if (s.manifest_hash !== (await digestOf(manifestRaw))) throw bad;
+  if (s.manifest_hash !== manifestDigest || createdAt >= ED25519_ALONE_BEFORE || hasPQ) throw bad;
   const key = keys ? keys.keys.get(s.seal_key_id) : undefined;
   if (!key || key.alg !== 'Ed25519' || key.revoked || !activeAt(key, createdAt)) throw bad;
   const sig = b64urlDecode(s.seal.slice(8));

@@ -15,11 +15,11 @@ import zlib
 from dataclasses import dataclass, field
 from typing import Any, BinaryIO, Iterator
 
-from . import ed25519
+from . import ed25519, mldsa
 from .canon import StrictError, jcs, parse_strict
-from .deed import DIGEST, IDS, genesis
+from .deed import DIGEST, ED25519_ALONE_BEFORE, IDS, PREFIX, SEAL_CHARS, genesis
 from .errors import VerifyError
-from .keys import KeySet, b64url_decode, valid_time
+from .keys import ALG_RE, IMPLEMENTED, KeySet, b64url_decode, valid_time
 
 NAMES = ["README.txt", "keys.json", "timestamps.json", "deeds.jsonl", "manifest.json", "manifest.seal.json"]
 LIMITS = {
@@ -28,9 +28,10 @@ LIMITS = {
     "timestamps.json": 1 << 20,
     "deeds.jsonl": 8 << 30,
     "manifest.json": 64 << 10,
-    "manifest.seal.json": 4 << 10,
+    "manifest.seal.json": 16 << 10,
 }
 TAG_BUNDLE = b"deedglass/bundle/v1\n"
+TAGS_BUNDLE_V2 = {"Ed25519": b"deedglass/bundle/v2/ed25519\n", "ML-DSA-65": b"deedglass/bundle/v2/ml-dsa-65\n"}
 HEX64 = re.compile(r"[0-9a-f]{64}")
 
 
@@ -287,13 +288,71 @@ def check_manifest(raw: bytes, br: BundleReader, obs: Observed) -> dict[str, Any
     return m
 
 
+def _seal_shape_ok(alg: str, seal: str) -> bool:
+    pre = PREFIX.get(alg)
+    if pre is not None:
+        rest = seal[len(pre):]
+        return seal.startswith(pre) and len(rest) == SEAL_CHARS[alg] and re.fullmatch(r"[A-Za-z0-9_-]+", rest) is not None
+    return re.fullmatch(r"[a-z0-9][a-z0-9-]{0,31}:[A-Za-z0-9_-]+", seal) is not None and seal.startswith(alg.lower() + ":")
+
+
 def check_manifest_seal(raw: bytes, manifest_raw: bytes, created_at: str, keys: KeySet | None) -> str:
-    """Section 4: returns the sealing key id, or raises bundle_invalid / bundle_seal_invalid."""
+    """Section 4: returns the primary sealing key id, or raises bundle_invalid / bundle_seal_invalid."""
     try:
         s = parse_strict(raw)
     except StrictError as e:
         raise invalid(f"The bundle manifest's seal is not strict JSON ({e}).") from None
-    if not isinstance(s, dict) or jcs(s) != raw or set(s) != {"manifest_hash", "object", "seal", "seal_key_id"}:
+    if not isinstance(s, dict) or jcs(s) != raw:
+        raise invalid("The bundle manifest's seal is not as the format describes.")
+    manifest_digest = "sha256:" + hashlib.sha256(manifest_raw).hexdigest()
+    has_pq = keys is not None and any(k.alg == "ML-DSA-65" and not k.revoked and k.active_at(created_at) for k in keys.keys.values())
+    if "v" in s:
+        if set(s) != {"manifest_hash", "object", "seals", "v"} or s["object"] != "deed_bundle_seal" or s["v"] != 2 or isinstance(s["v"], bool):
+            raise invalid("The bundle manifest's seal is not as the format describes.")
+        if not isinstance(s["manifest_hash"], str) or not DIGEST.fullmatch(s["manifest_hash"]):
+            raise invalid("The bundle manifest's seal is not as the format describes.")
+        seals = s["seals"]
+        if not isinstance(seals, list) or not 1 <= len(seals) <= 4:
+            raise invalid("The bundle manifest's seal is not as the format describes.")
+        seen_alg: set[str] = set()
+        seen_kid: set[str] = set()
+        for item in seals:
+            if not isinstance(item, dict) or set(item) != {"alg", "seal", "seal_key_id"}:
+                raise invalid("The bundle manifest's seal is not as the format describes.")
+            alg, seal, kid = item["alg"], item["seal"], item["seal_key_id"]
+            if not isinstance(alg, str) or not ALG_RE.fullmatch(alg) or alg in seen_alg:
+                raise invalid("The bundle manifest's seal is not as the format describes.")
+            if not isinstance(kid, str) or not IDS["sk"].fullmatch(kid) or kid in seen_kid:
+                raise invalid("The bundle manifest's seal is not as the format describes.")
+            if not isinstance(seal, str) or not _seal_shape_ok(alg, seal):
+                raise invalid("The bundle manifest's seal is not as the format describes.")
+            seen_alg.add(alg)
+            seen_kid.add(kid)
+        primary = seals[0]["seal_key_id"]
+        if s["manifest_hash"] != manifest_digest:
+            raise VerifyError("bundle_seal_invalid", key=primary)
+        for item in seals:
+            alg, seal, kid = item["alg"], item["seal"], item["seal_key_id"]
+            bad = VerifyError("bundle_seal_invalid", key=kid)
+            if alg not in IMPLEMENTED:
+                raise bad
+            key = keys.get(kid) if keys is not None else None
+            if key is None or key.alg != alg or key.revoked or not key.active_at(created_at):
+                raise bad
+            sig = b64url_decode(seal.split(":", 1)[1])
+            tag = TAGS_BUNDLE_V2.get(alg, b"deedglass/bundle/v2/" + alg.lower().encode() + b"\n")
+            ok = sig is not None and (ed25519.verify if alg == "Ed25519" else mldsa.verify)(key.public_key, tag + s["manifest_hash"].encode(), sig)
+            if not ok:
+                raise bad
+        if "ML-DSA-65" not in seen_alg:
+            raise VerifyError("bundle_seal_invalid", key=primary)
+        if keys is not None:
+            for alg in sorted(IMPLEMENTED):
+                if alg not in seen_alg and any(k.alg == alg and not k.revoked and k.active_at(created_at) for k in keys.keys.values()):
+                    raise VerifyError("bundle_seal_invalid", key=primary)
+        return primary
+
+    if set(s) != {"manifest_hash", "object", "seal", "seal_key_id"}:
         raise invalid("The bundle manifest's seal is not as the format describes.")
     if s["object"] != "deed_bundle_seal" or not isinstance(s["seal_key_id"], str) or not IDS["sk"].fullmatch(s["seal_key_id"]):
         raise invalid("The bundle manifest's seal is not as the format describes.")
@@ -303,7 +362,7 @@ def check_manifest_seal(raw: bytes, manifest_raw: bytes, created_at: str, keys: 
         raise invalid("The bundle manifest's seal is not as the format describes.")
     kid = s["seal_key_id"]
     bad = VerifyError("bundle_seal_invalid", key=kid)
-    if s["manifest_hash"] != "sha256:" + hashlib.sha256(manifest_raw).hexdigest():
+    if s["manifest_hash"] != manifest_digest or created_at >= ED25519_ALONE_BEFORE or has_pq:
         raise bad
     key = keys.get(kid) if keys is not None else None
     if key is None or key.alg != "Ed25519" or key.revoked or not key.active_at(created_at):

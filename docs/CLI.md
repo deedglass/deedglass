@@ -399,7 +399,7 @@ Every string that came from a deed or a file is shown safely on a terminal: cont
 | `seal_keys` | each key used: `{id, thumbprint, deeds, first_seq, last_seq, source}` |
 | `keys_pinned` | whether the keys came from you (`--keys`, `--pin`) |
 | `kinds`, `verdicts_recorded` | counts by deed kind, and by the Witness verdict written in each deed (`verify` does not re-run the Witness) |
-| `bundle` | `{manifest: ok\|mismatch, manifest_seal: ok\|missing\|invalid, sealed_by, files, input}` or null |
+| `bundle` | `{manifest: ok\|mismatch, manifest_seal: ok\|missing\|invalid, sealed_by, sealed_by_keys?, files, input}` or null |
 | `failures` | `{code, seq, deed, input, line, field, expected, computed, message, next}`; `expected`/`computed` are the hashes for `body_hash_mismatch` |
 | `warnings` | `{code, message, next}`: `keys_not_pinned`, `manifest_unsealed`, `test_keys` |
 | `duration_ms`, `verifier` | how long it took, and which build checked |

@@ -199,6 +199,13 @@ func (w *Writer) WriteDeed(canonicalEnvelope []byte) error {
 // sealed with s (the exporter's active seal key), then closes the tar and gzip streams. It does not
 // close the underlying writer.
 func (w *Writer) Close(s deed.Signer) (*Manifest, error) {
+	return w.CloseDual(s)
+}
+
+// CloseDual finishes deeds.jsonl, writes manifest.json and either a v1 Ed25519 manifest.seal.json
+// (when extra is empty or contains only nil signers) or a dual-signed v2 manifest.seal.json when
+// one or more non-nil post-quantum signers are provided alongside s.
+func (w *Writer) CloseDual(s deed.Signer, extra ...deed.AlgSigner) (*Manifest, error) {
 	if w.err != nil {
 		return nil, w.err
 	}
@@ -226,8 +233,23 @@ func (w *Writer) Close(s deed.Signer) (*Manifest, error) {
 		return nil, err
 	}
 	delete(w.files, NameManifest) // the manifest does not list itself
-	if s != nil {
-		bs, err := deed.SealManifest(s, mb)
+	var pq []deed.AlgSigner
+	for _, x := range extra {
+		if x != nil {
+			pq = append(pq, x)
+		}
+	}
+	if s != nil || len(pq) > 0 {
+		var bs *deed.BundleSeal
+		if len(pq) == 0 {
+			bs, err = deed.SealManifest(s, mb)
+		} else {
+			if s == nil {
+				return nil, fmt.Errorf("%w: dual manifest sealing requires an Ed25519 signer", ErrWriter)
+			}
+			signers := append([]deed.AlgSigner{deed.AsAlgSigner(s)}, pq...)
+			bs, err = deed.SealManifestV2(signers, mb)
+		}
 		if err != nil {
 			return nil, err
 		}

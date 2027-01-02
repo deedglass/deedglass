@@ -72,21 +72,35 @@ var algs = map[string]*algSpec{
 				j.Kid == k.ID && j.Use == "sig"
 		},
 	},
-	// ML-DSA-65 (ADR-109): Go 1.27's crypto/mldsa. Pure ML-DSA over the tagged input with the empty
-	// context string, as RFC 9964 requires for COSE and JOSE, so any FIPS 204 library checks it.
+	// ML-DSA-65 (ADR-109): pure FIPS 204 ML-DSA-65 over the tagged input with empty context,
+	// pre-expanding the public matrix A and -NTT(t1*2^13) once when keys.json is parsed.
 	AlgMLDSA65: {
 		name: AlgMLDSA65, prefix: "ml-dsa-65:", tag: TagDeedV2MLDSA65,
 		keySize: mldsa.MLDSA65PublicKeySize, sigSize: mldsa.MLDSA65SignatureSize,
-		parseKey: func(raw []byte) (any, error) { return mldsa.NewPublicKey(mldsa.MLDSA65(), raw) },
-		verify: func(pub any, msg, sig []byte) bool {
-			return mldsa.Verify(pub.(*mldsa.PublicKey), msg, sig, nil) == nil
-		},
+		parseKey: parseMLDSA65Key,
+		verify:   verifyMLDSA65Key,
 		jwkOK: func(j JWK, k *SealKey) bool {
 			return j.Kty == "AKP" && j.Alg == AlgMLDSA65 && j.Pub == k.PublicKey && j.Crv == "" && j.X == "" &&
 				j.Kid == k.ID && j.Use == "sig"
 		},
 	},
 }
+
+var b64URLChar = func() [256]bool {
+	var t [256]bool
+	for c := byte('A'); c <= 'Z'; c++ {
+		t[c] = true
+	}
+	for c := byte('a'); c <= 'z'; c++ {
+		t[c] = true
+	}
+	for c := byte('0'); c <= '9'; c++ {
+		t[c] = true
+	}
+	t['-'] = true
+	t['_'] = true
+	return t
+}()
 
 // Algs lists the implemented algorithms, Ed25519 first.
 func Algs() []string {
@@ -117,16 +131,48 @@ func acceptedAlone(alg string, t time.Time) bool {
 	return ok && (a.aloneUntil.IsZero() || t.Before(a.aloneUntil))
 }
 
-// openAlgSeal checks one seal of an implemented algorithm over tag + body_hash.
+// openAlgSeal checks one seal of an implemented algorithm over tag + body_hash with stack buffers.
 func openAlgSeal(a *algSpec, pub any, tag, bodyHash, seal string) bool {
 	if !a.sealShapeOK(seal) {
 		return false
 	}
-	sig, err := b64.DecodeString(seal[len(a.prefix):])
+	var msgBuf [128]byte
+	nMsg := copy(msgBuf[:], tag)
+	nMsg += copy(msgBuf[nMsg:], bodyHash)
+	msg := msgBuf[:nMsg]
+
+	enc := seal[len(a.prefix):]
+	if m, ok := pub.(*mldsa65Pub); ok {
+		var encBuf [4412]byte
+		var sigBuf [mldsa.MLDSA65SignatureSize]byte
+		if len(enc) > len(encBuf) {
+			return false
+		}
+		copy(encBuf[:], enc)
+		n, err := b64.Decode(sigBuf[:], encBuf[:len(enc)])
+		if err != nil || n != mldsa.MLDSA65SignatureSize { //deedglass:allow-compare decoded public signature length
+			return false
+		}
+		return m.verify(msg, sigBuf[:n])
+	}
+	if edPub, ok := pub.(ed25519.PublicKey); ok {
+		var encBuf [86]byte
+		var sigBuf [ed25519.SignatureSize]byte
+		if len(enc) != len(encBuf) {
+			return false
+		}
+		copy(encBuf[:], enc)
+		n, err := b64.Decode(sigBuf[:], encBuf[:])
+		if err != nil || n != ed25519.SignatureSize { //deedglass:allow-compare decoded public signature length
+			return false
+		}
+		return ed25519.Verify(edPub, msg, sigBuf[:n])
+	}
+	sig, err := b64.DecodeString(enc)
 	if err != nil || len(sig) != a.sigSize {
 		return false
 	}
-	return a.verify(pub, []byte(tag+bodyHash), sig)
+	return a.verify(pub, msg, sig)
 }
 
 // parseEd25519Key refuses small-order and non-canonical points (attack case A13).
@@ -147,9 +193,9 @@ func (a *algSpec) sealShapeOK(seal string) bool {
 	if !strings.HasPrefix(seal, a.prefix) || len(seal) != len(a.prefix)+sealChars(a.sigSize) {
 		return false
 	}
-	for i := len(a.prefix); i < len(seal); i++ {
-		c := seal[i]
-		if !('A' <= c && c <= 'Z' || 'a' <= c && c <= 'z' || '0' <= c && c <= '9' || c == '-' || c == '_') {
+	s := seal[len(a.prefix):]
+	for i := 0; i < len(s); i++ {
+		if !b64URLChar[s[i]] {
 			return false
 		}
 	}

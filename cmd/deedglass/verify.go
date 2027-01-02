@@ -500,7 +500,11 @@ func checkBundle(v *deed.Verifier, in *vInput, ks *deed.KeySet) {
 		return
 	}
 	st.Files++
-	st.SealedBy = &seal.SealKeyID
+	primary := seal.PrimaryKeyID()
+	st.SealedBy = &primary
+	if seal.V == deed.VersionV2 {
+		st.SealedByKeys = seal.KeyIDs()
+	}
 	created, _ := deed.ParseTime(m.CreatedAt)
 	if ks == nil {
 		ks = &deed.KeySet{}
@@ -659,7 +663,13 @@ func printVerify(e *Env, rep *deed.Report, o verifyOpts, multi bool) {
 		printVerbose(e, rep)
 	}
 	if b := rep.Bundle; b != nil && b.Manifest == "ok" {
-		if b.SealedBy != nil {
+		if len(b.SealedByKeys) > 1 {
+			ids := make([]string, len(b.SealedByKeys))
+			for i, id := range b.SealedByKeys {
+				ids[i] = shortID(id)
+			}
+			line(s.OKLine("Bundle manifest matches " + ui.Sep + " sealed by " + strings.Join(ids, " + ")))
+		} else if b.SealedBy != nil {
 			line(s.OKLine("Bundle manifest matches " + ui.Sep + " sealed by " + shortID(*b.SealedBy)))
 		} else {
 			line(s.OKLine("Bundle manifest matches"))

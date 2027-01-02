@@ -9,14 +9,17 @@ from dataclasses import dataclass
 from typing import Any
 
 from .._copy import CRYPTO_MISSING
+from . import _mldsa
 from ._b64 import decode_b64url
 from ._jcs import canonicalize
-from ._keys import ALG_ED25519, KeySet, sha256_digest
+from ._keys import ALG_ED25519, ALG_MLDSA65, IMPLEMENTED_ALGS, KeySet, sha256_digest
 from ._schema import (
     RE_ADMIN_ACT,
+    RE_ALG,
     RE_CURRENCY,
     RE_DIGEST,
     RE_ERROR_CODE,
+    RE_GENERIC_SEAL,
     RE_HEADER_REF,
     RE_METHOD,
     RE_REF_ID,
@@ -36,7 +39,14 @@ from ._verror import VerifyError, malformed, schema_field, unsupported
 
 MAX_INPUT_BYTES = 64 * 1024
 MAX_ENVELOPE_BYTES = 16 * 1024
+_MAX_CANON_BYTES = {1: 16 * 1024, 2: 24 * 1024}
 TAG_DEED = "deedglass/deed/v1\n"
+TAGS_V2 = {
+    ALG_ED25519: "deedglass/deed/v2/ed25519\n",
+    ALG_MLDSA65: "deedglass/deed/v2/ml-dsa-65\n",
+}
+_PREFIX = {ALG_ED25519: "ed25519:", ALG_MLDSA65: "ml-dsa-65:"}
+_SEAL_CHARS = {ALG_ED25519: 86, ALG_MLDSA65: 4412}
 # The accept policy's date (DEED_SPEC.md §11.4): Ed25519 alone only for deeds issued before
 # 2035-01-01T00:00:00.000Z (NIST IR 8547 ipd), in milliseconds since the epoch.
 ED25519_ALONE_UNTIL = 2051222400000
@@ -44,7 +54,10 @@ TAG_GENESIS = "deedglass/genesis\n"
 MAX = 9007199254740991
 
 _ENVELOPE = ("object", "id", "body", "body_hash", "seal", "seal_key_id")
-_BODY = (
+_ENVELOPE_V2 = ("object", "id", "body", "body_hash", "seals")
+_SEAL_ITEM = ("alg", "seal", "seal_key_id")
+_SEAL_KEY_REF = ("alg", "id")
+_BODY_PREFIX = (
     "v",
     "kind",
     "deed_id",
@@ -63,8 +76,9 @@ _BODY = (
     "cost",
     "admin",
     "amends",
-    "seal_key_id",
 )
+_BODY = (*_BODY_PREFIX, "seal_key_id")
+_BODY_V2 = (*_BODY_PREFIX, "seal_keys")
 _AGENT = ("id", "name")
 _ACTION = ("id", "tool", "connector", "mode", "request_digest", "intent_hash", "intent_signed")
 _POLICY = ("id", "version_id", "version_hash", "mode", "decision", "rule_id")
@@ -94,6 +108,7 @@ class DeedResult:
     issued_at: int
     seal_key_id: str
     canonical: bool
+    seal_key_ids: tuple[str, ...] = ()
 
 
 def _with_refs(e: VerifyError, body: dict[str, Any] | None) -> VerifyError:
@@ -108,15 +123,50 @@ def _with_refs(e: VerifyError, body: dict[str, Any] | None) -> VerifyError:
     return e
 
 
+def _seal_shape_ok(alg: str, seal: str) -> bool:
+    pre = _PREFIX.get(alg)
+    if pre is not None:
+        if not seal.startswith(pre):
+            return False
+        rest = seal[len(pre) :]
+        return len(rest) == _SEAL_CHARS[alg] and all(
+            ("A" <= c <= "Z") or ("a" <= c <= "z") or ("0" <= c <= "9") or c in "-_" for c in rest
+        )
+    return bool(RE_GENERIC_SEAL.match(seal)) and seal.startswith(alg.lower() + ":")
+
+
+def _parse_seals(raw: Any) -> list[dict[str, str]]:
+    if not isinstance(raw, list) or not (1 <= len(raw) <= 4):
+        raise schema_field("seals", "must have 1 to 4 entries")
+    out: list[dict[str, str]] = []
+    for i, item in enumerate(raw):
+        o = as_obj(item, f"seals[{i}]")
+        closed(o, _SEAL_ITEM)
+        d = Decoder()
+        alg = d.s(o, "alg")
+        seal = d.s(o, "seal")
+        kid = d.s(o, "seal_key_id")
+        d.check()
+        if not RE_ALG.match(alg):
+            raise schema_field(f"seals[{i}].alg", "must be 1-32 characters of A-Z a-z 0-9 -")
+        if not _seal_shape_ok(alg, seal):
+            raise schema_field(f"seals[{i}].seal", f"must match {alg} seal shape")
+        if not is_id("sk", kid):
+            raise schema_field(f"seals[{i}].seal_key_id", "must be an sk_ id")
+        out.append({"alg": alg, "seal": seal, "seal_key_id": kid})
+    return out
+
+
 def _body_from_tree(v: Any) -> dict[str, Any]:
     try:
         o = as_obj(v, "")
     except VerifyError:
         raise schema_field("body", "must be an object") from None
     ver = o.m.get("v")
-    if isinstance(ver, int) and not isinstance(ver, bool) and ver != 1:
+    if isinstance(ver, int) and not isinstance(ver, bool) and ver not in (1, 2):
         raise unsupported(ver)
-    closed(o, _BODY)
+    vnum = ver if isinstance(ver, int) and not isinstance(ver, bool) else 1
+    closed(o, _BODY if vnum == 1 else _BODY_V2)
     d = Decoder()
     b: dict[str, Any] = {
         "v": d.i(o, "v"),
@@ -129,7 +179,6 @@ def _body_from_tree(v: Any) -> dict[str, Any]:
         "on_behalf_of": d.ns(o, "on_behalf_of"),
         "session": d.ns(o, "session"),
         "amends": d.ns(o, "amends"),
-        "seal_key_id": d.s(o, "seal_key_id"),
         "agent": None,
         "action": None,
         "policy": None,
@@ -139,6 +188,22 @@ def _body_from_tree(v: Any) -> dict[str, Any]:
         "cost": None,
         "admin": None,
     }
+    if vnum == 1:
+        b["seal_key_id"] = d.s(o, "seal_key_id")
+    else:
+        raw_sk = o.m.get("seal_keys")
+        if not isinstance(raw_sk, list) or not (1 <= len(raw_sk) <= 4):
+            d.err = d.err or schema_field("seal_keys", "must have 1 to 4 entries")
+            b["seal_keys"] = []
+        else:
+            refs: list[dict[str, str]] = []
+            for i, item in enumerate(raw_sk):
+                if d.err is not None:
+                    break
+                so = as_obj(item, f"seal_keys[{i}]")
+                closed(so, _SEAL_KEY_REF)
+                refs.append({"alg": d.s(so, "alg"), "id": d.s(so, "id")})
+            b["seal_keys"] = refs
     a = d.obj(o, "agent", _AGENT)
     if a:
         b["agent"] = {"id": d.s(a, "id"), "name": d.s(a, "name")}
@@ -222,8 +287,9 @@ def _body_from_tree(v: Any) -> dict[str, Any]:
 
 
 def _validate(b: dict[str, Any]) -> None:
-    if b["v"] != 1:
-        raise unsupported(b["v"])
+    vnum = b["v"]
+    if vnum not in (1, 2):
+        raise unsupported(vnum)
     kind = b["kind"]
     if kind not in ("action", "admin", "amendment"):
         raise schema_field("kind", "must be action, admin or amendment")
@@ -235,8 +301,19 @@ def _validate(b: dict[str, Any]) -> None:
         raise schema_field("prev_hash", "must be sha256:<64 hex>")
     if parse_time(b["issued_at"]) is None:
         raise schema_field("issued_at", "must be YYYY-MM-DDTHH:MM:SS.mmmZ")
-    if not is_id("sk", b["seal_key_id"]):
-        raise schema_field("seal_key_id", "must be an sk_ id")
+    if vnum == 1:
+        if not is_id("sk", b["seal_key_id"]):
+            raise schema_field("seal_key_id", "must be an sk_ id")
+    else:
+        seen_alg: set[str] = set()
+        seen_id: set[str] = set()
+        for i, sk in enumerate(b["seal_keys"]):
+            if not RE_ALG.match(sk["alg"]) or sk["alg"] in seen_alg:
+                raise schema_field(f"seal_keys[{i}].alg", "must name distinct algorithms")
+            if not is_id("sk", sk["id"]) or sk["id"] in seen_id:
+                raise schema_field(f"seal_keys[{i}].id", "must name distinct sk_ ids")
+            seen_alg.add(sk["alg"])
+            seen_id.add(sk["id"])
     if not is_id("org", b["org"]):
         raise schema_field("org", "must be an org_ id")
     action, admin, amend = kind == "action", kind == "admin", kind == "amendment"
@@ -427,13 +504,16 @@ def parse_envelope(raw: bytes | str) -> _Parsed:
                 VerifyError("id_mismatch", detail=f"envelope id {did_env}, body deed_id {did}"),
                 body_tree,
             )
+    ver = 1
     if body_tree is not None:
         n = body_tree.get("v")
-        if isinstance(n, int) and not isinstance(n, bool) and n != 1:
-            raise _with_refs(unsupported(n), body_tree)
+        if isinstance(n, int) and not isinstance(n, bool):
+            if n not in (1, 2):
+                raise _with_refs(unsupported(n), body_tree)
+            ver = n
     o = Obj(top, "")
     try:
-        closed(o, _ENVELOPE)
+        closed(o, _ENVELOPE if ver == 1 else _ENVELOPE_V2)
     except VerifyError as e:
         raise _with_refs(e, body_tree) from None
     d = Decoder()
@@ -441,11 +521,19 @@ def parse_envelope(raw: bytes | str) -> _Parsed:
         "object": "deed",
         "id": d.s(o, "id"),
         "body_hash": d.s(o, "body_hash"),
-        "seal": d.s(o, "seal"),
-        "seal_key_id": d.s(o, "seal_key_id"),
     }
-    if d.err is not None:
-        raise _with_refs(d.err, body_tree)
+    if ver == 1:
+        env["seal"] = d.s(o, "seal")
+        env["seal_key_id"] = d.s(o, "seal_key_id")
+        if d.err is not None:
+            raise _with_refs(d.err, body_tree)
+    else:
+        if d.err is not None:
+            raise _with_refs(d.err, body_tree)
+        try:
+            env["seals"] = _parse_seals(top.get("seals"))
+        except VerifyError as e:
+            raise _with_refs(e, body_tree) from None
     try:
         body = _body_from_tree(top.get("body"))
     except VerifyError as ve:
@@ -461,26 +549,45 @@ def parse_envelope(raw: bytes | str) -> _Parsed:
         raise _with_refs(ve, body_tree) from None
     if not RE_DIGEST.match(env["body_hash"]):
         raise _with_refs(schema_field("body_hash", "must be sha256:<64 hex>"), body_tree)
-    if not RE_SEAL.match(env["seal"]):
-        raise _with_refs(schema_field("seal", "must be ed25519:<86 base64url characters>"), body_tree)
-    if not is_id("sk", env["seal_key_id"]):
-        raise _with_refs(schema_field("seal_key_id", "must be an sk_ id"), body_tree)
+    if ver == 1:
+        if not RE_SEAL.match(env["seal"]):
+            raise _with_refs(schema_field("seal", "must be ed25519:<86 base64url characters>"), body_tree)
+        if not is_id("sk", env["seal_key_id"]):
+            raise _with_refs(schema_field("seal_key_id", "must be an sk_ id"), body_tree)
     body_jcs = canonicalize(top["body"])
-    env_jcs = (
-        '{"body":'
-        + body_jcs
-        + ',"body_hash":"'
-        + env["body_hash"]
-        + '","id":"'
-        + env["id"]
-        + '","object":"deed","seal":"'
-        + env["seal"]
-        + '","seal_key_id":"'
-        + env["seal_key_id"]
-        + '"}'
-    )
-    if len(env_jcs.encode("utf-8")) > MAX_ENVELOPE_BYTES:
-        raise _with_refs(malformed(f"its canonical form is larger than {MAX_ENVELOPE_BYTES >> 10} KiB"), body_tree)
+    if ver == 1:
+        env_jcs = (
+            '{"body":'
+            + body_jcs
+            + ',"body_hash":"'
+            + env["body_hash"]
+            + '","id":"'
+            + env["id"]
+            + '","object":"deed","seal":"'
+            + env["seal"]
+            + '","seal_key_id":"'
+            + env["seal_key_id"]
+            + '"}'
+        )
+    else:
+        seals_jcs = ",".join(
+            '{"alg":"' + s["alg"] + '","seal":"' + s["seal"] + '","seal_key_id":"' + s["seal_key_id"] + '"}'
+            for s in env["seals"]
+        )
+        env_jcs = (
+            '{"body":'
+            + body_jcs
+            + ',"body_hash":"'
+            + env["body_hash"]
+            + '","id":"'
+            + env["id"]
+            + '","object":"deed","seals":['
+            + seals_jcs
+            + "]}"
+        )
+    max_canon = _MAX_CANON_BYTES[ver]
+    if len(env_jcs.encode("utf-8")) > max_canon:
+        raise _with_refs(malformed(f"its canonical form is larger than {max_canon >> 10} KiB"), body_tree)
     return _Parsed(env, body, body_jcs, env_jcs)
 
 
@@ -517,36 +624,88 @@ def verify_envelope(raw: bytes | str, keys: KeySet, *, strict: bool = False) -> 
     """Checks one deed against a key set in Go's order. Raises VerifyError on the first failure."""
     p = parse_envelope(raw)
     env, b = p.env, p.body
+    ver = int(b["v"])
+    primary_kid = env["seal_key_id"] if ver == 1 else env["seals"][0]["seal_key_id"]
 
-    def fail(code: str) -> VerifyError:
-        return VerifyError(code, seq=b["seq"], deed_id=b["deed_id"], key=env["seal_key_id"], issued_at=b["issued_at"])
+    def fail(code: str, *, key: str = primary_kid, detail: str = "") -> VerifyError:
+        return VerifyError(
+            code,
+            seq=b["seq"],
+            deed_id=b["deed_id"],
+            key=key,
+            detail=detail,
+            issued_at=b["issued_at"],
+        )
 
     if sha256_digest(p.body_jcs) != env["body_hash"]:
         raise fail("body_hash_mismatch")
-    if env["seal_key_id"] != b["seal_key_id"]:
-        raise fail("seal_key_mismatch")
-    e = keys.lookup(env["seal_key_id"])
-    if e is None:
-        raise fail("seal_key_unknown")
-    if e.key.alg != ALG_ED25519:
-        raise fail("seal_invalid")  # a seal is checked only with a key of its own algorithm (ADR-109)
+
+    if ver == 1:
+        if env["seal_key_id"] != b["seal_key_id"]:
+            raise fail("seal_key_mismatch")
+        seals = [{"alg": ALG_ED25519, "seal": env["seal"], "seal_key_id": env["seal_key_id"]}]
+    else:
+        seals = env["seals"]
+        named = {s["seal_key_id"] for s in seals}
+        for sk in b["seal_keys"]:
+            if sk["id"] not in named:
+                raise fail("seal_missing", key=sk["id"], detail=f"{sk['alg']} {sk['id']}")
+        want = [(sk["alg"], sk["id"]) for sk in b["seal_keys"]]
+        got = [(s["alg"], s["seal_key_id"]) for s in seals]
+        if want != got:
+            raise fail("seal_key_mismatch")
+
     issued = parse_time(b["issued_at"])
     assert issued is not None
-    c = keys.valid_at(env["seal_key_id"], issued)
-    if c:
-        raise fail(c)
-    if not open_seal(keys, env["seal_key_id"], TAG_DEED + env["body_hash"], env["seal"]):
-        raise fail("seal_invalid")
+
+    for s in seals:
+        alg, kid = s["alg"], s["seal_key_id"]
+        if alg not in IMPLEMENTED_ALGS:
+            raise fail("unsupported_algorithm", key=kid, detail=alg)
+        e = keys.lookup(kid)
+        if e is None:
+            raise fail("seal_key_unknown", key=kid)
+        if e.key.alg != alg:
+            raise fail("seal_invalid", key=kid)
+        c = keys.valid_at(kid, issued)
+        if c:
+            raise fail(c, key=kid)
+        sig = decode_b64url(s["seal"][len(_PREFIX[alg]) :])
+        msg = (TAG_DEED if ver == 1 else TAGS_V2[alg]) + env["body_hash"]
+        if sig is None:
+            raise fail("seal_invalid", key=kid)
+        if alg == ALG_ED25519:
+            ok = _ed25519_verify(e.pub, msg.encode("utf-8"), sig)
+        else:
+            ok = _mldsa.verify_prepared(e.verifier, msg.encode("utf-8"), sig)
+        if not ok:
+            raise fail("seal_invalid", key=kid)
+
     # The accept policy (DEED_SPEC.md §11.4), by issued_at only.
-    if issued >= ED25519_ALONE_UNTIL:
+    algs_present = {s["alg"] for s in seals}
+    if not (ALG_MLDSA65 in algs_present or (ALG_ED25519 in algs_present and issued < ED25519_ALONE_UNTIL)):
         raise fail("seal_missing")
-    if any(a != ALG_ED25519 for a in keys.active_algs(issued)):
-        raise fail("seal_missing")
+    for req_alg in keys.active_algs(issued):
+        if req_alg not in algs_present:
+            raise fail("seal_missing", detail=f"the key set holds an active {req_alg} key")
+
     raw_b = raw.encode("utf-8") if isinstance(raw, str) else raw
     canonical = raw_b == p.env_jcs.encode("utf-8")
     if strict and not canonical:
         raise fail("non_canonical")
-    return DeedResult(env, b, env["body_hash"], b["seq"], b["deed_id"], b["org"], issued, env["seal_key_id"], canonical)
+    kids = tuple(s["seal_key_id"] for s in seals)
+    return DeedResult(
+        env,
+        b,
+        env["body_hash"],
+        b["seq"],
+        b["deed_id"],
+        b["org"],
+        issued,
+        primary_kid,
+        canonical,
+        kids,
+    )
 
 
 def computed_body_hash(raw: bytes | str) -> tuple[dict[str, Any], str] | None:

@@ -16,9 +16,13 @@ exactly what [`../v1/BUNDLE_FORMAT.md`](../v1/BUNDLE_FORMAT.md) describes (`"v":
 - **`keys.json`** holds every key the deeds name, of every algorithm: a v2 deed names one key per
   seal (`seal_keys`), so a dual-sealed bundle lists the issuer's Ed25519 and ML-DSA-65 keys. A key of
   an algorithm the reader doesn't implement is kept and never used (DEED_SPEC.md §10.2).
-- **`manifest.seal.json`** stays an Ed25519 seal over `"deedglass/bundle/v1\n" + manifest_hash`,
-  made with the exporter's active Ed25519 key, even when the deeds are dual-sealed. A second manifest
-  seal is a follow-up (ADR-109 §9).
+- **`manifest.seal.json`** stays an Ed25519 seal over `"deedglass/bundle/v1\n" + manifest_hash`
+  for v1 exports without an active post-quantum key, or uses dual-sealed `v: 2` (`Ed25519` over
+  `"deedglass/bundle/v2/ed25519\n" + manifest_hash` and `ML-DSA-65` over
+  `"deedglass/bundle/v2/ml-dsa-65\n" + manifest_hash`, `16 KiB` limit) when an active post-quantum
+  signer is configured (`archive.Writer.CloseDual`). When an active `ML-DSA-65` key exists at
+  `created_at`, single-key `v1` manifest seals or stripped `v2` seals fail verification
+  (`bundle_seal_invalid`).
 - **`timestamps.json`** (optional, TY-03, ADR-112) may sit between `keys.json` and `deeds.jsonl`:
   independent timestamps of chain heads (§9). A bundle without it is exactly a v1 bundle, byte for
   byte. A bundle with it has six entries at most, and its manifest lists it.
@@ -104,3 +108,4 @@ reader may compare heads from files other than the bundle's own; the rules are t
 |---|---|---|
 | 2026-10-19 | Edition 2: v2 lines in `deeds.jsonl` (24 KiB each), keys of more than one algorithm in `keys.json`. No change to the format, its limits or the manifest seal. | ADR-109, TY-01 |
 | 2026-10-20 | The optional `timestamps.json` entry (§9): head timestamps from RFC 3161 TSAs and transparency services, and the codes `timestamp_invalid`, `timestamp_mismatch` and `chain_tail_missing`. A bundle without it is unchanged. | ADR-112, TY-03 |
+| 2027-01-02 | Dual-signed `manifest.seal.json` (`v: 2`, `16 KiB` limit, `Ed25519 + ML-DSA-65`) when an active post-quantum signer is configured, with `v1` bundles preserved byte-for-byte. | S17 |

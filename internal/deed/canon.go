@@ -26,6 +26,10 @@ const (
 	TagDeedV2MLDSA65 = "deedglass/deed/v2/ml-dsa-65\n"
 	// TagBundle is the export-bundle manifest's domain tag (S05).
 	TagBundle = "deedglass/bundle/v1\n"
+	// TagBundleV2Ed25519 is a v2 dual-sealed bundle manifest's Ed25519 domain tag.
+	TagBundleV2Ed25519 = "deedglass/bundle/v2/ed25519\n"
+	// TagBundleV2MLDSA65 is a v2 dual-sealed bundle manifest's ML-DSA-65 domain tag.
+	TagBundleV2MLDSA65 = "deedglass/bundle/v2/ml-dsa-65\n"
 	// TagIntent is the signed-intent domain tag (S09).
 	TagIntent = "deedglass/intent/v1\n"
 	// TagGenesis is hashed with the org id to form the prev_hash of seq 1.

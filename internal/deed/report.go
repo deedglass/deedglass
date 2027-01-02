@@ -91,11 +91,12 @@ type KeyUse struct {
 
 // BundleStatus describes an export bundle's manifest checks.
 type BundleStatus struct {
-	Manifest     string  `json:"manifest"`      // ok | mismatch
-	ManifestSeal string  `json:"manifest_seal"` // ok | missing | invalid
-	SealedBy     *string `json:"sealed_by"`     // the manifest seal's key id
-	Files        int     `json:"files"`
-	Input        string  `json:"input"`
+	Manifest     string   `json:"manifest"`                 // ok | mismatch
+	ManifestSeal string   `json:"manifest_seal"`            // ok | missing | invalid
+	SealedBy     *string  `json:"sealed_by"`                // the primary manifest seal's key id
+	SealedByKeys []string `json:"sealed_by_keys,omitempty"` // all manifest seal key ids when dual-sealed (v2)
+	Files        int      `json:"files"`
+	Input        string   `json:"input"`
 }
 
 // Failure is one failed check. Message and Next are the copy from messages.go.

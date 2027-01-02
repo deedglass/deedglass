@@ -282,21 +282,23 @@ class Verifier:
         rep.kinds[kind] = rep.kinds.get(kind, 0) + 1
         verdict = r.body["witness"]["verdict"] if r.body["witness"] else "none"
         rep.verdicts_recorded[verdict] = rep.verdicts_recorded.get(verdict, 0) + 1
-        k = self._tally.get(r.seal_key_id)
-        if k is None:
-            e = self._keys.lookup(r.seal_key_id) if self._keys else None
-            k = {
-                "id": r.seal_key_id,
-                "thumbprint": e.key.thumbprint if e else "",
-                "deeds": 0,
-                "first_seq": r.seq,
-                "last_seq": r.seq,
-                "source": self._key_source,
-            }
-            self._tally[r.seal_key_id] = k
-        k["deeds"] += 1
-        k["first_seq"] = min(k["first_seq"], r.seq)
-        k["last_seq"] = max(k["last_seq"], r.seq)
+        ids = r.seal_key_ids if r.seal_key_ids else (r.seal_key_id,)
+        for kid in ids:
+            k = self._tally.get(kid)
+            if k is None:
+                e = self._keys.lookup(kid) if self._keys else None
+                k = {
+                    "id": kid,
+                    "thumbprint": e.key.thumbprint if e else "",
+                    "deeds": 0,
+                    "first_seq": r.seq,
+                    "last_seq": r.seq,
+                    "source": self._key_source,
+                }
+                self._tally[kid] = k
+            k["deeds"] += 1
+            k["first_seq"] = min(k["first_seq"], r.seq)
+            k["last_seq"] = max(k["last_seq"], r.seq)
 
     def report(self) -> Report:
         rep = self._rep
@@ -339,6 +341,12 @@ class Verifier:
 
 def _result_of(env: dict[str, Any]) -> DeedResult:
     b = env["body"]
+    if "seals" in env:
+        kids = tuple(s["seal_key_id"] for s in env["seals"])
+        primary = kids[0]
+    else:
+        primary = env["seal_key_id"]
+        kids = (primary,)
     return DeedResult(
         env,
         b,
@@ -347,8 +355,9 @@ def _result_of(env: dict[str, Any]) -> DeedResult:
         b["deed_id"],
         b["org"],
         parse_time(b["issued_at"]) or 0,
-        env["seal_key_id"],
+        primary,
         False,
+        kids,
     )
 
 

@@ -185,6 +185,50 @@ func TestStreamCancelLeaksNothing(t *testing.T) {
 	}
 }
 
+func TestStreamDeterministicFirstErrorBatch(t *testing.T) {
+	c := deedtest.NewChainV2(500, deedtest.V2ChainOpts{
+		ChainOpts: deedtest.ChainOpts{Start: deedtest.QActivated},
+		SignersFor: func(int64) []deed.AlgSigner {
+			return []deed.AlgSigner{deedtest.TestKey("b").Signer, deedtest.KeyQ()}
+		},
+	})
+	lines := append([][]byte(nil), c.Lines...)
+	// Tamper Ed25519 seal on seq=17 AND ML-DSA-65 seal on seq=412.
+	s17 := string(lines[16])
+	edIdx := strings.Index(s17, `"ed25519:`) + len(`"ed25519:`) + 10
+	s17 = s17[:edIdx] + flipB64(s17[edIdx]) + s17[edIdx+1:]
+	lines[16] = []byte(s17)
+
+	s412 := string(lines[411])
+	pqIdx := strings.Index(s412, `"ml-dsa-65:`) + len(`"ml-dsa-65:`) + 20
+	s412 = s412[:pqIdx] + flipB64(s412[pqIdx]) + s412[pqIdx+1:]
+	lines[411] = []byte(s412)
+
+	ks := deedtest.KeySetV2()
+	for _, all := range []bool{false, true} {
+		rep, err := deed.VerifyStream(context.Background(), bytes.NewReader(jsonl(lines...)), deed.StreamOptions{
+			Keys: ks, KeysPinned: true, All: all, Workers: 8,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f := rep.FirstFailure()
+		if f == nil || f.Code != string(deed.CodeSealInvalid) || f.Seq == nil || *f.Seq != 17 {
+			t.Fatalf("all=%v: first failure = %+v, want seq=17 seal_invalid", all, f)
+		}
+		if all && len(rep.Failures) < 2 {
+			t.Fatalf("all=true: expected seq=412 also reported, got %+v", rep.Failures)
+		}
+	}
+}
+
+func flipB64(c byte) string {
+	if c == 'A' {
+		return "B"
+	}
+	return "A"
+}
+
 func TestStreamKeysMissing(t *testing.T) {
 	c := deedtest.NewChain(20, deedtest.ChainOpts{})
 	opt := streamOpts()

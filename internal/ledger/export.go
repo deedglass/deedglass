@@ -43,7 +43,7 @@ func (e *EmptyRangeError) Unwrap() error { return ErrEmptyRange }
 // manifest with the Ledger's signer. If ctx ends mid-stream the transaction rolls back and the
 // partial bundle fails `deedglass verify` with bundle_invalid, which is the honest outcome.
 func (l *Ledger) Export(ctx context.Context, org ids.OrgID, r Range, w io.Writer) (*archive.Manifest, error) {
-	signer, _, err := l.signersForOrg(ctx, org)
+	signer, pq, err := l.signersForOrg(ctx, org)
 	if err != nil {
 		return nil, err
 	}
@@ -87,8 +87,11 @@ func (l *Ledger) Export(ctx context.Context, org ids.OrgID, r Range, w io.Writer
 		    (SELECT issued_at FROM deedglass.deeds WHERE org_id = $1 AND seq = $3)`, org, *lo, *hi).Scan(&from, &to); err != nil {
 			return err
 		}
-		// keys.json: the keys that sealed these deeds, plus the key that seals the manifest.
+		// keys.json: the keys that sealed these deeds, plus the key(s) that seal the manifest.
 		want := map[string]bool{signer.KeyID(): true}
+		if pq != nil {
+			want[pq.KeyID()] = true
+		}
 		rows, err := tx.Query(ctx, `SELECT DISTINCT seal_key_id FROM deedglass.deeds WHERE org_id = $1 AND seq BETWEEN $2 AND $3`, org, *lo, *hi)
 		if err != nil {
 			return err
@@ -161,7 +164,11 @@ func (l *Ledger) Export(ctx context.Context, org ids.OrgID, r Range, w io.Writer
 		if err := rows.Err(); err != nil {
 			return err
 		}
-		man, err = aw.Close(signer)
+		if pq != nil {
+			man, err = aw.CloseDual(signer, pq)
+		} else {
+			man, err = aw.Close(signer)
+		}
 		return err
 	})
 	if err != nil {
