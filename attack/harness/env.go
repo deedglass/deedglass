@@ -370,6 +370,9 @@ func (e *Env) createOrg(name, slug string) *Org {
 	return o
 }
 
+// CreateOrg creates an isolated org with a default admin key and session.
+func (e *Env) CreateOrg(name, slug string) *Org { return e.createOrg(name, slug) }
+
 // ok panics unless r has one of the statuses.
 func ok(r Response, what string, statuses ...int) Response {
 	for _, s := range statuses {
@@ -426,7 +429,7 @@ func (e *Env) PushPolicy(o *Org, src []byte) {
 
 // AddConnector creates a connector and, when secret is set, stores its credential.
 func (e *Env) AddConnector(o *Org, typ, name string, cfg map[string]any, kind string, secret map[string]string) Response {
-	r := o.Admin.Do("POST", "/v1/connectors", map[string]any{"type": typ, "name": name, "description": "Attack suite connector.", "config": cfg})
+	r := o.Admin.Do("POST", "/v1/connectors", map[string]any{"type": typ, "name": name, "description": "Attack suite connector.", "livemode": false, "config": cfg})
 	if r.Status != 201 {
 		return r
 	}

@@ -1,6 +1,6 @@
 exit 0
 --- stdout
-◐ Migrating deedglass on 127.0.0.1:55432 as deedglass_migrator · 29 pending
+◐ Migrating deedglass on 127.0.0.1:55432 as deedglass_migrator · 30 pending
 ✓ 0010 ledger                                    11 ms
 ✓ 0011 identity_humans                           11 ms
 ✓ 0012 preauth                                   11 ms
@@ -30,5 +30,6 @@ exit 0
 ✓ 0036 kms_kek_provider                          11 ms
 ✓ 0037 seal_key_revoke_and_pagination            11 ms
 ✓ 0038 distributed_ratelimit_and_deed_agent_idx  11 ms
-✓ Schema at 0038 · 29 applied in 0.32 s
+✓ 0039 connector_livemode_and_lockdown_ui        11 ms
+✓ Schema at 0039 · 30 applied in 0.33 s
 --- stderr

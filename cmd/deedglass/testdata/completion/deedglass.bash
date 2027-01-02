@@ -43,7 +43,7 @@ _deedglass() {
     'config') subs='print'; flags='' ;;
     'connect') subs=''; flags='--agent --apply --confirm --dsn-host --name --policy --schema --tables --url-env' ;;
     'connector') subs='create list show test types credentials postgres gmail'; flags='' ;;
-    'connector create') subs=''; flags='--config --description --name --type' ;;
+    'connector create') subs=''; flags='--config --description --name --test --type' ;;
     'connector credentials') subs='set remove'; flags='' ;;
     'connector gmail') subs='authorize'; flags='' ;;
     'connector gmail authorize') subs=''; flags='--client-file --no-browser --readonly' ;;

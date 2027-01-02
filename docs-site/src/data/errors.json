@@ -771,5 +771,51 @@
     "owner": "S50",
     "retryable": false,
     "doc_url": "https://docs.deedglass.com/errors/pro_required"
+  },
+  {
+    "code": "livemode_mismatch",
+    "status": 403,
+    "type": "policy_error",
+    "default_message": "The API key mode doesn't match this connector. Nothing was run. Use a dg_live_ key for live connectors and dg_test_ for test connectors.",
+    "template": "A {key_mode} key can't call {connector_mode} connector {connector}. Nothing was run. Use a {want_prefix} key, or change the connector's mode.",
+    "owner": "S14",
+    "retryable": false,
+    "doc_url": "https://docs.deedglass.com/errors/livemode_mismatch"
+  },
+  {
+    "code": "lockdown_off",
+    "status": 409,
+    "type": "invalid_request_error",
+    "default_message": "Lockdown isn't on for this org. Enable lockdown first before requesting an unlock.",
+    "owner": "S14",
+    "retryable": false,
+    "doc_url": "https://docs.deedglass.com/errors/lockdown_off"
+  },
+  {
+    "code": "lockdown_pinned_by_config",
+    "status": 409,
+    "type": "invalid_request_error",
+    "default_message": "Lockdown is pinned on by this server's config, so no org can turn it off.",
+    "owner": "S14",
+    "retryable": false,
+    "doc_url": "https://docs.deedglass.com/errors/lockdown_pinned_by_config"
+  },
+  {
+    "code": "lockdown_no_off_request",
+    "status": 409,
+    "type": "invalid_request_error",
+    "default_message": "There is no active lockdown unlock request for this org. Start an unlock request first.",
+    "owner": "S14",
+    "retryable": false,
+    "doc_url": "https://docs.deedglass.com/errors/lockdown_no_off_request"
+  },
+  {
+    "code": "countersign_same_person",
+    "status": 403,
+    "type": "permission_error",
+    "default_message": "The person who requested lockdown off can't also countersign it. Ask another owner or admin.",
+    "owner": "S14",
+    "retryable": false,
+    "doc_url": "https://docs.deedglass.com/errors/countersign_same_person"
   }
 ]

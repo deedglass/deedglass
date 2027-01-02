@@ -566,6 +566,28 @@ func TestStopAndUnknownDecisions(t *testing.T) {
 	}
 }
 
+func TestLivemodeMismatchDecision(t *testing.T) {
+	dTestToLive := livemodeMismatchDecision("ehr-prod", true, false)
+	if dTestToLive.Outcome != policy.Deny || dTestToLive.RuleID != RuleLivemodeMismatch || string(dTestToLive.Code) != string(httpx.CodeLivemodeMismatch) {
+		t.Fatalf("unexpected test->live decision: %+v", dTestToLive)
+	}
+	e := refusalFor(dTestToLive, &ledger.Action{ID: "act_live1"})
+	if e.Code != httpx.CodeLivemodeMismatch || e.Status != 403 || e.Action == nil {
+		t.Fatalf("expected 403 livemode_mismatch with action, got %+v", e)
+	}
+	if !strings.Contains(dTestToLive.Message, "test") || !strings.Contains(dTestToLive.Message, "ehr-prod") {
+		t.Fatalf("message should explain key and connector mismatch: %q", dTestToLive.Message)
+	}
+
+	dLiveToTest := livemodeMismatchDecision("ehr-sandbox", false, true)
+	if dLiveToTest.Outcome != policy.Deny || string(dLiveToTest.Code) != string(httpx.CodeLivemodeMismatch) {
+		t.Fatalf("unexpected live->test decision: %+v", dLiveToTest)
+	}
+	if !strings.Contains(dLiveToTest.Message, "live") || !strings.Contains(dLiveToTest.Message, "sandbox") {
+		t.Fatalf("message should explain live->test mismatch: %q", dLiveToTest.Message)
+	}
+}
+
 // TestGateDoc keeps docs/GATE.md's state diagram equal to the edge table.
 func TestGateDoc(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join("..", "..", "docs", "GATE.md"))

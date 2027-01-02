@@ -10,7 +10,8 @@ action history holds. [What it doesn't cover](#what-it-doesnt-cover) is listed b
 
 ## Turn it on
 
-An owner sets it on the org (`PATCH /v1/org`, owner only):
+An owner sets it on the org in **Console › Settings › Danger zone** (with org-slug confirmation) or
+via `PATCH /v1/org` (owner only):
 
 ```sh
 curl -X PATCH "$DEEDGLASS_SERVER/v1/org" -H "Cookie: …" -H "Deedglass-CSRF: …" \

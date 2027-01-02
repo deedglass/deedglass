@@ -27,7 +27,7 @@ func TestSlackApprovalsStore(t *testing.T) {
 		cfg, _ := json.Marshal(map[string]any{"team_id": team, "app_id": app, "approvals": map[string]any{"enabled": enabled, "channel": "#deedglass-approvals"}})
 		err := e.DB.OrgTx(ctx, org.ID, func(ctx context.Context, tx pgx.Tx) error {
 			return store.InsertConnector(ctx, tx, store.Connector{ID: id, OrgID: org.ID.String(), Type: "slack", Name: "slack-" + id[len(id)-6:],
-				Config: cfg, ConfigHash: storetest.Digest([]byte(id)), Status: "active", CreatedBy: "test"})
+				Config: cfg, ConfigHash: storetest.Digest([]byte(id)), Status: "active", Livemode: true, CreatedBy: "test"})
 		})
 		return id, err
 	}

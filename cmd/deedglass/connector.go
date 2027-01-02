@@ -30,15 +30,22 @@ import (
 
 // --- create ---
 
-var connectorCreateValues struct{ typ, name, config, description string }
+var connectorCreateValues struct {
+	typ, name, config, description string
+	test                           bool
+}
 
 func connectorCreateFlags(fs *flag.FlagSet) {
 	v := &connectorCreateValues
-	*v = struct{ typ, name, config, description string }{}
+	*v = struct {
+		typ, name, config, description string
+		test                           bool
+	}{}
 	fs.StringVar(&v.typ, "type", "", "the connector type (rest)")
 	fs.StringVar(&v.name, "name", "", "the connector name, used as the tool prefix: orders → orders.get")
 	fs.StringVar(&v.config, "config", "", "a YAML or JSON file: the config, or a document with type, name and config")
 	fs.StringVar(&v.description, "description", "", "what the connector is for, up to 500 characters")
+	fs.BoolVar(&v.test, "test", false, "mark this connector as a test sandbox (accepts dg_test_ keys only)")
 }
 
 // connectorFile is examples/connectors/orders.yaml's shape; a bare config also works.
@@ -46,6 +53,7 @@ type connectorFile struct {
 	Type        string `json:"type"`
 	Name        string `json:"name"`
 	Description string `json:"description"`
+	Livemode    *bool  `json:"livemode"`
 	Config      any    `json:"config"`
 }
 
@@ -72,6 +80,9 @@ func readConnectorFile(path string) (connectorFile, error) {
 		f.Type, _ = m["type"].(string)
 		f.Name, _ = m["name"].(string)
 		f.Description, _ = m["description"].(string)
+		if lm, ok := m["livemode"].(bool); ok {
+			f.Livemode = &lm
+		}
 		return f, nil
 	}
 	f.Config = m
@@ -91,12 +102,18 @@ func runConnectorCreate(ctx context.Context, e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
+	livemode := f.Livemode
+	if v.test {
+		b := false
+		livemode = &b
+	}
 	in := struct {
 		Type        string `json:"type"`
 		Name        string `json:"name"`
 		Description string `json:"description,omitempty"`
+		Livemode    *bool  `json:"livemode,omitempty"`
 		Config      any    `json:"config"`
-	}{Type: firstNonEmpty(v.typ, f.Type), Name: firstNonEmpty(v.name, f.Name), Description: firstNonEmpty(v.description, f.Description), Config: f.Config}
+	}{Type: firstNonEmpty(v.typ, f.Type), Name: firstNonEmpty(v.name, f.Name), Description: firstNonEmpty(v.description, f.Description), Livemode: livemode, Config: f.Config}
 	if in.Type == "" || in.Name == "" {
 		return usageErr(errors.New("deedglass connector create needs a type and a name"), "Pass --type rest --name orders, or put type: and name: in the file.")
 	}

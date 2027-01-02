@@ -409,3 +409,158 @@ func act2(t *testing.T, base, key, tool, args string, outputs *[]string) (int, m
 	_ = json.Unmarshal(b, &m)
 	return res.StatusCode, m, string(b)
 }
+
+// TestConnectorLivemodeIsolation verifies bidirectional dg_test_ vs dg_live_ connector mode
+// enforcement (S14), including CLI --test creation, PATCH livemode switching, sealed denials, and
+// zero upstream requests on mismatch.
+func TestConnectorLivemodeIsolation(t *testing.T) {
+	e := storetest.New(t, storetest.Options{NoMigrate: true})
+	var hits atomic.Int64
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"ok":true}`)
+	}))
+	defer up.Close()
+
+	dir := t.TempDir()
+	keyFile, _ := newKeyFile(t, dir, 12)
+	env := map[string]string{
+		"DEEDGLASS_DATABASE_URL":           e.AppURL,
+		"DEEDGLASS_MIGRATE_DATABASE_URL":   e.MigratorURL,
+		"DEEDGLASS_LISTEN":                 "127.0.0.1:0",
+		"DEEDGLASS_LOG_LEVEL":              "warn",
+		"DEEDGLASS_SEAL_KEY_FILE":          keyFile,
+		"DEEDGLASS_API_KEY_PEPPER":         key32,
+		"DEEDGLASS_VAULT_KEY":              key32,
+		"DEEDGLASS_ALLOW_PRIVATE_NETWORKS": "true",
+	}
+	s := startServe(t, env, "--migrate")
+	var base string
+	select {
+	case a := <-s.addr:
+		base = "http://" + a.String()
+	case c := <-s.code:
+		t.Fatalf("exited %d\n%s%s", c, s.out, s.err)
+	case <-time.After(30 * time.Second):
+		t.Fatal("serve never listened")
+	}
+	defer func() { s.sigs <- syscall.SIGTERM; s.wait(t) }()
+	env["DEEDGLASS_BASE_URL"], env["DEEDGLASS_SERVER"] = base, base
+
+	r := cli(t, env, false, "org", "create", "--name", "Acme Health", "--slug", "acme-lm", "--owner-email", "priya@acme.test", "--admin-key", "--json")
+	var created struct {
+		AdminKey struct{ Secret string } `json:"admin_key"`
+	}
+	if r.code != 0 || json.Unmarshal([]byte(r.stdout), &created) != nil {
+		t.Fatalf("org create: %+v", r)
+	}
+	admin := created.AdminKey.Secret
+	env["DEEDGLASS_API_KEY"] = admin
+
+	pf := filepath.Join(t.TempDir(), "lm.yaml")
+	_ = os.WriteFile(pf, []byte(`deedglass: policy/v1
+name: lm-policy
+defaults: { decision: deny, reason: deny }
+rules:
+  - id: allow-all
+    match: { tool: ["orders-live.*", "orders-test.*", "fake.echo"] }
+    decision: allow
+`), 0o600)
+	if r = cli(t, env, false, "policy", "push", pf); r.code != 0 {
+		t.Fatalf("push: %+v", r)
+	}
+	if r = cli(t, env, false, "policy", "activate", "lm-policy", "--version", "1", "--mode", "enforce", "--reason", "livemode e2e", "--yes"); r.code != 0 {
+		t.Fatalf("activate: %+v", r)
+	}
+
+	call := func(key, method, path, body string) (int, map[string]any, string) {
+		t.Helper()
+		var rd io.Reader
+		if body != "" {
+			rd = strings.NewReader(body)
+		}
+		req, _ := http.NewRequestWithContext(context.Background(), method, base+path, rd)
+		req.Header.Set("Authorization", "Bearer "+key)
+		if body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		res, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		var m map[string]any
+		_ = json.Unmarshal(b, &m)
+		return res.StatusCode, m, string(b)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		c, m, _ := call(admin, "GET", "/v1/policies/active", "")
+		if c == 200 && m["enforce"] != nil {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	_, m, b := call(admin, "POST", "/v1/agents", `{"name":"lm-agent"}`)
+	agentID, _ := m["id"].(string)
+	_, m, b = call(admin, "POST", "/v1/agents/"+agentID+"/keys", `{"name":"test","mode":"test"}`)
+	testKey, _ := m["secret"].(string)
+	_, m, b = call(admin, "POST", "/v1/agents/"+agentID+"/keys", `{"name":"live","mode":"live"}`)
+	liveKey, _ := m["secret"].(string)
+	if !strings.HasPrefix(testKey, "dg_test_") || !strings.HasPrefix(liveKey, "dg_live_") {
+		t.Fatalf("unexpected key prefixes: %q %q (%s)", testKey, liveKey, b)
+	}
+
+	liveYAML := fmt.Sprintf("type: rest\nname: orders-live\nconfig:\n  base_url: %q\n  auth:\n    kind: none\n  allowed_methods: [GET]\n  allowed_path_prefixes: [/v1/orders]\n  tools:\n    - name: get\n      method: GET\n      path: \"/v1/orders/{id}\"\n      args:\n        id:\n          in: path\n", up.URL)
+	liveFile := filepath.Join(t.TempDir(), "orders-live.yaml")
+	_ = os.WriteFile(liveFile, []byte(liveYAML), 0o600)
+	if r = cli(t, env, false, "connector", "create", "--config", liveFile); r.code != 0 {
+		t.Fatalf("create live connector: %+v", r)
+	}
+	testYAML := strings.Replace(liveYAML, "name: orders-live", "name: orders-test", 1)
+	testFile := filepath.Join(t.TempDir(), "orders-test.yaml")
+	_ = os.WriteFile(testFile, []byte(testYAML), 0o600)
+	if r = cli(t, env, false, "connector", "create", "--test", "--config", testFile); r.code != 0 {
+		t.Fatalf("create test connector: %+v", r)
+	}
+
+	// Bidirectional mismatch -> 403 livemode_mismatch, 0 upstream hits, sealed deed.
+	c, m, b := call(testKey, "POST", "/v1/actions", `{"tool":"orders-live.get","args":{"id":"1"}}`)
+	if c != 403 || !strings.Contains(b, `"code": "livemode_mismatch"`) || !strings.Contains(b, `"deed": "deed_`) || hits.Load() != 0 {
+		t.Fatalf("test->live: %d %s (hits=%d)", c, b, hits.Load())
+	}
+	c, m, b = call(liveKey, "POST", "/v1/actions", `{"tool":"orders-test.get","args":{"id":"1"}}`)
+	if c != 403 || !strings.Contains(b, `"code": "livemode_mismatch"`) || !strings.Contains(b, `"deed": "deed_`) || hits.Load() != 0 {
+		t.Fatalf("live->test: %d %s (hits=%d)", c, b, hits.Load())
+	}
+
+	// Matching modes execute cleanly.
+	if c, m, b = call(testKey, "POST", "/v1/actions", `{"tool":"orders-test.get","args":{"id":"1"}}`); c != 200 || m["status"] != "executed" || hits.Load() != 1 {
+		t.Fatalf("test->test: %d %s (hits=%d)", c, b, hits.Load())
+	}
+	if c, m, b = call(liveKey, "POST", "/v1/actions", `{"tool":"orders-live.get","args":{"id":"2"}}`); c != 200 || m["status"] != "executed" || hits.Load() != 2 {
+		t.Fatalf("live->live: %d %s (hits=%d)", c, b, hits.Load())
+	}
+
+	// Flipping orders-test to livemode: true swaps enforcement dynamically.
+	if c, _, b = call(admin, "PATCH", "/v1/connectors/orders-test", `{"livemode":true}`); c != 200 || !strings.Contains(b, `"livemode": true`) {
+		t.Fatalf("patch livemode: %d %s", c, b)
+	}
+	deadline = time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		c, _, _ = call(testKey, "POST", "/v1/actions", `{"tool":"orders-test.get","args":{"id":"3"}}`)
+		if c == 403 {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if c != 403 || hits.Load() != 2 {
+		t.Fatalf("after patch test->orders-test: %d (hits=%d)", c, hits.Load())
+	}
+	if c, m, b = call(liveKey, "POST", "/v1/actions", `{"tool":"orders-test.get","args":{"id":"4"}}`); c != 200 || m["status"] != "executed" || hits.Load() != 3 {
+		t.Fatalf("after patch live->orders-test: %d %s (hits=%d)", c, b, hits.Load())
+	}
+}

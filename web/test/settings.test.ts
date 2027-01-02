@@ -42,13 +42,13 @@ describe('settings: role gates (S26 §3.5)', () => {
   it('viewer: reads, changes nothing', () => {
     const g = pick('viewer');
     expect(g).toMatchObject({ editGeneral: false, editRetention: false, invite: false, changeRoles: false, removeMembers: false, orgKeys: false,
-      readApprovals: false, editApprovals: false, webhooks: false, notifications: false, stopAll: false, startAll: false, sealKeys: true, exportDeeds: true });
+      readApprovals: false, editApprovals: false, webhooks: false, notifications: false, phiMode: false, editLockdown: false, stopAll: false, startAll: false, sealKeys: true, exportDeeds: true });
     expect(g.inviteRoles).toEqual([]);
   });
   it('admin: invites viewers and admins, org keys, webhooks, reads approvals, Stop all; no roles, retention or Start all', () => {
     const g = pick('admin');
     expect(g).toMatchObject({ editGeneral: true, editRetention: false, invite: true, changeRoles: false, removeMembers: true, orgKeys: true,
-      readApprovals: true, editApprovals: false, webhooks: true, notifications: true, stopAll: true, startAll: false, sealKeys: true });
+      readApprovals: true, editApprovals: false, webhooks: true, notifications: true, phiMode: false, editLockdown: true, stopAll: true, startAll: false, sealKeys: true });
     expect(g.inviteRoles).toEqual(['viewer', 'admin']);
   });
   it('owner: everything, and can invite owners', () => {
@@ -219,5 +219,128 @@ describe('settings: the webhook secret is shown once', () => {
     expect(ov.el.querySelector('[data-secret]')).toBeNull();
     expect(ov.el.textContent).toContain("the secret isn't shown again");
     ov.close();
+  });
+});
+
+describe('settings: danger zone PHI mode and two-person lockdown', () => {
+  const baseOrg = {
+    object: 'org' as const,
+    id: org.id,
+    name: org.name,
+    slug: org.slug,
+    timezone: org.timezone,
+    status: org.status,
+    created_at: org.created_at,
+    retention_days: 90,
+    settings: { phi_mode: false },
+  };
+  const baseLD = {
+    object: 'lockdown_status' as const,
+    org: org.id,
+    pinned: false,
+    org_setting: false,
+    phi_mode: false,
+    fhir_connectors: 1,
+    approvers: 2,
+    agents_without_label: [],
+    off_request: null,
+    holds: [],
+  };
+
+  it('PHI mode: disabled for admin with owner-only reason; owner sees non-retroactive warning and confirms with org slug', async () => {
+    const { buildDangerSection } = await import('../src/controllers/settings.ts');
+    const adminSec = buildDangerSection({ org: baseOrg, role: 'admin', userId: 'usr_admin', ld: baseLD, rerender: () => {} });
+    const adminBtn = adminSec.querySelector<HTMLButtonElement>('[data-danger="phi"]')!;
+    expect(adminBtn.disabled).toBe(true);
+    expect(adminSec.textContent).toContain('Only an owner can change PHI mode.');
+
+    let patched: boolean | null = null;
+    let rerenders = 0;
+    const ownerSec = buildDangerSection({
+      org: baseOrg, role: 'owner', userId: 'usr_owner', ld: baseLD, rerender: () => { rerenders++; },
+      deps: { setPHI: async (next) => { patched = next; } },
+    });
+    const ownerBtn = ownerSec.querySelector<HTMLButtonElement>('[data-danger="phi"]')!;
+    expect(ownerBtn.disabled).toBe(false);
+    ownerBtn.click();
+    const dialog = document.querySelector('[role="alertdialog"]')!;
+    expect(dialog.textContent).toContain('does not restore stripped payloads');
+    const confirmInput = dialog.querySelector<HTMLInputElement>('input')!;
+    const go = [...dialog.querySelectorAll('button')].find((b) => b.textContent === 'Enable PHI mode')!;
+    expect(go.disabled).toBe(true);
+    confirmInput.value = org.slug;
+    confirmInput.dispatchEvent(new Event('input'));
+    expect(go.disabled).toBe(false);
+    go.click();
+    await new Promise((r) => setTimeout(r, 200));
+    expect(patched).toBe(true);
+    expect(rerenders).toBe(1);
+
+    const phiOnSec = buildDangerSection({
+      org: { ...baseOrg, settings: { phi_mode: true } }, role: 'owner', userId: 'usr_owner',
+      ld: { ...baseLD, phi_mode: true }, rerender: () => {},
+      deps: { setPHI: async (next) => { patched = next; } },
+    });
+    const offBtn = phiOnSec.querySelector<HTMLButtonElement>('[data-danger="phi"]')!;
+    expect(offBtn.textContent).toContain('Turn off PHI mode');
+    offBtn.click();
+    const offDialog = document.querySelector('[role="alertdialog"]:not(.closing)')!;
+    expect(offDialog.textContent).toContain('Already stripped payloads stay digest-only');
+    offDialog.querySelector<HTMLButtonElement>('button.btn-secondary')!.click();
+    await new Promise((r) => setTimeout(r, 200));
+  });
+
+  it('lockdown: pinned host config disables unlock and states why', async () => {
+    const { buildDangerSection } = await import('../src/controllers/settings.ts');
+    const sec = buildDangerSection({
+      org: baseOrg, role: 'owner', userId: 'usr_owner',
+      ld: { ...baseLD, pinned: true, org_setting: false }, rerender: () => {},
+    });
+    const btn = sec.querySelector<HTMLButtonElement>('[data-danger="lockdown"]')!;
+    expect(btn.disabled).toBe(true);
+    expect(sec.textContent).toContain('Pinned on in host config');
+  });
+
+  it('lockdown: blocks same-person countersign and lets a distinct second admin unlock', async () => {
+    const { buildDangerSection } = await import('../src/controllers/settings.ts');
+    const pendingLD = {
+      ...baseLD,
+      org_setting: true,
+      off_request: {
+        requested_by: 'usr_a',
+        email: 'alex@acme.com',
+        requested_at: '2027-01-02T00:00:00Z',
+        expires_at: '2099-01-02T00:30:00Z',
+        deed: 'deed_req',
+      },
+    };
+    const sameSec = buildDangerSection({ org: baseOrg, role: 'admin', userId: 'usr_a', ld: pendingLD, rerender: () => {} });
+    const sameBtn = sameSec.querySelector<HTMLButtonElement>('[data-danger="lockdown"]')!;
+    expect(sameBtn.disabled).toBe(true);
+    expect(sameSec.textContent).toContain('A second admin or owner must countersign. You opened this unlock request.');
+
+    let actionSeen = '';
+    let reasonSeen = '';
+    let rerenders = 0;
+    const secondSec = buildDangerSection({
+      org: baseOrg, role: 'admin', userId: 'usr_b', ld: pendingLD, rerender: () => { rerenders++; },
+      deps: { lockdown: async (action, reason) => { actionSeen = action; reasonSeen = reason; } },
+    });
+    const ackBtn = secondSec.querySelector<HTMLButtonElement>('[data-danger="lockdown"]')!;
+    expect(ackBtn.disabled).toBe(false);
+    ackBtn.click();
+    const dialog = document.querySelector('[role="alertdialog"]:not(.closing)')!;
+    expect(dialog.textContent).toContain('alex@acme.com');
+    dialog.querySelector<HTMLInputElement>('input')!.value = org.slug;
+    dialog.querySelector<HTMLInputElement>('input')!.dispatchEvent(new Event('input'));
+    const textarea = dialog.querySelector<HTMLTextAreaElement>('textarea')!;
+    textarea.value = 'approved change window';
+    textarea.dispatchEvent(new Event('input'));
+    const go = [...dialog.querySelectorAll('button')].find((b) => b.textContent === 'Countersign unlock')!;
+    go.click();
+    await new Promise((r) => setTimeout(r, 200));
+    expect(actionSeen).toBe('off-ack');
+    expect(reasonSeen).toBe('approved change window');
+    expect(rerenders).toBe(1);
   });
 });

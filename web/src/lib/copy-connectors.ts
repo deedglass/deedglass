@@ -87,6 +87,13 @@ export const connectorsCopy = {
   edit: 'Edit configuration',
   save: 'Save configuration',
   saved: 'Configuration saved · {name}',
+  mode: {
+    label: 'Mode',
+    live: 'Live',
+    test: 'Test sandbox',
+    toggle: 'Test sandbox only (dg_test_ keys)',
+    hint: 'Live connectors refuse dg_test_ keys. Test sandbox connectors refuse dg_live_ keys.',
+  },
   stale: 'This connector changed since you opened it. Reload to see the latest.',
   reload: 'Reload',
   viewer: 'Viewers can read connectors and test results. Changing them needs the Admin role.',

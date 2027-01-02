@@ -93,10 +93,13 @@ scanner. If a key leaks, revoke it (section 2.5).
 
 ### Modes: live and test
 
-`dg_test_` keys carry `livemode: false` in the principal, and from S13 every action records it.
-**Deedglass does not enforce test mode against connectors in v1**: connectors have no test mode
-yet, so a test key can reach a live system exactly like a live key. Treat test keys as live
-credentials until connector modes ship (v0.2).
+`dg_test_` keys carry `livemode: false` in the principal and `dg_live_` keys carry `livemode: true`;
+every action records it. Connectors also carry `livemode` (`true` by default; pass `--test` to
+`deedglass connector create` or `"livemode": false` in YAML/API for a test sandbox connector, or
+toggle it in **Console › Connectors**). Calls across modes fail closed before policy evaluation or
+upstream I/O with `403 livemode_mismatch` and a sealed denial deed (`livemode.connector-mismatch`):
+`dg_test_` keys can only call test sandbox connectors and `dg_live_` keys can only call live
+connectors. Built-ins (`fake.*`) remain callable unless denied by policy.
 
 ### Scopes
 

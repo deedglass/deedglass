@@ -102,7 +102,7 @@ func TestKMSRewrapCredentialsAndOrgCryptoPostgres(t *testing.T) {
 	conID := ids.New[ids.ConnectorKind]()
 	if err := e.DB.OrgTx(ctx, orgA.ID, func(ctx context.Context, tx pgx.Tx) error {
 		return store.InsertConnector(ctx, tx, store.Connector{ID: conID.String(), OrgID: orgA.ID.String(), Type: "rest", Name: "fhir",
-			Config: []byte(`{}`), ConfigHash: "sha256:" + strings.Repeat("0", 64), Status: "active", CreatedBy: "operator"})
+			Config: []byte(`{}`), ConfigHash: "sha256:" + strings.Repeat("0", 64), Status: "active", Livemode: true, CreatedBy: "operator"})
 	}); err != nil {
 		t.Fatal(err)
 	}

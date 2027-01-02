@@ -225,6 +225,7 @@ type Instance struct {
 	OrgID      ids.OrgID
 	Name       string
 	Type       string
+	Livemode   bool
 	Config     json.RawMessage // normalized
 	ConfigHash string          // "sha256:…" of the normalized config
 	Env        Env

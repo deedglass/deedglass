@@ -2,6 +2,7 @@ package identity
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -130,6 +131,14 @@ func (s *Service) Routes() []httpx.Route {
 			MaxBody: 4 << 10, Purpose: "changing roles", Handler: s.handlePatchMember},
 		{Method: "DELETE", Pattern: "/v1/org/members/{id}", OperationID: "removeMember", Auth: httpx.Session, MinRole: RoleAdmin,
 			Purpose: "removing people", Handler: s.handleRemoveMember},
+		{Method: "GET", Pattern: "/v1/org/lockdown", OperationID: "getOrgLockdown", Auth: httpx.Session, MinRole: RoleViewer,
+			Handler: s.handleGetLockdown},
+		{Method: "POST", Pattern: "/v1/org/lockdown/on", OperationID: "enableOrgLockdown", Auth: httpx.Session, MinRole: RoleAdmin,
+			Idempotency: httpx.IdemNever, MaxBody: 4 << 10, Purpose: "turning lockdown on", Handler: s.handleLockdownOn},
+		{Method: "POST", Pattern: "/v1/org/lockdown/off-request", OperationID: "requestOrgLockdownOff", Auth: httpx.Session, MinRole: RoleAdmin,
+			Idempotency: httpx.IdemNever, MaxBody: 4 << 10, Purpose: "requesting lockdown off", Handler: s.handleLockdownOffRequest},
+		{Method: "POST", Pattern: "/v1/org/lockdown/off-ack", OperationID: "ackOrgLockdownOff", Auth: httpx.Session, MinRole: RoleAdmin,
+			Idempotency: httpx.IdemNever, MaxBody: 4 << 10, Purpose: "countersigning lockdown off", Handler: s.handleLockdownOffAck},
 	}, s.pageRoutes()...)
 }
 
@@ -414,4 +423,102 @@ func (s *Service) handleRemoveMember(w http.ResponseWriter, r *http.Request) err
 		s.clearCookies(w) // leaving: this session just ended
 	}
 	return httpx.WriteJSON(w, http.StatusOK, m)
+}
+
+func decodeLockdownReason(r *http.Request) (string, error) {
+	if r.ContentLength == 0 {
+		return "", nil
+	}
+	var in struct {
+		Reason string `json:"reason"`
+	}
+	if err := httpx.DecodeJSON(r, &in); err != nil {
+		return "", err
+	}
+	reason := strings.TrimSpace(in.Reason)
+	if utf8.RuneCountInString(reason) > 280 || strings.ContainsFunc(reason, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
+		return "", httpx.ErrValidation("reason", "`reason` must be at most 280 characters, without control characters.")
+	}
+	return reason, nil
+}
+
+func lockdownHTTPError(err error, p *Principal, purpose string) error {
+	var le *LockdownError
+	if !errors.As(err, &le) {
+		return err
+	}
+	switch le.Code {
+	case CodeLockdownPinned:
+		return httpx.E(httpx.CodeLockdownPinned, httpx.Msg(le.Message))
+	case CodeLockdownOff:
+		return httpx.E(httpx.CodeLockdownOff, httpx.Msg(le.Message))
+	case CodeLockdownNoRequest:
+		return httpx.E(httpx.CodeLockdownNoRequest, httpx.Msg(le.Message))
+	case CodeCountersignSame:
+		return httpx.E(httpx.CodeCountersignSame, httpx.Msg(le.Message))
+	case CodeLockdownNotEligible:
+		return httpx.ErrInsufficientRole(p.OrgName, p.Role, RoleAdmin, purpose)
+	default:
+		return httpx.E(httpx.CodeConflict, httpx.Msg(le.Message))
+	}
+}
+
+func (s *Service) handleGetLockdown(w http.ResponseWriter, r *http.Request) error {
+	p, err := principalOf(r)
+	if err != nil {
+		return err
+	}
+	st, err := s.LockdownStatus(r.Context(), p.OrgID)
+	if err != nil {
+		return err
+	}
+	return httpx.WriteJSON(w, http.StatusOK, st)
+}
+
+func (s *Service) handleLockdownOn(w http.ResponseWriter, r *http.Request) error {
+	p, err := principalOf(r)
+	if err != nil {
+		return err
+	}
+	reason, err := decodeLockdownReason(r)
+	if err != nil {
+		return err
+	}
+	st, err := s.LockdownOnBy(reqCtx(r), p.OrgID, p.UserID, reason)
+	if err != nil {
+		return lockdownHTTPError(err, p, "turning lockdown on")
+	}
+	return httpx.WriteJSON(w, http.StatusOK, st)
+}
+
+func (s *Service) handleLockdownOffRequest(w http.ResponseWriter, r *http.Request) error {
+	p, err := principalOf(r)
+	if err != nil {
+		return err
+	}
+	reason, err := decodeLockdownReason(r)
+	if err != nil {
+		return err
+	}
+	st, err := s.LockdownOffFromUser(reqCtx(r), p.OrgID, p.UserID, false, reason)
+	if err != nil {
+		return lockdownHTTPError(err, p, "requesting lockdown off")
+	}
+	return httpx.WriteJSON(w, http.StatusOK, st)
+}
+
+func (s *Service) handleLockdownOffAck(w http.ResponseWriter, r *http.Request) error {
+	p, err := principalOf(r)
+	if err != nil {
+		return err
+	}
+	reason, err := decodeLockdownReason(r)
+	if err != nil {
+		return err
+	}
+	st, err := s.LockdownOffFromUser(reqCtx(r), p.OrgID, p.UserID, true, reason)
+	if err != nil {
+		return lockdownHTTPError(err, p, "countersigning lockdown off")
+	}
+	return httpx.WriteJSON(w, http.StatusOK, st)
 }

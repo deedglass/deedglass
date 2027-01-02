@@ -2930,6 +2930,116 @@ paths:
                 $ref: "#/components/schemas/OrgStop"
         default:
           $ref: "#/components/responses/Error"
+  /v1/org/lockdown:
+    get:
+      operationId: getOrgLockdown
+      summary: Get the org's lockdown status
+      description: Returns org lockdown posture, host config pinning (`pinned`), PHI mode status, pending unlock request (`off_request`), and open action holds. Console session only (viewers read).
+      tags: [People]
+      security: [{sessionCookie: []}]
+      x-deedglass-auth: session
+      x-deedglass-since: "2026-10-01"
+      parameters:
+        - $ref: "#/components/parameters/DeedglassVersion"
+      responses:
+        "200":
+          description: Lockdown status for the org.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LockdownStatus"
+        default:
+          $ref: "#/components/responses/Error"
+  /v1/org/lockdown/on:
+    post:
+      operationId: enableOrgLockdown
+      summary: Enable lockdown mode for the org
+      description: "Turns lockdown mode on (`settings.lockdown: true`) and seals `org.updated`. If the org has a FHIR connector, enables PHI mode in the same commit. Console admin+ session only."
+      tags: [People]
+      security: [{sessionCookie: []}]
+      x-deedglass-auth: session
+      x-deedglass-since: "2026-10-01"
+      parameters:
+        - $ref: "#/components/parameters/DeedglassVersion"
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                reason: {type: string, maxLength: 280}
+      responses:
+        "200":
+          description: Updated lockdown status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LockdownStatus"
+        default:
+          $ref: "#/components/responses/Error"
+  /v1/org/lockdown/off-request:
+    post:
+      operationId: requestOrgLockdownOff
+      summary: Request to disable lockdown mode
+      description: Starts the 30-minute two-person unlock window for this org and seals `lockdown.off_requested`. Refused with 409 `lockdown_pinned_by_config` when host config pins lockdown. Console admin+ session only.
+      tags: [People]
+      security: [{sessionCookie: []}]
+      x-deedglass-auth: session
+      x-deedglass-since: "2026-10-01"
+      parameters:
+        - $ref: "#/components/parameters/DeedglassVersion"
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                reason: {type: string, maxLength: 280}
+      responses:
+        "200":
+          description: Updated lockdown status with pending `off_request`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LockdownStatus"
+        default:
+          $ref: "#/components/responses/Error"
+  /v1/org/lockdown/off-ack:
+    post:
+      operationId: ackOrgLockdownOff
+      summary: Countersign disabling lockdown mode
+      description: Second owner or admin session completes a pending unlock request (`requested_by != caller_user_id`), disables org lockdown, and seals `org.updated`. Same-person ack is refused with 403 `countersign_same_person`. API keys are always refused.
+      tags: [People]
+      security: [{sessionCookie: []}]
+      x-deedglass-auth: session
+      x-deedglass-since: "2026-10-01"
+      parameters:
+        - $ref: "#/components/parameters/DeedglassVersion"
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                reason: {type: string, maxLength: 280}
+      responses:
+        "200":
+          description: Updated lockdown status with lockdown disabled.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LockdownStatus"
+        default:
+          $ref: "#/components/responses/Error"
   /v1/org/keys:
     get:
       operationId: listAdminKeys
@@ -4842,6 +4952,7 @@ paths:
                 type: {type: string, description: "A connector type from GET /v1/connector-types (rest in S16)."}
                 name: {type: string, pattern: "^[a-z][a-z0-9-]{1,31}$"}
                 description: {type: string, maxLength: 500}
+                livemode: {type: boolean, default: true, description: "true: live production connector (dg_live_ keys only); false: test sandbox (dg_test_ keys only)."}
                 config: {type: object, description: "The type's config (docs/CONNECTORS.md). At most 64 KiB."}
       responses:
         "201":
@@ -4905,6 +5016,7 @@ paths:
               properties:
                 description: {type: string, maxLength: 500}
                 status: {type: string, enum: [active, disabled]}
+                livemode: {type: boolean, description: "true (live connector) or false (test sandbox)."}
                 config: {type: object}
                 expected_config_hash: {type: string, pattern: "^sha256:[0-9a-f]{64}$"}
       responses:
@@ -7899,6 +8011,39 @@ components:
           reason: Investigating unexpected refunds
           agents_affected: 7
           deed: deed_01k6vrddq2atgb2023qvhhct3g
+    LockdownStatus:
+      type: object
+      required: [object, org, pinned, org_setting, phi_mode, fhir_connectors, approvers, agents_without_label, off_request, holds]
+      properties:
+        object: {type: string, const: lockdown_status}
+        org: {type: string, pattern: "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"}
+        pinned: {type: boolean, description: "true when host server config sets lockdown on across every org."}
+        org_setting: {type: boolean}
+        phi_mode: {type: boolean}
+        fhir_connectors: {type: integer}
+        approvers: {type: integer}
+        agents_without_label: {type: array, items: {type: string}}
+        off_request:
+          oneOf:
+            - {type: "null"}
+            - type: object
+              required: [requested_by, email, requested_at, expires_at, deed]
+              properties:
+                requested_by: {type: string}
+                email: {type: string}
+                requested_at: {type: string, format: date-time}
+                expires_at: {type: string, format: date-time}
+                deed: {type: string}
+        holds:
+          type: array
+          items:
+            type: object
+            required: [action, agent, agent_name]
+            properties:
+              action: {type: string}
+              agent: {type: string}
+              agent_name: {type: string}
+        deed: {type: [string, "null"]}
     APIKey:
       type: object
       required: [object, id, agent, name, mode, prefix, scopes, expires_at, last_used_at, revoked_at, rolled_from, created_at]
@@ -8709,6 +8854,11 @@ components:
                 - suggestion_decided
                 - observe_not_enabled
                 - pro_required
+                - livemode_mismatch
+                - lockdown_off
+                - lockdown_pinned_by_config
+                - lockdown_no_off_request
+                - countersign_same_person
             message:
               type: string
               description: One or more calm sentences with the next step.
@@ -10140,7 +10290,7 @@ components:
           checked_at: "2026-10-02T18:31:02.117Z"
     Connector:
       type: object
-      required: [object, id, type, name, description, status, config, config_hash, tools, credentials, health, created_at, updated_at]
+      required: [object, id, type, name, description, status, livemode, config, config_hash, tools, credentials, health, created_at, updated_at]
       properties:
         object: {type: string, const: connector}
         id: {type: string, pattern: "^con_[0-7][0-9a-hjkmnp-tv-z]{25}$"}
@@ -10148,6 +10298,7 @@ components:
         name: {type: string}
         description: {type: string}
         status: {type: string, enum: [active, disabled, error]}
+        livemode: {type: boolean}
         config: {type: object, description: The normalized config.}
         config_hash: {type: string, description: "sha256: of the normalized config's JCS form."}
         tools:

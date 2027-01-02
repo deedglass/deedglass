@@ -31,15 +31,15 @@ func TestMigrateAndSeedLive(t *testing.T) {
 		}
 	}
 	r := cli(t, env, false, "migrate", "up", "--dry-run")
-	expect(r, 0, "schema at 0000 · 38 pending", "Nothing was applied")
+	expect(r, 0, "schema at 0000 · 39 pending", "Nothing was applied")
 	r = cli(t, env, false, "migrate", "up")
-	expect(r, 0, "as deedglass_migrator · 38 pending", "✓ 0001 foundation", "✓ Schema at 0038 · 38 applied in")
+	expect(r, 0, "as deedglass_migrator · 39 pending", "✓ 0001 foundation", "✓ Schema at 0039 · 39 applied in")
 	t.Logf("\n%s", r.stdout)
-	expect(cli(t, env, false, "migrate", "up"), 0, "✓ Schema is current at 0038")
+	expect(cli(t, env, false, "migrate", "up"), 0, "✓ Schema is current at 0039")
 	r = cli(t, env, false, "migrate", "status")
-	expect(r, 0, "0023     overview                                  applied", "✓ 38 applied · schema is current.")
+	expect(r, 0, "0023     overview                                  applied", "✓ 39 applied · schema is current.")
 	t.Logf("\n%s", r.stdout)
-	expect(cli(t, env, false, "migrate", "verify"), 0, "✓ 38 applied migrations match this build · 0 pending")
+	expect(cli(t, env, false, "migrate", "verify"), 0, "✓ 39 applied migrations match this build · 0 pending")
 
 	r = cli(t, env, false, "dev", "seed")
 	expect(r, 0, "✓ Seeded 1 org, 1 owner, 2 agents", "agent  support-bot", "agent  billing-agent",

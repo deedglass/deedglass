@@ -1808,6 +1808,91 @@ look again with `deedglass decoder status --connector <name>`.
 }
 ```
 
+## livemode_mismatch
+
+**403 · policy_error**
+
+**When it happens.** An agent called a connector with a key from the other mode: a `dg_test_` key (`livemode: false`) called a live connector (`livemode: true`), or a `dg_live_` key (`livemode: true`) called a test sandbox connector (`livemode: false`). Nothing ran upstream, and a `policy_denied` record is sealed.
+
+**What to do.** Use a `dg_live_` key against live connectors or a `dg_test_` key against sandbox connectors marked `livemode: false` (`deedglass connector create --test`).
+
+```json
+{
+  "type": "policy_error",
+  "code": "livemode_mismatch",
+  "message": "A test key can't call live connector orders. Nothing was run. Use a dg_live_ key for this connector, or change the connector's mode.",
+  "param": null
+}
+```
+
+## lockdown_off
+
+**409 · invalid_request_error**
+
+**When it happens.** Someone asked to turn lockdown mode off (`POST /v1/org/lockdown/off-request` or `off-ack`), while lockdown mode isn't turned on for the org.
+
+**What to do.** Read `GET /v1/org/lockdown` first. Enable lockdown before requesting an unlock.
+
+```json
+{
+  "type": "invalid_request_error",
+  "code": "lockdown_off",
+  "message": "Lockdown isn't on for this org. Enable lockdown first before requesting an unlock.",
+  "param": null
+}
+```
+
+## lockdown_pinned_by_config
+
+**409 · invalid_request_error**
+
+**When it happens.** Lockdown is turned on for every org in the server's host configuration (`lockdown: true` or `DEEDGLASS_LOCKDOWN=true`), so no org can unlock it through the API or CLI.
+
+**What to do.** Remove `lockdown: true` from `deedglass.yaml` (or unset `DEEDGLASS_LOCKDOWN`) on the host and restart the server before unlocking.
+
+```json
+{
+  "type": "invalid_request_error",
+  "code": "lockdown_pinned_by_config",
+  "message": "Lockdown is pinned on by this server's config, so no org can turn it off.",
+  "param": null
+}
+```
+
+## lockdown_no_off_request
+
+**409 · invalid_request_error**
+
+**When it happens.** Someone attempted to countersign unlocking lockdown mode (`POST /v1/org/lockdown/off-ack`), but no active unlock request exists within the 30-minute window (or one already exists when starting a second request).
+
+**What to do.** Read `GET /v1/org/lockdown` to see the active request state. Start a fresh unlock request first if none is open.
+
+```json
+{
+  "type": "invalid_request_error",
+  "code": "lockdown_no_off_request",
+  "message": "There is no active lockdown unlock request for this org. Start an unlock request first.",
+  "param": null
+}
+```
+
+## countersign_same_person
+
+**403 · permission_error**
+
+**When it happens.** The signed-in owner or admin who asked to turn lockdown off tried to countersign their own request. Two different people are required.
+
+**What to do.** Have a second owner or admin sign in with their own session and call `POST /v1/org/lockdown/off-ack` (or click Countersign unlock in Console › Settings).
+
+```json
+{
+  "type": "permission_error",
+  "code": "countersign_same_person",
+  "message": "The person who requested lockdown off can't also countersign it. Ask another owner or admin.",
+  "param": null
+}
+```
+
 ## What this doesn't do
 
 - Errors don't carry localized messages. The copy is English, and the `code` is the stable part.

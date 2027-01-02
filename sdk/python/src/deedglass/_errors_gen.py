@@ -85,4 +85,9 @@ CODES: dict[str, tuple[int, str, str]] = {
     "suggestion_decided": (409, "invalid_request_error", "InvalidRequestError"),
     "observe_not_enabled": (409, "invalid_request_error", "InvalidRequestError"),
     "pro_required": (403, "permission_error", "PermissionDeniedError"),
+    "livemode_mismatch": (403, "policy_error", "PolicyDeniedError"),
+    "lockdown_off": (409, "invalid_request_error", "InvalidRequestError"),
+    "lockdown_pinned_by_config": (409, "invalid_request_error", "InvalidRequestError"),
+    "lockdown_no_off_request": (409, "invalid_request_error", "InvalidRequestError"),
+    "countersign_same_person": (403, "permission_error", "PermissionDeniedError"),
 }

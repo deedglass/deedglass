@@ -70,6 +70,11 @@ var contractRoutes = []ContractRoute{
 	cr("GET", "/v1/whoami", AgentKey, "", "S08", "any key; skips the stop checks"),
 	cr("GET", "/v1/org/keys", Session, "admin", "S08"),
 	cr("POST", "/v1/org/keys", Session, "admin", "S08", "Sensitive; admin keys can't mint admin keys"),
+	// S14: Console Lockdown controls (Session only; two-person unlock rejects API keys).
+	cr("GET", "/v1/org/lockdown", Session, "viewer", "S14"),
+	cr("POST", "/v1/org/lockdown/on", Session, "admin", "S14", "IdemNever"),
+	cr("POST", "/v1/org/lockdown/off-request", Session, "admin", "S14", "IdemNever"),
+	cr("POST", "/v1/org/lockdown/off-ack", Session, "admin", "S14", "IdemNever; second owner or admin countersigns"),
 
 	// S09: signed intents and OAuth metadata.
 	cr("GET", "/v1/agents/{id}/intent-keys", SessionOrKey, "viewer", "S09"),

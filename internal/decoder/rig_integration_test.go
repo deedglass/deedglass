@@ -174,7 +174,7 @@ func newRig(t *testing.T, o rigOpts) *rig {
 	sum := sha256.Sum256(cfg)
 	if err := r.e.DB.OrgTx(bg, r.org, func(ctx context.Context, tx pgx.Tx) error {
 		return store.InsertConnector(ctx, tx, store.Connector{ID: r.con.String(), OrgID: r.org.String(), Type: "postgres", Name: r.name,
-			Config: cfg, ConfigHash: "sha256:" + hex.EncodeToString(sum[:]), Status: "active", CreatedBy: "test"})
+			Config: cfg, ConfigHash: "sha256:" + hex.EncodeToString(sum[:]), Status: "active", Livemode: true, CreatedBy: "test"})
 	}); err != nil {
 		t.Fatal(err)
 	}

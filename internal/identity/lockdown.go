@@ -58,10 +58,11 @@ type LockdownHold struct {
 	Name   string `json:"agent_name"`
 }
 
-// LockdownStatus is what deedglass lockdown status shows for one org.
+// LockdownStatus is what deedglass lockdown status and GET /v1/org/lockdown return for one org.
 type LockdownStatus struct {
 	Object      string              `json:"object"`
 	Org         string              `json:"org"`
+	Pinned      bool                `json:"pinned"`
 	OrgSetting  bool                `json:"org_setting"`
 	PHIMode     bool                `json:"phi_mode"`
 	FHIR        int                 `json:"fhir_connectors"`
@@ -74,12 +75,13 @@ type LockdownStatus struct {
 
 // LockdownStatus reads the org's lockdown facts.
 func (s *Service) LockdownStatus(ctx context.Context, org ids.OrgID) (LockdownStatus, error) {
-	var st LockdownStatus
+	st := LockdownStatus{Pinned: s.LockdownPinned()}
 	err := s.db.OrgReadTx(ctx, org, func(ctx context.Context, tx pgx.Tx) error {
 		var err error
 		st, err = lockdownStatus(ctx, tx, org)
 		return err
 	})
+	st.Pinned = s.LockdownPinned()
 	return st, err
 }
 
@@ -158,6 +160,15 @@ func approverOf(ctx context.Context, tx pgx.Tx, org ids.OrgID, user ids.UserID, 
 // LockdownOn turns lockdown on for the org and seals org.updated (fields settings.lockdown, and
 // settings.phi_mode when the org has a FHIR connector and PHI mode was off). Already on: no deed.
 func (s *Service) LockdownOn(ctx context.Context, org ids.OrgID, reason string) (LockdownStatus, error) {
+	return s.lockdownOnBy(ctx, org, operator(), "server_cli", reason)
+}
+
+// LockdownOnBy turns lockdown on attributing actor and channel ("server_cli" or "console").
+func (s *Service) LockdownOnBy(ctx context.Context, org ids.OrgID, user ids.UserID, reason string) (LockdownStatus, error) {
+	return s.lockdownOnBy(ctx, org, userRef(user), "console", reason)
+}
+
+func (s *Service) lockdownOnBy(ctx context.Context, org ids.OrgID, actor deed.Ref, via, reason string) (LockdownStatus, error) {
 	var st LockdownStatus
 	err := s.db.OrgTx(ctx, org, func(ctx context.Context, tx pgx.Tx) error {
 		var err error
@@ -190,23 +201,31 @@ func (s *Service) LockdownOn(ctx context.Context, org ids.OrgID, reason string) 
 				return err
 			}
 		}
-		d, err := s.recordAdmin(ctx, tx, ledger.AdminEvent{Action: ledger.AdminOrgUpdated, Actor: operator(), Target: orgRef(org), Reason: reason,
-			Data: map[string]any{"fields": fields, "lockdown": true, "phi_mode": st.PHIMode || phi, "via": "server_cli"}})
+		d, err := s.recordAdmin(ctx, tx, ledger.AdminEvent{Action: ledger.AdminOrgUpdated, Actor: actor, Target: orgRef(org), Reason: reason,
+			Data: map[string]any{"fields": fields, "lockdown": true, "phi_mode": st.PHIMode || phi, "via": via}})
 		if err != nil {
 			return err
 		}
 		st.OrgSetting, st.PHIMode, st.OffRequest, st.ChangedDeed = true, st.PHIMode || phi, nil, d
 		return nil
 	})
+	st.Pinned = s.LockdownPinned()
 	return st, err
 }
 
-// LockdownOff is the two-person turn-off. Without countersign it records a request by user (sealed
-// lockdown.off_requested, waiting LockdownOffWindow); with countersign, a different owner or admin
-// completes the open request: lockdown goes off and org.updated names both people. pinned is the
-// server's lockdown: true, which no org can turn off.
+// LockdownOff is the two-person turn-off from the server CLI.
 func (s *Service) LockdownOff(ctx context.Context, org ids.OrgID, user ids.UserID, email string, countersign, pinned bool, reason string, now time.Time) (LockdownStatus, error) {
-	if pinned {
+	return s.lockdownOffBy(ctx, org, operator(), user, email, "server_cli", countersign, pinned, reason, now)
+}
+
+// LockdownOffFromUser runs the two-person unlock flow for an authenticated Console session user,
+// resolving their verified email inside the org transaction.
+func (s *Service) LockdownOffFromUser(ctx context.Context, org ids.OrgID, user ids.UserID, countersign bool, reason string) (LockdownStatus, error) {
+	return s.lockdownOffBy(ctx, org, userRef(user), user, "", "console", countersign, s.LockdownPinned(), reason, s.now())
+}
+
+func (s *Service) lockdownOffBy(ctx context.Context, org ids.OrgID, actor deed.Ref, user ids.UserID, email, via string, countersign, pinned bool, reason string, now time.Time) (LockdownStatus, error) {
+	if pinned || s.LockdownPinned() {
 		return LockdownStatus{}, &LockdownError{Code: CodeLockdownPinned, Message: "Lockdown is pinned on by lockdown: true in this server's config, so no org can turn it off.",
 			Next: "Remove lockdown from deedglass.yaml (or DEEDGLASS_LOCKDOWN) on the server and restart it first; deedglass doctor shows where it is set."}
 	}
@@ -215,6 +234,11 @@ func (s *Service) LockdownOff(ctx context.Context, org ids.OrgID, user ids.UserI
 		var err error
 		if _, err = tx.Exec(ctx, `SELECT 1 FROM deedglass.orgs WHERE id = $1 FOR NO KEY UPDATE`, org); err != nil {
 			return err
+		}
+		if email == "" {
+			if err := tx.QueryRow(ctx, `SELECT email FROM deedglass.users WHERE id = $1`, user).Scan(&email); err != nil {
+				return err
+			}
 		}
 		if st, err = lockdownStatus(ctx, tx, org); err != nil {
 			return err
@@ -236,8 +260,8 @@ func (s *Service) LockdownOff(ctx context.Context, org ids.OrgID, user ids.UserI
 					Next: "Countersign it instead: deedglass lockdown off --countersign --as " + email + "."}
 			}
 			exp := now.Add(LockdownOffWindow)
-			d, err := s.recordAdmin(ctx, tx, ledger.AdminEvent{Action: ledger.AdminLockdownOffRequested, Actor: operator(), Target: orgRef(org), Reason: reason,
-				Data: map[string]any{"requested_by": user.String(), "expires_at": exp.UTC().Format(time.RFC3339), "via": "server_cli"}})
+			d, err := s.recordAdmin(ctx, tx, ledger.AdminEvent{Action: ledger.AdminLockdownOffRequested, Actor: actor, Target: orgRef(org), Reason: reason,
+				Data: map[string]any{"requested_by": user.String(), "expires_at": exp.UTC().Format(time.RFC3339), "via": via}})
 			if err != nil {
 				return err
 			}
@@ -260,15 +284,16 @@ func (s *Service) LockdownOff(ctx context.Context, org ids.OrgID, user ids.UserI
 		if _, err := tx.Exec(ctx, `UPDATE deedglass.orgs SET settings = (settings - 'lockdown_off') || pg_catalog.jsonb_build_object('lockdown', false) WHERE id = $1`, org); err != nil {
 			return err
 		}
-		d, err := s.recordAdmin(ctx, tx, ledger.AdminEvent{Action: ledger.AdminOrgUpdated, Actor: operator(), Target: orgRef(org), Reason: reason,
+		d, err := s.recordAdmin(ctx, tx, ledger.AdminEvent{Action: ledger.AdminOrgUpdated, Actor: actor, Target: orgRef(org), Reason: reason,
 			Data: map[string]any{"fields": []string{"settings.lockdown"}, "lockdown": false, "requested_by": req.RequestedBy,
-				"countersigned_by": user.String(), "off_request_deed": req.Deed, "via": "server_cli"}})
+				"countersigned_by": user.String(), "off_request_deed": req.Deed, "via": via}})
 		if err != nil {
 			return err
 		}
 		st.OrgSetting, st.OffRequest, st.ChangedDeed = false, nil, d
 		return nil
 	})
+	st.Pinned = s.LockdownPinned()
 	return st, err
 }
 

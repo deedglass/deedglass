@@ -1,6 +1,6 @@
 exit 0
 --- stdout
-◐ Dry run on 127.0.0.1:55432 as deedglass_migrator · schema at 0009 · 29 pending
+◐ Dry run on 127.0.0.1:55432 as deedglass_migrator · schema at 0009 · 30 pending
   0010 ledger                                    sha256:c1fb…6ee7
   0011 identity_humans                           sha256:34f9…8f1c
   0012 preauth                                   sha256:126a…f07c
@@ -30,5 +30,6 @@ exit 0
   0036 kms_kek_provider                          sha256:2c89…8b2b
   0037 seal_key_revoke_and_pagination            sha256:b4ce…38af
   0038 distributed_ratelimit_and_deed_agent_idx  sha256:d25c…177c
+  0039 connector_livemode_and_lockdown_ui        sha256:b677…b300
 ○ Nothing was applied. Run deedglass migrate up to apply them.
 --- stderr

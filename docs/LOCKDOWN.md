@@ -16,7 +16,9 @@ For every org on a server, in `deedglass.yaml` (or `DEEDGLASS_LOCKDOWN=true`), t
 lockdown: true
 ```
 
-For one org, on the server (with its database URL), as the operator:
+For one org, an admin or owner can turn it on in **Console › Settings › Danger zone** (using a
+signed-in browser session; API keys cannot call the lockdown routes), or on the server (with its
+database URL) as the operator:
 
 ```sh
 deedglass lockdown on --reason "Ward pilot"
@@ -126,7 +128,9 @@ connector: to give one connector to a different set of keys, use a different age
 
 ## Turn it off
 
-Turning lockdown off needs two people, both active owners or admins of the org, on the server:
+Turning lockdown off needs two people, both active owners or admins of the org. They can either
+countersign in **Console › Settings › Danger zone** (`POST /v1/org/lockdown/off-request` followed by
+a second person's session on `POST /v1/org/lockdown/off-ack`) or run the server CLI on the host:
 
 ```sh
 deedglass lockdown off --as priya@acme.test --reason "Pilot over"     # asks; sealed lockdown.off_requested
@@ -135,10 +139,12 @@ deedglass lockdown off --countersign --as sam@acme.test               # a differ
 
 The second step seals `org.updated` with `settings.lockdown: false`, naming who asked, who
 countersigned and the request's record. The person who asked can't countersign
-(`countersign_same_person`); lockdown stays on. There is no API route that turns lockdown off:
-`PATCH /v1/org` refuses `settings.lockdown`.
+(`countersign_same_person`, enforced across sessions by user id); lockdown stays on. `PATCH /v1/org`
+refuses `settings.lockdown`, and `/v1/org/lockdown*` rejects API keys (`403`, browser sessions
+only).
 
-With `lockdown: true` in the server's config, `lockdown off` is refused
+With `lockdown: true` in the server's config, host config pins every org on and turning lockdown
+off from either the Console (`Pinned on in host config`) or the CLI is refused
 (`lockdown_pinned_by_config`): remove the key on the server and restart first. That change isn't a
 sealed record; `deedglass doctor` and the server's start log (`lockdown`) show it.
 
@@ -159,7 +165,9 @@ sealed record; `deedglass doctor` and the server's start log (`lockdown`) show i
   and its database URL can name two people, or change the database directly. The two-person rule
   stops one admin key or one Console session from turning lockdown off; it doesn't stop someone who
   controls the server.
-- **No Console screen yet.** Lockdown is turned on and off from the server CLI or the config.
+- **Browser sessions only for HTTP.** API keys cannot read or change lockdown mode (`403`).
+  Console unlock checks the requester and countersigner by user id, so two sessions for the same
+  person cannot unlock (`countersign_same_person`).
 - **Turning off the config key isn't sealed.** Only the org setting's changes are records.
 - **It doesn't judge a write.** A person still decides whether the change is right; lockdown makes
   sure one does.

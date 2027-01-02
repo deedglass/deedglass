@@ -336,7 +336,7 @@ var commands = []*Command{
 
 	// Connectors.
 	{Path: p("connector", "create"), Group: Connectors, Summary: "Add a connector",
-		Usage: "--config <file> [--type rest] [--name orders] [--description …] [--json]", Flags: connectorCreateFlags, Run: runConnectorCreate},
+		Usage: "--config <file> [--type rest] [--name orders] [--description …] [--test] [--json]", Flags: connectorCreateFlags, Run: runConnectorCreate},
 	{Path: p("connector", "list"), Group: Connectors, Summary: "List connectors", Usage: "[--json]", Run: runConnectorList},
 	{Path: p("connector", "show"), Group: Connectors, Summary: "Show one connector", Usage: "<name|con_…> [--json]", Run: runConnectorShow},
 	{Path: p("connector", "test"), Group: Connectors, Summary: "Test a connector's credentials", Usage: "<name|con_…> [--json]", Run: runConnectorTest},

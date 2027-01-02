@@ -185,6 +185,7 @@ complete -c deedglass -n '__deedglass_is \'connector\'' -a 'gmail' -d 'Authorize
 complete -c deedglass -n '__deedglass_is \'connector create\'' -l config -r -d 'a YAML or JSON file: the config, or a document with type, name and config'
 complete -c deedglass -n '__deedglass_is \'connector create\'' -l description -r -d 'what the connector is for, up to 500 characters'
 complete -c deedglass -n '__deedglass_is \'connector create\'' -l name -r -d 'the connector name, used as the tool prefix: orders → orders.get'
+complete -c deedglass -n '__deedglass_is \'connector create\'' -l test -d 'mark this connector as a test sandbox (accepts dg_test_ keys only)'
 complete -c deedglass -n '__deedglass_is \'connector create\'' -l type -r -d 'the connector type (rest)'
 complete -c deedglass -n '__deedglass_is \'connector credentials\'' -a 'set' -d 'Store a connector\'s credentials'
 complete -c deedglass -n '__deedglass_is \'connector credentials\'' -a 'remove' -d 'Delete a connector\'s credentials'

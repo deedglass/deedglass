@@ -219,7 +219,7 @@ func TestSlackApprovalLoop(t *testing.T) {
 		id := ids.New[ids.ConnectorKind]().String()
 		if err := e.DB.OrgTx(bg, org, func(ctx context.Context, tx pgx.Tx) error {
 			return store.InsertConnector(ctx, tx, store.Connector{ID: id, OrgID: org.String(), Type: impl.Type(), Name: name, Config: norm,
-				ConfigHash: hash, Status: "active", CreatedBy: "test"})
+				ConfigHash: hash, Status: "active", Livemode: true, CreatedBy: "test"})
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -317,7 +317,7 @@ func TestSlackApprovalLoop(t *testing.T) {
 		t.Fatal(err)
 	}
 	pr := httpx.Principal{Kind: httpx.KindAgentKey, OrgID: org, AgentID: agent.ID, AgentName: agent.Name, AgentStatus: "active",
-		Scopes: httpx.DefaultAgentScopes}
+		Livemode: true, Scopes: httpx.DefaultAgentScopes}
 
 	// 1. The agent opens a pull request into main: the starter pauses it for a person.
 	args := `{"repo":"arjun/deedglass-sandbox","head":"agent/fix-typo","base":"main","title":"Fix typo in README","body":"Fixes the typo."}`

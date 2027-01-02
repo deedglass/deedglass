@@ -43,33 +43,35 @@ type MailQueue interface {
 
 // Options configure a Service.
 type Options struct {
-	DB         *store.DB
-	Ledger     *ledger.Ledger // seals admin deeds
-	Mail       MailQueue      // nil: no email (prod without Resend; use deedglass org login-link)
-	Pepper     []byte         // DEEDGLASS_API_KEY_PEPPER, decoded: peppers code hashes and email-limit keys
-	BaseURL    *url.URL       // links in emails and the one trusted origin
-	Signup     string         // "invite" (default) | "closed"
-	Prod       bool
-	Logger     *slog.Logger
-	Now        func() time.Time
-	RateLimits httpx.LimiterBackend // nil defaults to MemoryBackend
+	DB             *store.DB
+	Ledger         *ledger.Ledger // seals admin deeds
+	Mail           MailQueue      // nil: no email (prod without Resend; use deedglass org login-link)
+	Pepper         []byte         // DEEDGLASS_API_KEY_PEPPER, decoded: peppers code hashes and email-limit keys
+	BaseURL        *url.URL       // links in emails and the one trusted origin
+	Signup         string         // "invite" (default) | "closed"
+	Prod           bool
+	Logger         *slog.Logger
+	Now            func() time.Time
+	RateLimits     httpx.LimiterBackend // nil defaults to MemoryBackend
+	LockdownPinned bool                 // host config pins lockdown=true across every org (S14)
 }
 
 // Service is people: sign-in, sessions, orgs and members. It implements
 // httpx.SessionAuthenticator.
 type Service struct {
-	db      *store.DB
-	pre     store.PreAuth
-	led     *ledger.Ledger
-	mail    MailQueue
-	pepper  []byte
-	base    *url.URL
-	signup  string
-	prod    bool
-	log     *slog.Logger
-	now     func() time.Time
-	cookies cookieNames
-	cop     *http.CrossOriginProtection
+	db             *store.DB
+	pre            store.PreAuth
+	led            *ledger.Ledger
+	mail           MailQueue
+	pepper         []byte
+	base           *url.URL
+	signup         string
+	prod           bool
+	lockdownPinned bool
+	log            *slog.Logger
+	now            func() time.Time
+	cookies        cookieNames
+	cop            *http.CrossOriginProtection
 
 	loginIP    httpx.RateLimiter
 	loginEmail httpx.RateLimiter
@@ -81,6 +83,9 @@ type Service struct {
 	// back with no deed and no admin event.
 	failNotify func() error
 }
+
+// LockdownPinned reports whether host config pins lockdown mode on across every org (S14).
+func (s *Service) LockdownPinned() bool { return s != nil && s.lockdownPinned }
 
 // AttachKeys binds the local instance's KeyAuth so committed identity changes invalidate its
 // principal cache immediately without waiting for the Postgres LISTEN round-trip.
@@ -112,7 +117,7 @@ func New(o Options) (*Service, error) {
 		rl = httpx.MemoryBackend{}
 	}
 	s := &Service{db: o.DB, led: o.Ledger, mail: o.Mail, pepper: o.Pepper, base: o.BaseURL, signup: o.Signup,
-		prod: o.Prod, log: o.Logger, now: o.Now, cookies: cookieNamesFor(o.Prod, o.BaseURL),
+		prod: o.Prod, lockdownPinned: o.LockdownPinned, log: o.Logger, now: o.Now, cookies: cookieNamesFor(o.Prod, o.BaseURL),
 		loginIP:    rl.TokenBucket("login_ip", LoginPerIP, limitWindow, o.Now),
 		loginEmail: rl.TokenBucket("login_email", LoginPerEmail, limitWindow, o.Now),
 		failIP:     rl.TokenBucket("login_fail_ip", FailuresPerIP, limitWindow, o.Now),

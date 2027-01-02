@@ -78,7 +78,10 @@ type Registry struct {
 	orgTypes map[string][]string // S40: type → the only org ids that may use it
 }
 
-type instKey struct{ id, hash string }
+type instKey struct {
+	id, hash string
+	livemode bool
+}
 
 // Options configures New.
 type Options struct {
@@ -234,7 +237,7 @@ func (r *Registry) Env() Env { return r.env }
 
 // Instance returns the cached instance of row, building it on a miss.
 func (r *Registry) Instance(org ids.OrgID, row store.Connector) (*Instance, error) {
-	k := instKey{row.ID, row.ConfigHash}
+	k := instKey{row.ID, row.ConfigHash, row.Livemode}
 	if v, ok := r.cache.Load(k); ok {
 		return v.(*Instance), nil
 	}
@@ -243,6 +246,7 @@ func (r *Registry) Instance(org ids.OrgID, row store.Connector) (*Instance, erro
 		return nil, err
 	}
 	inst := NewInstance(id, org, row.Name, row.Type, row.Config, row.ConfigHash, r.env, r.opener)
+	inst.Livemode = row.Livemode
 	v, _ := r.cache.LoadOrStore(k, inst)
 	return v.(*Instance), nil
 }
@@ -459,8 +463,24 @@ func (r *Registry) Named(ctx context.Context, org ids.OrgID, name string) (*Inst
 	return inst, impl, nil
 }
 
+// ConnectorLivemode reports whether org has a registered live connector named name and its
+// livemode setting (S14 bidirectional proxy/gateway check). Missing/builtin connectors return found=false.
+func (r *Registry) ConnectorLivemode(ctx context.Context, org ids.OrgID, name string) (livemode, found bool, err error) {
+	if r.loader == nil || !ReConnector.MatchString(name) {
+		return false, false, nil
+	}
+	head, err := r.loader.Head(ctx, org, name)
+	if errors.Is(err, store.ErrNotFound) {
+		return false, false, nil
+	}
+	if err != nil {
+		return false, false, err
+	}
+	return head.Livemode, true, nil
+}
+
 func (r *Registry) instanceFor(ctx context.Context, org ids.OrgID, head store.ConnectorHead) (*Instance, error) {
-	if v, ok := r.cache.Load(instKey{head.ID, head.ConfigHash}); ok {
+	if v, ok := r.cache.Load(instKey{head.ID, head.ConfigHash, head.Livemode}); ok {
 		return v.(*Instance), nil
 	}
 	row, err := r.loader.Load(ctx, org, head.ID)
@@ -482,6 +502,14 @@ type bound struct {
 
 // Instance returns the bound instance (tests and the Console's test path).
 func (b *bound) Instance() *Instance { return b.inst }
+
+// ConnectorLivemode reports the DB-backed connector's livemode for Gate key-mode enforcement.
+func (b *bound) ConnectorLivemode() (bool, bool) {
+	if b.inst == nil {
+		return false, false
+	}
+	return b.inst.Livemode, true
+}
 
 // EnrichArgs implements ArgsEnricher when the type is an Enricher.
 func (b *bound) EnrichArgs(ctx context.Context, t ToolSpec, args json.RawMessage) (map[string]any, error) {

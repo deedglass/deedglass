@@ -10,6 +10,7 @@
 type: postgres
 name: postgres
 description: Acme Store orders database (demo, throwaway).
+livemode: false
 config:
   mode: sql
   allowed_schemas: [public]
