@@ -31,6 +31,7 @@ The first source that sets a key wins:
 | `DEEDGLASS_BASE_URL` | `base_url` | `http://127.0.0.1:8080` | no | serve, org login-link | The URL people and agents use to reach this server. Prod needs https. | S01 |
 | `DEEDGLASS_SEAL_KEY_FILE` | `seal_key_file` | — | no | serve, keys | Path to the seal key file used to seal deeds. | S01 |
 | `DEEDGLASS_SEAL_PQ_KEY_FILE` | `seal_pq_key_file` | — | no | serve, keys | Path to an ML-DSA-65 seal key file (keys rotate --alg ML-DSA-65). With it, deeds carry a second, post-quantum seal beside Ed25519 (deed v2, ADR-109). | TY-02 |
+| `DEEDGLASS_SEAL_PER_ORG_KEYS` | `seal_per_org_keys` | `false` | no | serve, org, keys | Generate and seal with per-organization Ed25519 keys wrapped by DEEDGLASS_VAULT_KEY instead of one deployment-wide key. | S10 |
 | `DEEDGLASS_VAULT_KEY` | `vault_key` (dev only) | — | yes | serve, vault, connector credentials | A key ring of 1 to 4 comma-separated base64 keys of exactly 32 bytes; the first encrypts connector credentials, the rest only decrypt during a rotation (S16). config print shows only the key ids (kek:…). Dev generates one in .deedglass/. | S01 |
 | `DEEDGLASS_API_KEY_PEPPER` | `api_key_pepper` (dev only) | — | yes | serve, org keys, agent keys | Base64 of at least 32 bytes, mixed into API key hashes. Keep it stable: changing it invalidates every API key. Dev generates one in .deedglass/. | S01 |
 | `DEEDGLASS_LOG_LEVEL` | `log_level` | `info` | no | all | Log level. | S01 |
@@ -187,6 +188,7 @@ gate:
 | `timestamps.scitt_key_file` | `` | text | The transparency service's public key as a JWK file (EC P-256 or OKP Ed25519); needed with timestamps.scitt_url. | TY-03 |
 | `timestamps.at_export` | `true` | true or false | With timestamps configured, each tar.gz export timestamps its last deed and carries the result as timestamps.json. | TY-03 |
 | `timestamps.timeout` | `10s` | 1s to 1m0s | How long one TSA or the transparency service has to answer. | TY-03 |
+| `seal.per_org_keys` | `false` | true or false | Generate and seal with per-organization Ed25519 keys wrapped by DEEDGLASS_VAULT_KEY instead of one deployment-wide key. | S10 |
 <!-- settings:end -->
 
 ### The `mcp` section (S15)

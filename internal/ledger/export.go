@@ -43,15 +43,16 @@ func (e *EmptyRangeError) Unwrap() error { return ErrEmptyRange }
 // manifest with the Ledger's signer. If ctx ends mid-stream the transaction rolls back and the
 // partial bundle fails `deedglass verify` with bundle_invalid, which is the honest outcome.
 func (l *Ledger) Export(ctx context.Context, org ids.OrgID, r Range, w io.Writer) (*archive.Manifest, error) {
-	if l.signer == nil {
-		return nil, ErrNoSigner
+	signer, _, err := l.signersForOrg(ctx, org)
+	if err != nil {
+		return nil, err
 	}
 	var (
 		man     *archive.Manifest
 		written int64
 		count   int64
 	)
-	err := l.db.OrgSnapshotTx(ctx, org, func(ctx context.Context, tx pgx.Tx) error {
+	err = l.db.OrgSnapshotTx(ctx, org, func(ctx context.Context, tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT pg_catalog.set_config('statement_timeout', '600s', true)`); err != nil {
 			return err
 		}
@@ -87,7 +88,7 @@ func (l *Ledger) Export(ctx context.Context, org ids.OrgID, r Range, w io.Writer
 			return err
 		}
 		// keys.json: the keys that sealed these deeds, plus the key that seals the manifest.
-		want := map[string]bool{l.signer.KeyID(): true}
+		want := map[string]bool{signer.KeyID(): true}
 		rows, err := tx.Query(ctx, `SELECT DISTINCT seal_key_id FROM deedglass.deeds WHERE org_id = $1 AND seq BETWEEN $2 AND $3`, org, *lo, *hi)
 		if err != nil {
 			return err
@@ -112,7 +113,7 @@ func (l *Ledger) Export(ctx context.Context, org ids.OrgID, r Range, w io.Writer
 		for _, k := range keyIDs {
 			want[k] = true
 		}
-		ks, err := l.keySet(ctx, want)
+		ks, err := l.keySetForOrg(ctx, org, want)
 		if err != nil {
 			return err
 		}
@@ -160,7 +161,7 @@ func (l *Ledger) Export(ctx context.Context, org ids.OrgID, r Range, w io.Writer
 		if err := rows.Err(); err != nil {
 			return err
 		}
-		man, err = aw.Close(l.signer)
+		man, err = aw.Close(signer)
 		return err
 	})
 	if err != nil {

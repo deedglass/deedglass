@@ -80,7 +80,7 @@ func runDeedsShare(ctx context.Context, e *Env, args []string) error {
 	for _, sv := range env.Seals { // a v2 deed names one key per seal (ADR-109)
 		ids = append(ids, sv.SealKeyID)
 	}
-	ks, err := s.led.SealKeySet(ctx, ids...)
+	ks, err := s.led.SealKeySetForOrg(ctx, s.org.ID, ids...)
 	if err != nil {
 		return err
 	}

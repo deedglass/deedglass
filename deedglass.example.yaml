@@ -32,6 +32,10 @@
 # second, post-quantum seal beside Ed25519 (deed v2).
 # seal_pq_key_file: .deedglass/keys/sk_….json
 
+# Generate and seal with per-organization Ed25519 keys wrapped by DEEDGLASS_VAULT_KEY instead of
+# one deployment-wide key. Requires DEEDGLASS_VAULT_KEY.
+# seal_per_org_keys: false
+
 # debug, info, warn or error.
 # log_level: info
 

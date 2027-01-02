@@ -76,7 +76,7 @@ _deedglass() {
     'insights') subs='stats shadow anomalies detect settings suggestions digest'; flags='' ;;
     'insights suggestions') subs='list show accept reject generate'; flags='' ;;
     'keys') subs='gen rotate list'; flags='' ;;
-    'keys gen') subs=''; flags='--dir --purpose' ;;
+    'keys gen') subs=''; flags='--alg --dir --org --purpose' ;;
     'keys rotate') subs=''; flags='--alg --dir --overlap' ;;
     'ledger') subs='check prune'; flags='' ;;
     'ledger check') subs=''; flags='--from-seq --to-seq' ;;
@@ -108,7 +108,7 @@ _deedglass() {
     'protect') subs=''; flags='--client --dry-run --hook-command --project --undo --yes' ;;
     'scan') subs=''; flags='--badge --badge-share --ci --dir --fail-under --format --full --init-policy --max-files --no-seal --no-star --no-write --out-dir --postgres-dsn-env --score --share --user-configs' ;;
     'security-pack') subs='readiness build verify'; flags='' ;;
-    'serve') subs=''; flags='--migrate --sso-client-id --sso-client-secret --sso-config --sso-display-name --sso-issuer --sso-mock --sso-provider --sso-redirect-url' ;;
+    'serve') subs=''; flags='--migrate --per-org-seal-keys --sso-client-id --sso-client-secret --sso-config --sso-display-name --sso-issuer --sso-mock --sso-provider --sso-redirect-url' ;;
     'slack') subs='manifest'; flags='' ;;
     'slack manifest') subs=''; flags='--base-url --name' ;;
     'start') subs=''; flags='--dir --fast' ;;

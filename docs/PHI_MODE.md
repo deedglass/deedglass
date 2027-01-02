@@ -35,10 +35,12 @@ replaces its stored payloads:
 | Witness detail | Verdicts, levels, methods, reason codes and classes, the compared field paths, the read-back's digests and counts. Summaries, messages and compared values become digests. |
 | Policy input | Removed (it holds the arguments). |
 
-Each digest is `sha256:` and the hex SHA-256 of the value's canonical JSON, the same digest the
-deeds use, so you can check a value you hold against it. The action's `request_digest`,
-`result_digest` and `witness_detail_digest` keep the digests of what was sent and seen, so the deeds
-verify as before.
+When `DEEDGLASS_VAULT_KEY` is configured (`org_crypto_secrets`), each organization's minimized
+fields use a distinct per-org 32-byte random salt (`hmac-sha256:` over canonical JSON with domain
+tag `deedglass/phi/v1`), preventing offline dictionary guesses of short codes (`"E11.9"`, `"A+"`,
+`"Penicillin"`) across tenants. The action's top-level `request_digest`, `result_digest`, and
+`witness_detail_digest` remain standard `sha256:` canonical digests so deeds verify offline as
+before. When no vault key is configured, minimized fields use standard `sha256:` digests.
 
 An approval request in a PHI-mode org is written in this form from the start: the person deciding
 sees the tool, the agent, the rule, the argument names with digests (identifiers as they are) and the
@@ -58,8 +60,9 @@ seconds.
 
 ## What it doesn't cover
 
-- **Short or common values can be found from their digests.** A status like `final` or a small
-  number can be guessed by trying values. Digests aren't salted per org yet.
+- **Without `DEEDGLASS_VAULT_KEY`, short values use unsalted digests.** Configure
+  `DEEDGLASS_VAULT_KEY` so each org automatically generates and wraps its own 32-byte `phi_salt`
+  (`hmac-sha256:`), isolating short-code digests per organization.
 - **Row images the decoder keeps** for the Postgres connector's Proven check and observe mode are not
   changed by PHI mode. Mark sensitive columns with `witness.sensitive_columns`. A FHIR server's
   frames (the `fhir` connector's Proven check) never hold a resource's values in any mode: its

@@ -11,7 +11,11 @@ package phi
 
 import (
 	"bytes"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -21,6 +25,18 @@ import (
 
 // MaxKept is the longest string a kept path may keep.
 const MaxKept = 256
+
+// MinSaltBytes is the minimum per-org salt length required by DigestWithSalt and MinimizeWithSalt.
+const MinSaltBytes = 16
+
+const (
+	// SaltedDigestPrefix identifies keyed HMAC-SHA256 leaf projections created with a per-org salt.
+	SaltedDigestPrefix = "hmac-sha256:"
+	saltedDomain       = "deedglass/phi/v1\x00"
+)
+
+// ErrSaltTooShort is returned fail-closed when a caller passes an empty or short PHI salt (< 16 bytes).
+var ErrSaltTooShort = errors.New("phi: salt must be at least 16 bytes")
 
 // Paths is a set of kept paths: dot-separated object keys, "*" for any key and "[]" for every item
 // of an array ("status", "headers.etag", "levels.*.method", "reasons[].diff[].path").
@@ -90,18 +106,65 @@ func Digest(raw []byte) string {
 	return d
 }
 
-func digestValue(v any) string {
+// DigestWithSalt returns "hmac-sha256:" and the keyed HMAC-SHA256 hex digest of a JSON value's
+// RFC 8785 canonical form (with domain tag "deedglass/phi/v1\x00") using salt. It fails closed
+// when salt is shorter than MinSaltBytes (16 bytes), preventing offline dictionary recovery on
+// low-entropy clinical codes or short strings across tenants.
+func DigestWithSalt(salt, raw []byte) (string, error) {
+	if len(salt) < MinSaltBytes {
+		return "", ErrSaltTooShort
+	}
+	c, err := deed.CanonicalPayload(raw)
+	if err != nil {
+		b, _ := json.Marshal(string(raw))
+		c, _ = deed.CanonicalPayload(b)
+	}
+	mac := hmac.New(sha256.New, salt)
+	mac.Write([]byte(saltedDomain))
+	mac.Write(c)
+	return SaltedDigestPrefix + hex.EncodeToString(mac.Sum(nil)), nil
+}
+
+func saltedDigestFn(salt []byte) (func([]byte) string, error) {
+	if len(salt) < MinSaltBytes {
+		return nil, ErrSaltTooShort
+	}
+	cp := append([]byte(nil), salt...)
+	return func(raw []byte) string {
+		d, err := DigestWithSalt(cp, raw)
+		if err != nil {
+			return ""
+		}
+		return d
+	}, nil
+}
+
+func digestValueWith(v any, df func([]byte) string) string {
 	b, err := json.Marshal(v)
 	if err != nil {
-		return Digest([]byte("null"))
+		return df([]byte("null"))
 	}
-	return Digest(b)
+	return df(b)
 }
 
 // Minimize returns raw with only the kept paths' identifier values; every other value, and every
 // subtree with no kept path below it, is a digest string. Empty input stays empty; input that isn't
 // JSON becomes one digest string.
 func Minimize(raw json.RawMessage, keep Paths) json.RawMessage {
+	return minimizeWith(raw, keep, Digest)
+}
+
+// MinimizeWithSalt is Minimize using DigestWithSalt(salt, ...). It fails closed with ErrSaltTooShort
+// when len(salt) < MinSaltBytes.
+func MinimizeWithSalt(salt []byte, raw json.RawMessage, keep Paths) (json.RawMessage, error) {
+	df, err := saltedDigestFn(salt)
+	if err != nil {
+		return nil, err
+	}
+	return minimizeWith(raw, keep, df), nil
+}
+
+func minimizeWith(raw json.RawMessage, keep Paths, df func([]byte) string) json.RawMessage {
 	if len(bytes.TrimSpace(raw)) == 0 {
 		return raw
 	}
@@ -109,39 +172,39 @@ func Minimize(raw json.RawMessage, keep Paths) json.RawMessage {
 	dec.UseNumber()
 	var v any
 	if err := dec.Decode(&v); err != nil || dec.More() {
-		out, _ := json.Marshal(Digest(raw))
+		out, _ := json.Marshal(df(raw))
 		return out
 	}
-	out, err := json.Marshal(walk(v, compile(keep)))
+	out, err := json.Marshal(walk(v, compile(keep), df))
 	if err != nil {
-		b, _ := json.Marshal(Digest(raw))
+		b, _ := json.Marshal(df(raw))
 		return b
 	}
 	return out
 }
 
-func walk(v any, n *node) any {
+func walk(v any, n *node, df func([]byte) string) any {
 	if n == nil {
-		return digestValue(v)
+		return digestValueWith(v, df)
 	}
 	switch x := v.(type) {
 	case map[string]any:
 		if len(n.next) == 0 {
-			return digestValue(v)
+			return digestValueWith(v, df)
 		}
 		out := make(map[string]any, len(x))
 		for k, val := range x {
-			out[k] = walk(val, n.child(k))
+			out[k] = walk(val, n.child(k), df)
 		}
 		return out
 	case []any:
 		c := n.next["[]"]
 		if c == nil {
-			return digestValue(v)
+			return digestValueWith(v, df)
 		}
 		out := make([]any, len(x))
 		for i, val := range x {
-			out[i] = walk(val, c)
+			out[i] = walk(val, c, df)
 		}
 		return out
 	case nil:
@@ -150,7 +213,7 @@ func walk(v any, n *node) any {
 		if n.leaf && identifier(v) {
 			return v
 		}
-		return digestValue(v)
+		return digestValueWith(v, df)
 	}
 }
 
@@ -182,6 +245,12 @@ func Text(s string) string {
 	return Digest(b)
 }
 
+// TextWithSalt hashes free text with a per-org salt via DigestWithSalt.
+func TextWithSalt(salt []byte, s string) (string, error) {
+	b, _ := json.Marshal(s)
+	return DigestWithSalt(salt, b)
+}
+
 // WitnessDetail is what PHI mode keeps of a witness_detail: the verdicts, levels, methods, reason
 // codes and classes, the compared paths, the read-back's digests and counts. Summaries, messages,
 // targets and compared values become digests.
@@ -200,6 +269,19 @@ var WitnessDetail = Paths{
 // they are short identifiers, and a digest of every other value. Arguments that aren't an object
 // become one digest string.
 func MinimizeArgs(raw json.RawMessage, ids []string) json.RawMessage {
+	return minimizeArgsWith(raw, ids, Digest)
+}
+
+// MinimizeArgsWithSalt is MinimizeArgs keyed with salt via DigestWithSalt.
+func MinimizeArgsWithSalt(salt []byte, raw json.RawMessage, ids []string) (json.RawMessage, error) {
+	df, err := saltedDigestFn(salt)
+	if err != nil {
+		return nil, err
+	}
+	return minimizeArgsWith(raw, ids, df), nil
+}
+
+func minimizeArgsWith(raw json.RawMessage, ids []string, df func([]byte) string) json.RawMessage {
 	if len(bytes.TrimSpace(raw)) == 0 {
 		return raw
 	}
@@ -207,7 +289,7 @@ func MinimizeArgs(raw json.RawMessage, ids []string) json.RawMessage {
 	dec.UseNumber()
 	var m map[string]any
 	if err := dec.Decode(&m); err != nil || m == nil || dec.More() {
-		out, _ := json.Marshal(Digest(raw))
+		out, _ := json.Marshal(df(raw))
 		return out
 	}
 	keep := make(map[string]bool, len(ids))
@@ -219,12 +301,12 @@ func MinimizeArgs(raw json.RawMessage, ids []string) json.RawMessage {
 		if keep[k] && identifier(v) {
 			out[k] = v
 		} else {
-			out[k] = digestValue(v)
+			out[k] = digestValueWith(v, df)
 		}
 	}
 	b, err := json.Marshal(out)
 	if err != nil {
-		b, _ = json.Marshal(Digest(raw))
+		b, _ = json.Marshal(df(raw))
 	}
 	return b
 }

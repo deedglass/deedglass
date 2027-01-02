@@ -86,6 +86,7 @@ type Config struct {
 	Undo       UndoSettings      // undo.* (S23)
 	Webhooks   WebhookSettings   // webhooks.* (S22)
 	Timestamps TimestampSettings // timestamps.* (TY-03)
+	Seal       SealSettings      // seal.* (S10)
 
 	raw        map[string]string // resolved raw values, for printing
 	sources    map[string]Source
@@ -529,6 +530,14 @@ func (l *loader) parse(c *Config, k Key) {
 		default:
 			bad(fmt.Sprintf("must be true or false (got %q).", v), "")
 		}
+	case "DEEDGLASS_SEAL_PER_ORG_KEYS":
+		switch strings.ToLower(v) {
+		case "true", "1":
+			c.Seal.PerOrgKeys = true
+		case "false", "0":
+		default:
+			bad(fmt.Sprintf("must be true or false (got %q).", v), "")
+		}
 	case "DEEDGLASS_DECODER_PAUSE":
 		switch strings.ToLower(v) {
 		case "true", "1":
@@ -668,6 +677,9 @@ func (c *Config) Require(n Need) error {
 	}
 	if n&NeedVault != 0 && !c.VaultKey.IsSet() {
 		ps = append(ps, Problem{"DEEDGLASS_VAULT_KEY", "isn't set.", "Generate one with `openssl rand -base64 32` and set it in the environment."})
+	}
+	if n&NeedSealKey != 0 && c.Seal.PerOrgKeys && !c.VaultKey.IsSet() {
+		ps = append(ps, Problem{"DEEDGLASS_VAULT_KEY", "is required when seal.per_org_keys is true.", "Generate one with `openssl rand -base64 32` and set it in the environment."})
 	}
 	if n&NeedPepper != 0 && !c.APIKeyPepper.IsSet() {
 		ps = append(ps, Problem{"DEEDGLASS_API_KEY_PEPPER", "isn't set.", "Generate one with `openssl rand -base64 32` and set it in the environment."})

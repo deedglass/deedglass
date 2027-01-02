@@ -1285,6 +1285,37 @@ paths:
           description: The copy named in `If-None-Match` is current.
         default:
           $ref: "#/components/responses/Error"
+  /v1/deeds/keys.json:
+    get:
+      operationId: listOrgSealKeys
+      summary: Read this organization's public seal keys
+      description: >-
+        Returns the authenticated organization's public seal keys (`sk_…`) formatted identically to
+        `/.well-known/deedglass/keys.json`. Returns only keys belonging to the caller's org; global
+        or other organizations' keys are never exposed. Requires `deeds:read`.
+      tags: [Deeds]
+      security: [{bearerAuth: []}, {sessionCookie: []}]
+      x-deedglass-auth: session_or_key
+      x-deedglass-since: "2026-10-01"
+      parameters:
+        - $ref: "#/components/parameters/DeedglassVersion"
+      responses:
+        "200":
+          description: Organization public seal key set.
+          headers:
+            Cache-Control:
+              description: Private cache lifetime.
+              schema: {type: string}
+            Deedglass-Request-Id:
+              $ref: "#/components/headers/DeedglassRequestId"
+            Deedglass-Version:
+              $ref: "#/components/headers/DeedglassVersion"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SealKeySet"
+        default:
+          $ref: "#/components/responses/Error"
   /v1/deeds/files:
     post:
       operationId: sealFile

@@ -140,12 +140,18 @@ runtime role, then rotate.
 
 - **KMS and HSM signing.** The Sealer signs through a small `Signer` interface (`KeyID`,
   `PublicKey`, `Sign`); a KMS-backed signer can satisfy it without changing the deed format.
-- **Per-org keys** (v2), to narrow what one key can seal in a shared cloud deployment.
-- **Reload without restart** (SIGHUP), so a rotation needs no restarts at all.
+- **Per-org keys:** Enable `seal.per_org_keys: true` (or `deedglass serve --per-org-seal-keys`)
+  or run `deedglass keys gen --org <org_id>` (`--alg Ed25519|ML-DSA-65`) with
+  `DEEDGLASS_VAULT_KEY` configured. Per-org keys are wrapped per tenant (`deedglass/org-seal-key/v1`)
+  and served solely on `GET /v1/deeds/keys.json`; `/.well-known/deedglass/keys.json` exposes
+  deployment-wide keys only. Once an org has tenant keys, sealing fails closed rather than falling
+  back to global or other-org keys.
+- **Reload without restart** (`NOTIFY deedglass_sealkeys` + SIGHUP).
 
 ## What this doesn't do
 
 - It doesn't protect a seed on a compromised host: whoever can read the file can seal deeds.
 - It doesn't revoke keys from the CLI yet.
 - It doesn't push new keys to verifiers: they fetch `keys.json`, which updates within 60 seconds.
-- Seal keys are shared by every org of one deployment in v1.
+- Without `seal.per_org_keys: true` or `deedglass keys gen --org`, deployment-wide seal keys are
+  shared across orgs; enable per-org seal keys with `DEEDGLASS_VAULT_KEY` for multi-tenant key isolation.

@@ -88,6 +88,18 @@
     "owner": "TY-02"
   },
   {
+    "env": "DEEDGLASS_SEAL_PER_ORG_KEYS",
+    "yaml": "seal_per_org_keys",
+    "type": "boolean",
+    "default": "false",
+    "secret": false,
+    "client": false,
+    "dev_only": false,
+    "commands": "serve, org, keys",
+    "doc": "Generate and seal with per-organization Ed25519 keys wrapped by DEEDGLASS_VAULT_KEY instead of one deployment-wide key.",
+    "owner": "S10"
+  },
+  {
     "env": "DEEDGLASS_VAULT_KEY",
     "yaml": "vault_key",
     "type": "secret",

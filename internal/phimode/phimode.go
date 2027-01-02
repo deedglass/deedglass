@@ -29,13 +29,18 @@ const (
 // KeepFunc says which identifiers a tool keeps (the connector's PHIKeep), or nothing.
 type KeepFunc func(ctx context.Context, org ids.OrgID, tool string) connector.PHIKeep
 
+// SaltFunc resolves a per-org 32-byte PHI digest salt inside an active OrgTx. Returning nil
+// with nil error falls back to legacy unsalted SHA-256 digests when no vault is configured.
+type SaltFunc func(ctx context.Context, tx pgx.Tx, org ids.OrgID) ([]byte, error)
+
 // Job replaces the payloads of sealed PHI-mode actions.
 type Job struct {
-	DB       *store.DB
-	Keep     KeepFunc
-	Interval time.Duration
-	Batch    int
-	Log      *slog.Logger
+	DB         *store.DB
+	Keep       KeepFunc
+	SaltForOrg SaltFunc
+	Interval   time.Duration
+	Batch      int
+	Log        *slog.Logger
 }
 
 // KeepFrom resolves a tool through a connector registry; a tool that no longer resolves keeps
@@ -107,12 +112,23 @@ func (j *Job) MinimizeOrg(ctx context.Context, org ids.OrgID) (int, error) {
 			if err != nil {
 				return err
 			}
+			var salt []byte
+			if len(rows) > 0 && j.SaltForOrg != nil {
+				salt, err = j.SaltForOrg(ctx, tx, org)
+				if err != nil {
+					return err
+				}
+			}
 			for _, p := range rows {
 				var keep connector.PHIKeep
 				if p.Mode == "gateway" && j.Keep != nil {
 					keep = j.Keep(ctx, org, p.Tool)
 				}
-				if err := store.MinimizePHI(ctx, tx, org, Project(p, keep)); err != nil {
+				proj, perr := project(p, keep, salt)
+				if perr != nil {
+					return perr
+				}
+				if err := store.MinimizePHI(ctx, tx, org, proj); err != nil {
 					return err
 				}
 			}
@@ -129,17 +145,52 @@ func (j *Job) MinimizeOrg(ctx context.Context, org ids.OrgID) (int, error) {
 	}
 }
 
-// Project is the minimized form of one action's payloads: the request keeps its argument names and
-// the connector's identifier arguments, the result keeps the connector's identifier paths, the
-// error message becomes its digest, and the witness detail keeps verdicts, levels, methods, reason
-// codes and compared paths (phi.WitnessDetail).
+// Project is the minimized form of one action's payloads using legacy unsalted SHA-256 digests.
+// Use ProjectWithSalt when per-org vault salts are configured.
 func Project(p store.PHIPending, keep connector.PHIKeep) store.PHIMinimized {
-	m := store.PHIMinimized{ID: p.ID,
-		Request:       phi.MinimizeArgs(p.Request, keep.Args),
-		Result:        phi.Minimize(p.Result, phi.Paths(keep.Result)),
-		WitnessDetail: phi.Minimize(p.WitnessDetail, phi.WitnessDetail)}
+	m, _ := project(p, keep, nil)
+	return m
+}
+
+// ProjectWithSalt minimizes p using a per-org salted HMAC-SHA256 digest function (failing closed
+// when salt is shorter than phi.MinSaltBytes).
+func ProjectWithSalt(p store.PHIPending, keep connector.PHIKeep, salt []byte) (store.PHIMinimized, error) {
+	if len(salt) < phi.MinSaltBytes {
+		return store.PHIMinimized{}, phi.ErrSaltTooShort
+	}
+	return project(p, keep, salt)
+}
+
+func project(p store.PHIPending, keep connector.PHIKeep, salt []byte) (store.PHIMinimized, error) {
+	var (
+		req, res, wd json.RawMessage
+		err          error
+	)
+	if len(salt) > 0 {
+		if req, err = phi.MinimizeArgsWithSalt(salt, p.Request, keep.Args); err != nil {
+			return store.PHIMinimized{}, err
+		}
+		if res, err = phi.MinimizeWithSalt(salt, p.Result, phi.Paths(keep.Result)); err != nil {
+			return store.PHIMinimized{}, err
+		}
+		if wd, err = phi.MinimizeWithSalt(salt, p.WitnessDetail, phi.WitnessDetail); err != nil {
+			return store.PHIMinimized{}, err
+		}
+	} else {
+		req = phi.MinimizeArgs(p.Request, keep.Args)
+		res = phi.Minimize(p.Result, phi.Paths(keep.Result))
+		wd = phi.Minimize(p.WitnessDetail, phi.WitnessDetail)
+	}
+	m := store.PHIMinimized{ID: p.ID, Request: req, Result: res, WitnessDetail: wd}
 	if p.ErrorMessage != nil && *p.ErrorMessage != "" {
-		d := phi.Text(*p.ErrorMessage)
+		var d string
+		if len(salt) > 0 {
+			if d, err = phi.TextWithSalt(salt, *p.ErrorMessage); err != nil {
+				return store.PHIMinimized{}, err
+			}
+		} else {
+			d = phi.Text(*p.ErrorMessage)
+		}
 		m.ErrorMessage = &d
 	}
 	if string(m.Request) == "null" {
@@ -151,7 +202,7 @@ func Project(p store.PHIPending, keep connector.PHIKeep) store.PHIMinimized {
 	if string(m.WitnessDetail) == "null" {
 		m.WitnessDetail = json.RawMessage(nil)
 	}
-	return m
+	return m, nil
 }
 
 func (j *Job) log() *slog.Logger {

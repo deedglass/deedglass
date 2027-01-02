@@ -124,6 +124,13 @@ var Settings = []Setting{
 		Doc: "With timestamps configured, each tar.gz export timestamps its last deed and carries the result as timestamps.json.", Owner: "TY-03"},
 	{Path: "timestamps.timeout", Kind: SettingDuration, Default: "10s", Min: 1_000, Max: 60_000,
 		Doc: "How long one TSA or the transparency service has to answer.", Owner: "TY-03"},
+	{Path: "seal.per_org_keys", Kind: SettingBool, Default: "false",
+		Doc: "Generate and seal with per-organization Ed25519 keys wrapped by DEEDGLASS_VAULT_KEY instead of one deployment-wide key.", Owner: "S10"},
+}
+
+// SealSettings are the seal.* settings, parsed (S10).
+type SealSettings struct {
+	PerOrgKeys bool
 }
 
 // UndoSettings are the undo.* settings, parsed (S23).
@@ -287,7 +294,8 @@ func (l *loader) parseSettings(c *Config) {
 		"undo.max_rows": &c.Undo.MaxRows, "undo.preview_steps": &c.Undo.PreviewSteps,
 		"timestamps.min_tsa": &c.Timestamps.MinTSA,
 	}
-	bools := map[string]*bool{"decoder.enabled": &c.Decoder.Enabled, "timestamps.at_export": &c.Timestamps.AtExport}
+	bools := map[string]*bool{"decoder.enabled": &c.Decoder.Enabled, "timestamps.at_export": &c.Timestamps.AtExport,
+		"seal.per_org_keys": &c.Seal.PerOrgKeys}
 	enums := map[string]*string{"decoder.transport": &c.Decoder.Transport}
 	var tsaURLs string
 	strs := map[string]*string{"timestamps.tsa_urls": &tsaURLs, "timestamps.scitt_url": &c.Timestamps.SCITTURL,
@@ -296,6 +304,8 @@ func (l *loader) parseSettings(c *Config) {
 		v, src := s.Default, SourceDefault
 		if y, ok := l.yaml[s.Path]; ok && y.s != "" {
 			v, src = y.s, SourceYAML
+		} else if s.Path == "seal.per_org_keys" && c.Seal.PerOrgKeys {
+			v, src = "true", l.src["DEEDGLASS_SEAL_PER_ORG_KEYS"]
 		}
 		l.raw[s.Path], l.src[s.Path] = v, src
 		switch s.Kind {

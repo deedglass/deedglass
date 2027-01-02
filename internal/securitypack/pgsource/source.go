@@ -377,7 +377,7 @@ func (s *Source) records(ctx context.Context, f *securitypack.Facts, in Input) {
 	}
 	r := &f.Records
 	r.Signer = s.Ledger.SignerKeyID()
-	ks, err := s.Ledger.SealKeySet(ctx)
+	ks, err := s.Ledger.SealKeySetForOrg(ctx, in.Org)
 	if err != nil {
 		f.Fail(securitypack.CollectorRecords, "the seal keys couldn't be read")
 		return

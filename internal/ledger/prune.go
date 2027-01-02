@@ -77,8 +77,8 @@ func (l *Ledger) Prune(ctx context.Context, org ids.OrgID, cutoff time.Time, o P
 		})
 		return res, err
 	}
-	if l.sealer == nil {
-		return nil, ErrNoSigner
+	if _, _, err := l.signersForOrg(ctx, org); err != nil {
+		return nil, err
 	}
 	err := l.db.WithLock(ctx, "deedglass/prune/"+org.String(), func(ctx context.Context) error {
 		for {

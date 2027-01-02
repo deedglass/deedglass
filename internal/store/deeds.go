@@ -66,8 +66,10 @@ func (d *deedTx) ReadState(ctx context.Context, org, sealKeyID string) (deed.Cha
 	}
 	b.Queue(`SELECT seq, body_hash, issued_at FROM deedglass.deeds WHERE org_id = $1 ORDER BY seq DESC LIMIT 1`, org)
 	b.Queue(`SELECT pg_catalog.clock_timestamp()`)
-	// Every seal key (a handful of rows): the Sealer's own, its extra keys and the key-set rule.
-	b.Queue(`SELECT id, alg, status, activated_at, retired_at, revoked_at FROM deedglass.seal_keys ORDER BY activated_at, id`)
+	// Prefer org-scoped seal keys when present (strict tenant isolation); fall back to global keys
+	// only when the org has no tenant-scoped rows in seal_keys.
+	b.Queue(`SELECT id, alg, status, activated_at, retired_at, revoked_at FROM deedglass.seal_keys WHERE org_id = $1 ORDER BY activated_at, id`, org)
+	b.Queue(`SELECT id, alg, status, activated_at, retired_at, revoked_at FROM deedglass.global_seal_keys()`)
 	br := d.tx.SendBatch(ctx, b)
 	defer br.Close()
 	if locked {
@@ -82,24 +84,40 @@ func (d *deedTx) ReadState(ctx context.Context, org, sealKeyID string) (deed.Cha
 	if err := br.QueryRow().Scan(&st.Now); err != nil {
 		return st, err
 	}
-	rows, err := br.Query()
+	readKeys := func() ([]deed.KeyStatus, error) {
+		rows, err := br.Query()
+		if err != nil {
+			return nil, err
+		}
+		var out []deed.KeyStatus
+		for rows.Next() {
+			k := deed.KeyStatus{Found: true}
+			if err := rows.Scan(&k.ID, &k.Alg, &k.Status, &k.ActivatedAt, &k.RetiredAt, &k.RevokedAt); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			out = append(out, k)
+		}
+		rows.Close()
+		return out, rows.Err()
+	}
+	orgKeys, err := readKeys()
 	if err != nil {
 		return st, err
 	}
-	for rows.Next() {
-		k := deed.KeyStatus{Found: true}
-		if err := rows.Scan(&k.ID, &k.Alg, &k.Status, &k.ActivatedAt, &k.RetiredAt, &k.RevokedAt); err != nil {
-			rows.Close()
-			return st, err
-		}
-		st.Keys = append(st.Keys, k)
+	globalKeys, err := readKeys()
+	if err != nil {
+		return st, err
+	}
+	st.Keys = globalKeys
+	if len(orgKeys) > 0 {
+		st.Keys = orgKeys
+	}
+	for _, k := range st.Keys {
 		if k.ID == sealKeyID {
 			st.Key = k
+			break
 		}
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return st, err
 	}
 	return st, br.Close()
 }
@@ -164,18 +182,18 @@ func scanSealKey(row pgx.Row) (SealKeyRow, error) {
 // the same way, so a key is valid for deeds sealed in its first millisecond.
 const activatedNow = `pg_catalog.date_trunc('milliseconds', pg_catalog.clock_timestamp())`
 
-// SealKey reads one seal key; ErrNotFound when it isn't registered.
+// SealKey reads one global deployment seal key; ErrNotFound when it isn't registered.
 func (db *DB) SealKey(ctx context.Context, id string) (SealKeyRow, error) {
-	r, err := scanSealKey(db.pool.QueryRow(ctx, `SELECT `+sealKeyCols+` FROM deedglass.seal_keys WHERE id = $1`, id))
+	r, err := scanSealKey(db.pool.QueryRow(ctx, `SELECT `+sealKeyCols+` FROM deedglass.global_seal_key($1)`, id))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return r, ErrNotFound
 	}
 	return r, err
 }
 
-// SealKeys lists every seal key ever registered, oldest activation first (keys.json order).
+// SealKeys lists every global deployment seal key ever registered, oldest activation first (keys.json order).
 func (db *DB) SealKeys(ctx context.Context) ([]SealKeyRow, error) {
-	rows, err := db.pool.Query(ctx, `SELECT `+sealKeyCols+` FROM deedglass.seal_keys ORDER BY activated_at, id`)
+	rows, err := db.pool.Query(ctx, `SELECT `+sealKeyCols+` FROM deedglass.global_seal_keys()`)
 	if err != nil {
 		return nil, err
 	}
@@ -194,98 +212,63 @@ func (db *DB) RegisterSealKeyAlg(ctx context.Context, id, alg string, pub []byte
 	var created bool
 	var row SealKeyRow
 	err := pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('deedglass/seal-keys', 0))`); err != nil {
-			return err
-		}
-		tag, err := tx.Exec(ctx, `INSERT INTO deedglass.seal_keys (id, alg, public_key, thumbprint, activated_at)
-		    VALUES ($1, $2, $3, $4, `+activatedNow+`) ON CONFLICT (id) DO NOTHING`, id, alg, pub, deed.Digest(pub))
-		if SQLState(err) == CodeUniqueViolation {
+		err := tx.QueryRow(ctx, `SELECT created, `+sealKeyCols+` FROM deedglass.register_global_seal_key($1, $2, $3, $4)`,
+			id, alg, pub, deed.Digest(pub)).
+			Scan(&created, &row.ID, &row.Alg, &row.PublicKey, &row.Thumbprint, &row.Status, &row.ActivatedAt, &row.RetiredAt, &row.RevokedAt, &row.CreatedAt)
+		if SQLState(err) == CodeUniqueViolation || errors.Is(err, pgx.ErrNoRows) {
 			return ErrSealKeyConflict
 		}
-		if err != nil {
-			return err
-		}
-		created = tag.RowsAffected() == 1
-		row, err = scanSealKey(tx.QueryRow(ctx, `SELECT `+sealKeyCols+` FROM deedglass.seal_keys WHERE id = $1`, id))
 		return err
 	})
 	return row, created, err
 }
 
-// RotateSealKey registers a new active key and retires every currently active key at
-// now + overlap, in one transaction. Both stay published; deeds sealed by either keep verifying.
-func (db *DB) RotateSealKey(ctx context.Context, id string, pub []byte, overlap time.Duration) (SealKeyRow, []SealKeyRow, error) {
+func (db *DB) rotateGlobalSealKey(ctx context.Context, id, alg string, pub []byte, overlap time.Duration, delayFirst bool) (SealKeyRow, []SealKeyRow, error) {
 	var (
 		newRow  SealKeyRow
 		retired []SealKeyRow
 	)
 	err := pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('deedglass/seal-keys', 0))`); err != nil {
-			return err
-		}
-		rows, err := tx.Query(ctx, `UPDATE deedglass.seal_keys
-		    SET status = 'retired', retired_at = pg_catalog.date_trunc('milliseconds', pg_catalog.clock_timestamp() + $1::bigint * interval '1 millisecond')
-		    WHERE status = 'active' AND id <> $2 AND alg = 'Ed25519'
-		    RETURNING `+sealKeyCols, overlap.Milliseconds(), id)
-		if err != nil {
-			return err
-		}
-		if retired, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (SealKeyRow, error) { return scanSealKey(r) }); err != nil {
-			return err
-		}
-		_, err = tx.Exec(ctx, `INSERT INTO deedglass.seal_keys (id, alg, public_key, thumbprint, activated_at) VALUES ($1, 'Ed25519', $2, $3, `+activatedNow+`)`,
-			id, pub, deed.Thumbprint(pub))
+		rows, err := tx.Query(ctx, `SELECT is_new, `+sealKeyCols+` FROM deedglass.rotate_global_seal_key($1, $2, $3, $4, $5, $6)`,
+			id, alg, pub, deed.Digest(pub), overlap.Milliseconds(), delayFirst)
 		if SQLState(err) == CodeUniqueViolation {
 			return ErrSealKeyConflict
 		}
 		if err != nil {
 			return err
 		}
-		newRow, err = scanSealKey(tx.QueryRow(ctx, `SELECT `+sealKeyCols+` FROM deedglass.seal_keys WHERE id = $1`, id))
-		return err
+		defer rows.Close()
+		for rows.Next() {
+			var isNew bool
+			var r SealKeyRow
+			if err := rows.Scan(&isNew, &r.ID, &r.Alg, &r.PublicKey, &r.Thumbprint, &r.Status, &r.ActivatedAt, &r.RetiredAt, &r.RevokedAt, &r.CreatedAt); err != nil {
+				return err
+			}
+			if isNew {
+				newRow = r
+			} else {
+				retired = append(retired, r)
+			}
+		}
+		if err := rows.Err(); err != nil {
+			if SQLState(err) == CodeUniqueViolation {
+				return ErrSealKeyConflict
+			}
+			return err
+		}
+		return nil
 	})
 	return newRow, retired, err
 }
 
-// AddPQSealKey registers an ML-DSA-65 seal key beside the Ed25519 key (ADR-109, keys rotate --alg
-// ML-DSA-65), in one transaction. The first one activates at now + overlap, so every instance can be
-// restarted with it before the key-set rule wants its seal (an instance holding it earlier keeps
-// sealing v1 until then). A later one activates now and retires the active ML-DSA-65 keys at now +
-// overlap, as an Ed25519 rotation does. The Ed25519 key is never touched.
+// RotateSealKey registers a new active global key and retires every currently active global key at
+// now + overlap, in one transaction. Both stay published; deeds sealed by either keep verifying.
+func (db *DB) RotateSealKey(ctx context.Context, id string, pub []byte, overlap time.Duration) (SealKeyRow, []SealKeyRow, error) {
+	return db.rotateGlobalSealKey(ctx, id, deed.AlgEd25519, pub, overlap, false)
+}
+
+// AddPQSealKey registers an ML-DSA-65 global seal key beside the Ed25519 key (ADR-109, keys rotate
+// --alg ML-DSA-65), in one transaction.
 func (db *DB) AddPQSealKey(ctx context.Context, id string, pub []byte, overlap time.Duration) (SealKeyRow, []SealKeyRow, error) {
-	var (
-		newRow  SealKeyRow
-		retired []SealKeyRow
-	)
-	err := pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('deedglass/seal-keys', 0))`); err != nil {
-			return err
-		}
-		rows, err := tx.Query(ctx, `UPDATE deedglass.seal_keys
-		    SET status = 'retired', retired_at = pg_catalog.date_trunc('milliseconds', pg_catalog.clock_timestamp() + $1::bigint * interval '1 millisecond')
-		    WHERE status = 'active' AND id <> $2 AND alg = 'ML-DSA-65'
-		    RETURNING `+sealKeyCols, overlap.Milliseconds(), id)
-		if err != nil {
-			return err
-		}
-		if retired, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (SealKeyRow, error) { return scanSealKey(r) }); err != nil {
-			return err
-		}
-		var delay int64
-		if len(retired) == 0 {
-			delay = overlap.Milliseconds()
-		}
-		_, err = tx.Exec(ctx, `INSERT INTO deedglass.seal_keys (id, alg, public_key, thumbprint, activated_at)
-		    VALUES ($1, 'ML-DSA-65', $2, $3, pg_catalog.date_trunc('milliseconds', pg_catalog.clock_timestamp() + $4::bigint * interval '1 millisecond'))`,
-			id, pub, deed.Digest(pub), delay)
-		if SQLState(err) == CodeUniqueViolation {
-			return ErrSealKeyConflict
-		}
-		if err != nil {
-			return err
-		}
-		newRow, err = scanSealKey(tx.QueryRow(ctx, `SELECT `+sealKeyCols+` FROM deedglass.seal_keys WHERE id = $1`, id))
-		return err
-	})
-	return newRow, retired, err
+	return db.rotateGlobalSealKey(ctx, id, deed.AlgMLDSA65, pub, overlap, true)
 }

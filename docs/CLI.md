@@ -182,7 +182,7 @@ builds it. Hidden commands work but aren't in `deedglass help`.
 | `deedglass lockdown off --as <email> [--countersign] [--org acme] [--reason "…"] [--json]` | Setup | Ask for, or countersign, lockdown off | built |
 | `deedglass lockdown ack <act_…> --as <email> [--org acme] [--reason "…"] [--json]` | Setup | Release a Can't check hold on an agent | built |
 | `deedglass version [--json] [--check [--pre]]` | Setup | Show the client and server versions | built |
-| `deedglass keys gen [--dir <dir>] [--purpose seal|licence] [--json]` | Setup | Generate a seal key | built |
+| `deedglass keys gen [--dir <dir>] [--purpose seal|licence] [--org <org_id>] [--alg Ed25519|ML-DSA-65] [--json]` | Setup | Generate a seal key | built |
 | `deedglass keys rotate [--overlap 5m] [--dir <dir>] [--json]` | Setup | Rotate the active seal key | built |
 | `deedglass keys list [--server <url>] [--json]` | Setup | List seal keys | built |
 | `deedglass licence activate <key> [--json]` | Setup | Turn on a licence key (none needed today) | built |

@@ -20,7 +20,10 @@ import (
 	"github.com/deedglass/deedglass/internal/connector/egress"
 	"github.com/deedglass/deedglass/internal/deed"
 	"github.com/deedglass/deedglass/internal/ids"
+	"github.com/deedglass/deedglass/internal/orgcrypto"
 	"github.com/deedglass/deedglass/internal/store"
+	"github.com/deedglass/deedglass/internal/vault"
+	"github.com/jackc/pgx/v5"
 )
 
 // --- seams for tests ---
@@ -49,14 +52,17 @@ type keysOpts struct {
 	dir     string
 	overlap time.Duration
 	alg     string
+	org     string
 }
 
 var keysFlagValues keysOpts
 
 func keysGenFlags(fs *flag.FlagSet) {
-	keysFlagValues = keysOpts{}
+	keysFlagValues = keysOpts{alg: deed.AlgEd25519}
 	fs.StringVar(&keysFlagValues.dir, "dir", "", "directory for the key file (default .deedglass/keys)")
 	keysGenPurposeFlag(fs)
+	fs.StringVar(&keysFlagValues.org, "org", "", "provision a wrapped per-org seal key in Postgres (requires DEEDGLASS_VAULT_KEY)")
+	fs.StringVar(&keysFlagValues.alg, "alg", deed.AlgEd25519, "with --org: Ed25519 or ML-DSA-65")
 }
 
 func keysRotateFlags(fs *flag.FlagSet) {
@@ -85,9 +91,16 @@ func keyDir(e *Env, flagDir, sealKeyFile string) (shown, real string) {
 
 // --- keys gen ---
 
-func runKeysGen(_ context.Context, e *Env, args []string) error {
+func runKeysGen(ctx context.Context, e *Env, args []string) error {
 	if len(args) > 0 {
 		return usageErr(fmt.Errorf("deedglass keys gen takes no arguments (got %q)", args[0]), "Run deedglass help keys gen.")
+	}
+	rawOrg := keysFlagValues.org
+	if rawOrg == "" {
+		rawOrg = e.Globals.Org
+	}
+	if rawOrg != "" {
+		return runKeysGenOrg(ctx, e, rawOrg, keysFlagValues.alg)
 	}
 	switch keysGenPurpose {
 	case "seal", "":
@@ -114,6 +127,81 @@ func runKeysGen(_ context.Context, e *Env, args []string) error {
 		{"file", path + " (0600)"},
 		{"thumbprint", shortHash(deed.Thumbprint(pub))},
 		{"next", "export DEEDGLASS_SEAL_KEY_FILE=" + path},
+	})
+	return nil
+}
+
+func runKeysGenOrg(ctx context.Context, e *Env, rawOrg, alg string) error {
+	if keysGenPurpose != "" && keysGenPurpose != "seal" {
+		return usageErr(errors.New("--org is only valid with --purpose seal"), "Run deedglass keys gen --org <org_id>.")
+	}
+	orgID, err := ids.Parse[ids.OrgKind](strings.TrimSpace(rawOrg))
+	if err != nil {
+		return usageErr(fmt.Errorf("--org must be a valid org_… ID (got %q)", clean(rawOrg)), "List orgs or copy org_id from Console.")
+	}
+	if alg == "" {
+		alg = deed.AlgEd25519
+	}
+	if alg != deed.AlgEd25519 && alg != deed.AlgMLDSA65 {
+		return usageErr(fmt.Errorf("--alg takes Ed25519 or ML-DSA-65 (got %q)", clean(alg)), "Run deedglass keys gen --org "+orgID.String()+" --alg Ed25519.")
+	}
+	cfg, err := loadFor(e, config.NeedDatabase|config.NeedVault)
+	if err != nil {
+		return err
+	}
+	ring, err := vault.NewRing(cfg.VaultKey.Reveal())
+	if err != nil {
+		return err
+	}
+	db, err := store.Open(ctx, cfg.DatabaseURL, store.Options{MaxConns: 2})
+	if err != nil {
+		return &ExitError{Code: ExitFailure, ErrCode: "database_unreachable", Err: fmt.Errorf("Can't connect to Postgres: %s", lastPart(err)),
+			Next: "Check DEEDGLASS_DATABASE_URL."}
+	}
+	defer db.Close()
+	mgr := orgcrypto.New(db, ring, orgcrypto.WithPerOrgSealKeys(true))
+	var (
+		created store.OrgSealKeyRow
+		retired []store.SealKeyRow
+	)
+	if err := db.OrgTx(ctx, orgID, func(ctx context.Context, tx pgx.Tx) error {
+		var perr error
+		created, retired, perr = mgr.ProvisionOrgKeyTx(ctx, tx, orgID, alg, 5*time.Minute, true)
+		return perr
+	}); err != nil {
+		return &ExitError{Code: ExitFailure, ErrCode: "org_seal_key_failed", Err: fmt.Errorf("Failed to generate per-org seal key: %s", lastPart(err)),
+			Next: "Check the org exists and run: deedglass migrate up."}
+	}
+	kekID := ""
+	if created.KEKID != nil {
+		kekID = *created.KEKID
+	}
+	if e.Globals.JSON {
+		out := map[string]any{
+			"object":     "org_seal_key",
+			"id":         created.ID,
+			"org_id":     orgID.String(),
+			"alg":        created.Alg,
+			"thumbprint": created.Thumbprint,
+			"kek_id":     kekID,
+			"created_at": deed.FormatTime(created.CreatedAt),
+		}
+		if len(retired) > 0 {
+			rs := make([]deed.SealKey, 0, len(retired))
+			for _, r := range retired {
+				rs = append(rs, deed.NewSealKey(r.Record()))
+			}
+			out["retired"] = rs
+		}
+		return writeJSON(e, out)
+	}
+	s := e.Style
+	fmt.Fprintln(e.Stdout, s.OKLine("Per-org seal key created "+ui.Sep+" "+created.ID+" "+ui.Sep+" "+orgID.String()))
+	printRows(e, [][2]string{
+		{"alg", created.Alg},
+		{"thumbprint", shortHash(created.Thumbprint)},
+		{"kek", kekID},
+		{"keys_url", strings.TrimSuffix(cfg.BaseURL.String(), "/") + "/v1/deeds/keys.json"},
 	})
 	return nil
 }
