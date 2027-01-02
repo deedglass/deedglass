@@ -317,7 +317,7 @@ func TestSlackApprovalLoop(t *testing.T) {
 		t.Fatal(err)
 	}
 	pr := httpx.Principal{Kind: httpx.KindAgentKey, OrgID: org, AgentID: agent.ID, AgentName: agent.Name, AgentStatus: "active",
-		Scopes: httpx.DefaultAgentScopes}
+		Livemode: true, Scopes: httpx.DefaultAgentScopes}
 
 	// 1. The agent opens a pull request into main: the starter pauses it for a person.
 	args := `{"repo":"arjun/deedglass-sandbox","head":"agent/fix-typo","base":"main","title":"Fix typo in README","body":"Fixes the typo."}`

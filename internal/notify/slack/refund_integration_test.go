@@ -271,7 +271,7 @@ func newRefundStack(t *testing.T, stripeCfg map[string]any) *refundStack {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	s.pr = httpx.Principal{Kind: httpx.KindAgentKey, OrgID: s.org, AgentID: agent.ID, AgentName: agent.Name, AgentStatus: "active", Scopes: httpx.DefaultAgentScopes}
+	s.pr = httpx.Principal{Kind: httpx.KindAgentKey, OrgID: s.org, AgentID: agent.ID, AgentName: agent.Name, AgentStatus: "active", Livemode: true, Scopes: httpx.DefaultAgentScopes}
 	return s
 }
 
