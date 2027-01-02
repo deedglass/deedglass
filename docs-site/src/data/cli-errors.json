@@ -78,7 +78,7 @@
       2
     ],
     "messages": [
-      "DEEDGLASS_VAULT_KEY can't be read."
+      "Vault key or KMS configuration can't be read."
     ],
     "next": [
       "Fix each one; see docs/CONFIG.md.",

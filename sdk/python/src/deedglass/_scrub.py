@@ -29,6 +29,7 @@ SCRUB_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\bGOCSPX-[A-Za-z0-9_-]{16,}"), _R),
     (re.compile(r"\bntn_[A-Za-z0-9]{20,}"), _R),
     (re.compile(r"\bsecret_[A-Za-z0-9]{43}\b"), _R),
+    (re.compile(r"\bhv[sb]\.[A-Za-z0-9._-]{8,}"), _R),
 )
 
 

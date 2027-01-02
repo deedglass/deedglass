@@ -734,6 +734,9 @@ func (a *API) vaultErr(err error) error {
 	if errors.As(err, &uk) {
 		return httpx.E(httpx.CodeVaultUnavailable, httpx.Msg(uk.Error()), httpx.Cause(err))
 	}
+	if errors.Is(err, vault.ErrKMSUnavailable) {
+		return httpx.E(httpx.CodeVaultUnavailable, httpx.Msg("The external KMS provider didn't answer cleanly (kms_unavailable)."), httpx.Cause(err))
+	}
 	return err
 }
 

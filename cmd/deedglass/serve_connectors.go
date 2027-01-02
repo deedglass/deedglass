@@ -28,16 +28,26 @@ import (
 	"github.com/deedglass/deedglass/internal/mcp/upstream"
 	"github.com/deedglass/deedglass/internal/store"
 	"github.com/deedglass/deedglass/internal/vault"
+	"github.com/deedglass/deedglass/internal/vault/kms"
 )
 
 // connectors is S16's wiring: the egress policy, the vault and the connector registry.
 type connectors struct {
 	egress  *egress.Policy
-	vault   *vault.Store // nil when DEEDGLASS_VAULT_KEY isn't set
-	ring    *vault.Ring  // the key ring itself (S22: webhook signing secrets); nil without the key
+	vault   *vault.Store      // nil when no vault ring or KMS is configured
+	kek     vault.KEKProvider // key ring or external KMS provider (S11, S22: webhook signing secrets)
 	reg     *connector.Registry
 	decoder *decoder.Supervisor   // S20; nil when decoder.enabled is false
 	breaker *connectorapi.Breaker // S30 trips; S34 seals connector.tool_hidden
+}
+
+// newKEKProvider resolves the configured KEKProvider (local Ring, AWS KMS, or Vault Transit)
+// routed through internal/connector/egress.
+func newKEKProvider(ctx context.Context, cfg *config.Config, log *slog.Logger) (vault.KEKProvider, error) {
+	if cfg == nil {
+		return nil, nil
+	}
+	return kms.NewFromConfig(cfg, egressPolicy(ctx, cfg, log))
 }
 
 // egressPolicy builds the process's one door from its config. self is Deedglass's own database,
@@ -104,14 +114,16 @@ func newConnectors(ctx context.Context, cfg *config.Config, db *store.DB, led *l
 		o.Types = append(o.Types, outboundTypes(cfg, log)...)
 		o.OrgTypes = map[string][]string{"outbound_mail": cfg.Connectors.OutboundMail.Orgs}
 	}
-	if cfg.VaultKey.IsSet() {
-		ring, err := vault.NewRing(cfg.VaultKey.Reveal())
+	if cfg.HasVault() {
+		kek, err := kms.NewFromConfig(cfg, c.egress)
 		if err != nil {
 			return nil, err
 		}
-		c.ring = ring
-		c.vault = vault.NewStore(db, ring, vault.StoreOptions{Ledger: led, Logger: log, Prod: cfg.Env == config.Prod})
-		o.Opener = c.vault
+		if kek != nil {
+			c.kek = kek
+			c.vault = vault.NewStore(db, kek, vault.StoreOptions{Ledger: led, Logger: log, Prod: cfg.Env == config.Prod})
+			o.Opener = c.vault
+		}
 	}
 	br := &connectorapi.Breaker{DB: db, Ledger: led, Log: log}
 	o.Env.Breaker = br

@@ -34,7 +34,14 @@ func WrapSecret(ctx context.Context, kp KEKProvider, plaintext, aad []byte) (kek
 	if len(aad) == 0 {
 		return "", nil, errors.New("vault: empty AAD for org secret wrap")
 	}
-	return kp.Wrap(ctx, plaintext, aad)
+	kekID, wrapped, err = kp.Wrap(ctx, plaintext, aad)
+	if err != nil {
+		return "", nil, err
+	}
+	if len(wrapped) == 0 || len(wrapped) > MaxWrappedBlobLen {
+		return "", nil, fmt.Errorf("vault: wrapped org secret length %d outside 1..%d", len(wrapped), MaxWrappedBlobLen)
+	}
+	return kekID, wrapped, nil
 }
 
 // UnwrapSecret decrypts a wrapped 32-byte tenant seed/salt using kp under matching AAD.
@@ -43,7 +50,7 @@ func UnwrapSecret(ctx context.Context, kp KEKProvider, kekID string, wrapped, aa
 	if kp == nil {
 		return nil, ErrNoVault
 	}
-	if len(aad) == 0 {
+	if len(aad) == 0 || len(wrapped) == 0 || len(wrapped) > MaxWrappedBlobLen {
 		return nil, ErrIntegrity
 	}
 	pt, err := kp.Unwrap(ctx, kekID, wrapped, aad)

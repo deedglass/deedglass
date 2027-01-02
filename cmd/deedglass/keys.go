@@ -149,9 +149,12 @@ func runKeysGenOrg(ctx context.Context, e *Env, rawOrg, alg string) error {
 	if err != nil {
 		return err
 	}
-	ring, err := vault.NewRing(cfg.VaultKey.Reveal())
+	kek, err := newKEKProvider(ctx, cfg, nil)
 	if err != nil {
 		return err
+	}
+	if kek == nil {
+		return vault.ErrNoVault
 	}
 	db, err := store.Open(ctx, cfg.DatabaseURL, store.Options{MaxConns: 2})
 	if err != nil {
@@ -159,7 +162,7 @@ func runKeysGenOrg(ctx context.Context, e *Env, rawOrg, alg string) error {
 			Next: "Check DEEDGLASS_DATABASE_URL."}
 	}
 	defer db.Close()
-	mgr := orgcrypto.New(db, ring, orgcrypto.WithPerOrgSealKeys(true))
+	mgr := orgcrypto.New(db, kek, orgcrypto.WithPerOrgSealKeys(true))
 	var (
 		created store.OrgSealKeyRow
 		retired []store.SealKeyRow

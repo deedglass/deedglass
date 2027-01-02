@@ -126,11 +126,33 @@ var Settings = []Setting{
 		Doc: "How long one TSA or the transparency service has to answer.", Owner: "TY-03"},
 	{Path: "seal.per_org_keys", Kind: SettingBool, Default: "false",
 		Doc: "Generate and seal with per-organization Ed25519 keys wrapped by DEEDGLASS_VAULT_KEY instead of one deployment-wide key.", Owner: "S10"},
+	{Path: "vault.kms_provider", Kind: SettingEnum, Default: "local", Enum: []string{"local", "aws", "vault"},
+		Doc: "Key-encryption key provider: local (DEEDGLASS_VAULT_KEY ring), aws (AWS KMS), or vault (HashiCorp Vault Transit).", Owner: "S11"},
+	{Path: "vault.kms_key_id", Kind: SettingString, Default: "",
+		Doc: "External KMS key ID, ARN, alias (aws), or Transit key name (vault).", Owner: "S11"},
+	{Path: "vault.aws_region", Kind: SettingString, Default: "",
+		Doc: "AWS region for AWS KMS API calls when vault.kms_provider is aws.", Owner: "S11"},
+	{Path: "vault.kms_endpoint", Kind: SettingString, Default: "",
+		Doc: "Optional custom https endpoint URL for AWS KMS.", Owner: "S11"},
+	{Path: "vault.vault_addr", Kind: SettingString, Default: "",
+		Doc: "Base https URL for HashiCorp Vault Transit when vault.kms_provider is vault.", Owner: "S11"},
+	{Path: "vault.vault_mount", Kind: SettingString, Default: "transit",
+		Doc: "HashiCorp Vault Transit secrets engine mount path.", Owner: "S11"},
 }
 
 // SealSettings are the seal.* settings, parsed (S10).
 type SealSettings struct {
 	PerOrgKeys bool
+}
+
+// VaultSettings are the vault.* settings, parsed (S11).
+type VaultSettings struct {
+	KMSProvider string
+	KMSKeyID    string
+	AWSRegion   string
+	KMSEndpoint string
+	VaultAddr   string
+	VaultMount  string
 }
 
 // UndoSettings are the undo.* settings, parsed (S23).
@@ -296,16 +318,36 @@ func (l *loader) parseSettings(c *Config) {
 	}
 	bools := map[string]*bool{"decoder.enabled": &c.Decoder.Enabled, "timestamps.at_export": &c.Timestamps.AtExport,
 		"seal.per_org_keys": &c.Seal.PerOrgKeys}
-	enums := map[string]*string{"decoder.transport": &c.Decoder.Transport}
+	enums := map[string]*string{
+		"decoder.transport": &c.Decoder.Transport, "vault.kms_provider": &c.Vault.KMSProvider,
+	}
 	var tsaURLs string
-	strs := map[string]*string{"timestamps.tsa_urls": &tsaURLs, "timestamps.scitt_url": &c.Timestamps.SCITTURL,
-		"timestamps.scitt_key_file": &c.Timestamps.SCITTKey}
+	strs := map[string]*string{
+		"timestamps.tsa_urls": &tsaURLs, "timestamps.scitt_url": &c.Timestamps.SCITTURL,
+		"timestamps.scitt_key_file": &c.Timestamps.SCITTKey,
+		"vault.kms_key_id":          &c.Vault.KMSKeyID, "vault.aws_region": &c.Vault.AWSRegion,
+		"vault.kms_endpoint": &c.Vault.KMSEndpoint, "vault.vault_addr": &c.Vault.VaultAddr,
+		"vault.vault_mount": &c.Vault.VaultMount,
+	}
+	settingEnv := map[string]string{
+		"vault.kms_provider": "DEEDGLASS_KMS_PROVIDER",
+		"vault.kms_key_id":   "DEEDGLASS_KMS_KEY_ID",
+		"vault.aws_region":   "DEEDGLASS_AWS_REGION",
+		"vault.kms_endpoint": "DEEDGLASS_KMS_ENDPOINT",
+		"vault.vault_addr":   "DEEDGLASS_VAULT_ADDR",
+		"vault.vault_mount":  "DEEDGLASS_VAULT_MOUNT",
+	}
 	for _, s := range Settings {
 		v, src := s.Default, SourceDefault
 		if y, ok := l.yaml[s.Path]; ok && y.s != "" {
 			v, src = y.s, SourceYAML
 		} else if s.Path == "seal.per_org_keys" && c.Seal.PerOrgKeys {
 			v, src = "true", l.src["DEEDGLASS_SEAL_PER_ORG_KEYS"]
+		} else if envKey, ok := settingEnv[s.Path]; ok && l.src[envKey] != SourceNotSet && l.src[envKey] != SourceDefault {
+			v, src = l.raw[envKey], l.src[envKey]
+		}
+		if envKey, ok := settingEnv[s.Path]; ok && (l.src[envKey] == SourceEnv || l.src[envKey] == SourceDotEnv) {
+			v, src = l.raw[envKey], l.src[envKey]
 		}
 		l.raw[s.Path], l.src[s.Path] = v, src
 		switch s.Kind {

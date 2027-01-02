@@ -20,6 +20,7 @@ export const SCRUB_RULES: readonly [RegExp, string][] = [
   [/\bGOCSPX-[A-Za-z0-9_-]{16,}/g, R],
   [/\bntn_[A-Za-z0-9]{20,}/g, R],
   [/\bsecret_[A-Za-z0-9]{43}\b/g, R],
+  [/\bhv[sb]\.[A-Za-z0-9._-]{8,}/g, R],
 ];
 
 /** Removes secrets by shape and caps the text at `max` UTF-8 bytes (default 1 KiB). */

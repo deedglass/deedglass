@@ -36,5 +36,6 @@ VERSION  NAME                        STATE    APPLIED               CHECKSUM
 0033     seal_keys_v2                pending  —                     sha256:8cf6…1dbc
 0034     scim_provisioning           pending  —                     sha256:0ce9…af6f
 0035     org_seal_keys_and_phi_salt  pending  —                     sha256:9042…bd4e
-✓ 9 applied · 26 pending. Run deedglass migrate up to apply them.
+0036     kms_kek_provider            pending  —                     sha256:2c89…8b2b
+✓ 9 applied · 27 pending. Run deedglass migrate up to apply them.
 --- stderr

@@ -87,8 +87,9 @@ func TestStatusMapping(t *testing.T) {
 	}
 	for cause, want := range map[error]string{
 		&vault.UnknownKEKError{KEKID: "kek:000000000000", Rows: 2}: "2 credentials use kek:000000000000",
-		vault.ErrIntegrity: "vault_integrity",
-		vault.ErrNoVault:   "DEEDGLASS_VAULT_KEY isn't set",
+		vault.ErrIntegrity:      "vault_integrity",
+		vault.ErrNoVault:        "DEEDGLASS_VAULT_KEY isn't set",
+		vault.ErrKMSUnavailable: "kms_unavailable",
 	} {
 		if e := connector.ErrVaultUnavailable(cause); e.AgentMessage != connector.VaultAgentMessage || !strings.Contains(e.AdminDetail, want) {
 			t.Errorf("%v: %+v", cause, e)

@@ -11,6 +11,13 @@ DEEDGLASS_SEAL_KEY_FILE           —                                           
 DEEDGLASS_SEAL_PQ_KEY_FILE        —                                                            not set
 DEEDGLASS_SEAL_PER_ORG_KEYS       false                                                        default
 DEEDGLASS_VAULT_KEY               kek:000000000000 (active)                                    .deedglass/dev-secrets.json
+DEEDGLASS_KMS_PROVIDER            local                                                        default
+DEEDGLASS_KMS_KEY_ID              —                                                            not set
+DEEDGLASS_AWS_REGION              —                                                            not set
+DEEDGLASS_KMS_ENDPOINT            —                                                            not set
+DEEDGLASS_VAULT_ADDR              —                                                            not set
+DEEDGLASS_VAULT_MOUNT             transit                                                      default
+DEEDGLASS_VAULT_TOKEN             —                                                            not set
 DEEDGLASS_API_KEY_PEPPER          ••••••••                                                     .deedglass/dev-secrets.json
 DEEDGLASS_LOG_LEVEL               debug                                                        env
 DEEDGLASS_SIGNUP                  invite                                                       default

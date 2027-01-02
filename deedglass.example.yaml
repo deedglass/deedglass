@@ -36,6 +36,15 @@
 # one deployment-wide key. Requires DEEDGLASS_VAULT_KEY.
 # seal_per_org_keys: false
 
+# External KMS/HSM key custody (S11, docs/VAULT.md). Set DEEDGLASS_VAULT_TOKEN in the environment
+# when kms_provider is vault.
+# kms_provider: local
+# kms_key_id: ""
+# aws_region: ""
+# kms_endpoint: ""
+# vault_addr: ""
+# vault_mount: transit
+
 # debug, info, warn or error.
 # log_level: info
 

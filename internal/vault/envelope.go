@@ -26,10 +26,11 @@ const Alg = "A256GCM-ENV-1"
 
 // Limits.
 const (
-	MaxPlaintext   = 16 << 10 // the JSON document {"v":1,"kind":…,"fields":{…}}
-	WrappedDEKLen  = 12 + 32 + 16
-	MinFieldLength = 6 // a shorter value can't be redacted reliably; prod refuses it
-	MaxFields      = 16
+	MaxPlaintext      = 16 << 10 // the JSON document {"v":1,"kind":…,"fields":{…}}
+	WrappedDEKLen     = 12 + 32 + 16
+	MaxWrappedBlobLen = 8192 // max wrapped key/DEK envelope stored by external KMS providers (S11)
+	MinFieldLength    = 6    // a shorter value can't be redacted reliably; prod refuses it
+	MaxFields         = 16
 )
 
 // Kinds of credentials (contract §4 credentials.kind).
@@ -54,6 +55,8 @@ var (
 	ErrIntegrity = errors.New("vault: the credential didn't authenticate (vault_integrity)")
 	// ErrNoVault: DEEDGLASS_VAULT_KEY isn't set in this process.
 	ErrNoVault = errors.New("vault: no key ring (DEEDGLASS_VAULT_KEY isn't set)")
+	// ErrKMSUnavailable: an external KMS or HSM failed to respond within the call budget.
+	ErrKMSUnavailable = errors.New("vault: external KMS provider unavailable (kms_unavailable)")
 )
 
 // UnknownKEKError: a row is wrapped by a key that isn't in the ring.
@@ -95,12 +98,20 @@ func (r Ref) subject() string {
 	return r.Connector.String()
 }
 
-// KEKProvider wraps and unwraps data keys. Ring implements it with keys from the environment; a
-// KMS implementation is the v2 seam (docs/VAULT.md, "Using a KMS").
+// KEKProvider wraps and unwraps data keys. Ring implements it with keys from the environment;
+// internal/vault/kms implements external AWS KMS and HashiCorp Vault Transit drivers (S11).
 type KEKProvider interface {
 	ActiveID() string
 	Wrap(ctx context.Context, dek, aad []byte) (kekID string, wrapped []byte, err error)
 	Unwrap(ctx context.Context, kekID string, wrapped, aad []byte) ([]byte, error)
+}
+
+// KeyStatusProvider is optionally implemented by providers (Ring, kms.MultiProvider) that expose
+// their configured key set to vault status and vault rotate.
+type KeyStatusProvider interface {
+	KEKProvider
+	KnownIDs() []string
+	HasKEK(id string) bool
 }
 
 // Ring is the KEKProvider over DEEDGLASS_VAULT_KEY.
@@ -132,6 +143,12 @@ func (r *Ring) IDs() []string { return keyring.IDs(r.keys) }
 func (r *Ring) Has(id string) bool {
 	return slices.ContainsFunc(r.keys, func(k keyring.Key) bool { return k.ID == id })
 }
+
+// KnownIDs implements KeyStatusProvider.
+func (r *Ring) KnownIDs() []string { return r.IDs() }
+
+// HasKEK implements KeyStatusProvider.
+func (r *Ring) HasKEK(id string) bool { return r.Has(id) }
 
 func (r *Ring) key(id string) ([]byte, bool) {
 	for _, k := range r.keys {
@@ -277,12 +294,18 @@ func Seal(ctx context.Context, kp KEKProvider, rd io.Reader, ref Ref, version in
 	if gotKEK != kek {
 		return Sealed{}, errors.New("vault: the key provider wrapped with a key other than its active one")
 	}
+	if len(wrapped) == 0 || len(wrapped) > MaxWrappedBlobLen {
+		return Sealed{}, fmt.Errorf("vault: wrapped DEK length %d outside 1..%d", len(wrapped), MaxWrappedBlobLen)
+	}
 	return Sealed{Version: version, Kind: kind, KEKID: kek, WrappedDEK: wrapped, Ciphertext: ct}, nil
 }
 
 // Open decrypts a stored credential. Any authentication failure is ErrIntegrity; a key that isn't
 // in the ring is *UnknownKEKError. Nothing is returned on failure.
 func Open(ctx context.Context, kp KEKProvider, ref Ref, s Sealed) (*Secret, error) {
+	if len(s.WrappedDEK) == 0 || len(s.WrappedDEK) > MaxWrappedBlobLen {
+		return nil, ErrIntegrity
+	}
 	dek, err := kp.Unwrap(ctx, s.KEKID, s.WrappedDEK, aadDEK(ref, s.KEKID))
 	if err != nil {
 		return nil, err
@@ -308,6 +331,9 @@ func Open(ctx context.Context, kp KEKProvider, ref Ref, s Sealed) (*Secret, erro
 
 // Rewrap moves a stored credential to the active KEK without touching its ciphertext.
 func Rewrap(ctx context.Context, kp KEKProvider, ref Ref, s Sealed) (Sealed, error) {
+	if len(s.WrappedDEK) == 0 || len(s.WrappedDEK) > MaxWrappedBlobLen {
+		return Sealed{}, ErrIntegrity
+	}
 	dek, err := kp.Unwrap(ctx, s.KEKID, s.WrappedDEK, aadDEK(ref, s.KEKID))
 	if err != nil {
 		return Sealed{}, err
@@ -320,6 +346,9 @@ func Rewrap(ctx context.Context, kp KEKProvider, ref Ref, s Sealed) (Sealed, err
 	}
 	if gotKEK != kek {
 		return Sealed{}, errors.New("vault: the key provider wrapped with a key other than its active one")
+	}
+	if len(wrapped) == 0 || len(wrapped) > MaxWrappedBlobLen {
+		return Sealed{}, fmt.Errorf("vault: wrapped DEK length %d outside 1..%d", len(wrapped), MaxWrappedBlobLen)
 	}
 	out := s
 	out.KEKID, out.WrappedDEK = kek, wrapped

@@ -445,6 +445,100 @@ func TestCheckFieldsAndHint(t *testing.T) {
 	}
 }
 
+type fakeExtKEK struct {
+	id   string
+	blob []byte
+	alt  KEKProvider
+}
+
+func (f *fakeExtKEK) ActiveID() string { return f.id }
+
+func (f *fakeExtKEK) KnownIDs() []string {
+	if f.alt != nil {
+		return []string{f.id, f.alt.ActiveID()}
+	}
+	return []string{f.id}
+}
+
+func (f *fakeExtKEK) HasKEK(id string) bool {
+	return id == f.id || (f.alt != nil && id == f.alt.ActiveID())
+}
+
+func (f *fakeExtKEK) Wrap(_ context.Context, dek, aad []byte) (string, []byte, error) {
+	if len(dek) != 32 || len(aad) == 0 {
+		return "", nil, ErrIntegrity
+	}
+	out := make([]byte, len(f.blob))
+	copy(out, f.blob)
+	for i := range 32 {
+		out[i] ^= dek[i]
+		out[i+32] = aad[i%len(aad)]
+	}
+	return f.id, out, nil
+}
+
+func (f *fakeExtKEK) Unwrap(ctx context.Context, kekID string, wrapped, aad []byte) ([]byte, error) {
+	if kekID != f.id {
+		if f.alt != nil {
+			return f.alt.Unwrap(ctx, kekID, wrapped, aad)
+		}
+		return nil, &UnknownKEKError{KEKID: kekID}
+	}
+	if len(wrapped) != len(f.blob) || len(aad) == 0 {
+		return nil, ErrIntegrity
+	}
+	dek := make([]byte, 32)
+	for i := range 32 {
+		if wrapped[i+32] != aad[i%len(aad)] {
+			return nil, ErrIntegrity
+		}
+		dek[i] = wrapped[i] ^ f.blob[i]
+	}
+	return dek, nil
+}
+
+func TestExternalKEKVariableLengthAndScrubVaultToken(t *testing.T) {
+	ctx := context.Background()
+	r := ring(t, 1)
+	ext := &fakeExtKEK{id: "aws-kms:arn:aws:kms:us-east-1:111122223333:key/s11", blob: bytes.Repeat([]byte{0x42}, 256), alt: r}
+	ref := Ref{Org: orgA, Connector: conA}
+
+	// Seal with local Ring (60 bytes) -> Rewrap onto 256-byte external KEK -> Open cleanly.
+	sLocal, err := Seal(ctx, r, nil, ref, 1, KindBearer, fields("token", sentinel))
+	if err != nil || len(sLocal.WrappedDEK) != WrappedDEKLen {
+		t.Fatalf("local Seal: len=%d err=%v", len(sLocal.WrappedDEK), err)
+	}
+	// Ring still rejects non-60 byte blobs!
+	if _, err := r.Unwrap(ctx, r.ActiveID(), bytes.Repeat([]byte{1}, 64), aadDEK(ref, r.ActiveID())); !errors.Is(err, ErrIntegrity) {
+		t.Fatalf("Ring.Unwrap non-60 len err=%v want ErrIntegrity", err)
+	}
+	sExt, err := Rewrap(ctx, ext, ref, sLocal)
+	if err != nil || len(sExt.WrappedDEK) != 256 || sExt.KEKID != ext.ActiveID() {
+		t.Fatalf("Rewrap to ext KEK: len=%d kek=%s err=%v", len(sExt.WrappedDEK), sExt.KEKID, err)
+	}
+	sec, err := Open(ctx, ext, ref, sExt)
+	if err != nil {
+		t.Fatalf("Open ext KEK: %v", err)
+	}
+	if sec.Field("token") != sentinel {
+		t.Fatalf("opened token mismatch")
+	}
+	sec.Destroy()
+
+	// Oversized wrapped DEK (> MaxWrappedBlobLen) fails closed cleanly.
+	bad := sExt
+	bad.WrappedDEK = bytes.Repeat([]byte{0x11}, MaxWrappedBlobLen+1)
+	if _, err := Open(ctx, ext, ref, bad); !errors.Is(err, ErrIntegrity) {
+		t.Fatalf("oversized wrapped DEK err=%v want ErrIntegrity", err)
+	}
+
+	// HashiCorp Vault & AWS token canary scrub verification.
+	scrubbed := Scrub("auth AKIAIOSFODNN7EXAMPLE vault hvs.VAULT_CANARY_TOKEN_12345")
+	if strings.Contains(scrubbed, "AKIA") || strings.Contains(scrubbed, "hvs.") {
+		t.Fatalf("canary survived Scrub: %s", scrubbed)
+	}
+}
+
 func BenchmarkOpen(b *testing.B) {
 	r := ring(b, 1)
 	ctx := context.Background()
